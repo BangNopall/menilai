@@ -102,9 +102,11 @@ def grade_folder(
         raise ValueError(f"rubrik modul {modul} tidak ada")
     rubrik = rubrics[modul]
     if batch_id is None:
-        batch_id = store.buat_batch(modul, model_efektif, folder=str(folder.resolve()))
+        batch_id = store.buat_batch(modul, model_efektif, folder=str(folder.resolve()), paksa=paksa_modul)
     else:
         store.set_batch_folder(batch_id, str(folder.resolve()))
+        if paksa_modul:
+            store.set_batch_paksa(batch_id)
 
     # 2. simpan laporan, segmentasi
     graded: list[tuple[int, Dokumen, dict[str, JawabanButir]]] = []

@@ -81,7 +81,7 @@ def grade(
     folder: Path = typer.Argument(None, exists=True, file_okay=False,
                                   help="Folder laporan (boleh dihilangkan bila --batch menyimpan folder)"),
     modul: int = typer.Option(..., "--modul"),
-    model: str = typer.Option("gemini-3.8-flash-medium", "--model"),
+    model: str = typer.Option(None, "--model", help="Model agy (default: model batch saat melanjutkan)"),
     jobs: int = typer.Option(4, "--jobs"),
     resume: bool = typer.Option(False, "--resume", help="Lanjutkan batch terakhir modul ini"),
     batch: int = typer.Option(None, "--batch", help="Lanjutkan batch ID ini (menyiratkan --resume)"),
@@ -118,9 +118,14 @@ def grade(
         batch_id = store.batch_terakhir(modul) if resume else None
         if resume and batch_id is None:
             typer.echo("Belum ada batch untuk dilanjutkan; membuat batch baru")
+        info = store.get_batch(batch_id) if batch_id is not None else None
+    if info is not None:
+        model = model or info["model"]
+        paksa_modul = paksa_modul or bool(info.get("paksa"))
     if folder is None:
         typer.echo("FOLDER wajib diisi (atau gunakan --batch ID dari batch yang menyimpan folder)", err=True)
         raise typer.Exit(2)
+    model = model or "gemini-3.8-flash-medium"
     penilai = CachedPenilai(AgyPenilai(model=model), data_dir / "cache", semua[modul].versi())
 
     def prog(done: int, total: int):

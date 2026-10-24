@@ -229,3 +229,19 @@ def test_batch_menyimpan_folder_dan_migrasi_db_lama(tmp_path):
     b = st.buat_batch(3, "m", folder="/x/y")
     assert st.get_batch(b)["folder"] == "/x/y"
     assert st.get_batch(st.buat_batch(3, "m"))["folder"] is None
+
+
+def test_batch_menyimpan_paksa_dan_migrasi_idempoten(tmp_path):
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE batch (id INTEGER PRIMARY KEY AUTOINCREMENT, modul INTEGER NOT NULL, "
+                  "model TEXT NOT NULL, dibuat TEXT NOT NULL, status TEXT, pesan TEXT, folder TEXT)")
+        c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (2,'m','t')")
+    st = Store(p)
+    Store(p)
+    assert not st.get_batch(1)["paksa"]
+    b = st.buat_batch(3, "m", paksa=True)
+    assert st.get_batch(b)["paksa"] == 1
+    assert not st.get_batch(st.buat_batch(3, "m"))["paksa"]
+    st.set_batch_paksa(1)
+    assert st.get_batch(1)["paksa"] == 1

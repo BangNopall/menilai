@@ -299,3 +299,31 @@ def test_cli_status_menampilkan_status_dan_pesan_batch(tmp_path, rdir, monkeypat
     st.set_batch_status(b, "selesai", "2 laporan perlu perhatian: 2 gagal-ingest")
     r = runner.invoke(cli.app, ["status", "--data-dir", str(data)])
     assert r.exit_code == 0 and "[selesai] 2 laporan perlu perhatian: 2 gagal-ingest" in r.output
+
+
+def test_cli_resume_batch_memakai_model_dan_paksa_tersimpan(tmp_path, r2dir, monkeypatch):
+    dipakai = []
+
+    class Rekam(_AgyPalsu):
+        def __init__(self, model="m", **kw):
+            super().__init__(model)
+            dipakai.append(model)
+
+    monkeypatch.setattr(cli, "AgyPenilai", Rekam)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    _pdf_cli(inp / "255150301111001_a.pdf", 5)
+    data = tmp_path / "data"
+    opsi = ["--rubrics", str(r2dir), "--data-dir", str(data)]
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--model", "model-a", "--paksa-modul"] + opsi)
+    assert r.exit_code == 0, r.output
+    st = Store(data / "menilai.db")
+    assert st.get_batch(1)["paksa"] == 1 and st.get_batch(1)["model"] == "model-a"
+    dipakai.clear()
+    r = runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "1"] + opsi)
+    assert r.exit_code == 0, r.output
+    assert dipakai == ["model-a"]
+    assert st.laporan_batch(1)[0]["status"] != "modul-berbeda"
+    dipakai.clear()
+    runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "1", "--model", "model-b"] + opsi)
+    assert dipakai == ["model-b"]

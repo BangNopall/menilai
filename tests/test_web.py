@@ -522,3 +522,13 @@ def test_segmentasi_agy_selesai_dengan_override_atau_persetujuan(ctx, cara):
     assert row["lengkap"] is True and row["total"] == float(len(ids))
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
     assert "belum lengkap" not in t[t.index("Seg Agy"):].split("</tr>")[0]
+
+
+def test_perintah_lanjut_memuat_model_dan_paksa_modul():
+    from menilai.web import perintah_lanjut
+    b = {"id": 3, "modul": 2, "folder": "/x/y", "model": "gemini-x", "paksa": 1}
+    cmd = perintah_lanjut(b)
+    assert "--model gemini-x" in cmd and "--paksa-modul" in cmd
+    cmd = perintah_lanjut({**b, "paksa": 0, "model": "m 1"})
+    assert "--model 'm 1'" in cmd and "--paksa-modul" not in cmd
+    assert "--model" not in perintah_lanjut({k: v for k, v in b.items() if k != "model"})

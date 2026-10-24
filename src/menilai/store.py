@@ -90,6 +90,8 @@ class Store:
             for kol in ("status", "pesan", "folder"):
                 if kol not in ada:
                     c.execute(f"ALTER TABLE batch ADD COLUMN {kol} TEXT")
+            if "paksa" not in ada:
+                c.execute("ALTER TABLE batch ADD COLUMN paksa INTEGER NOT NULL DEFAULT 0")
             ada = {r["name"] for r in c.execute("PRAGMA table_info(override_log)").fetchall()}
             if "catatan" not in ada:
                 c.execute("ALTER TABLE override_log ADD COLUMN catatan TEXT")
@@ -112,11 +114,16 @@ class Store:
         finally:
             c.close()
 
-    def buat_batch(self, modul: int, model: str, folder: str | None = None) -> int:
-        """``folder``: folder sumber laporan (untuk melanjutkan batch dengan --batch)."""
+    def buat_batch(self, modul: int, model: str, folder: str | None = None, paksa: bool = False) -> int:
+        """``folder``: folder sumber laporan (untuk melanjutkan batch dengan --batch).
+        ``paksa``: batch dinilai dengan --paksa-modul (dipakai lagi saat dilanjutkan)."""
         with self._tx() as c:
-            return c.execute("INSERT INTO batch(modul, model, dibuat, folder) VALUES (?,?,?,?)",
-                             (modul, model, _now(), folder)).lastrowid
+            return c.execute("INSERT INTO batch(modul, model, dibuat, folder, paksa) VALUES (?,?,?,?,?)",
+                             (modul, model, _now(), folder, int(bool(paksa)))).lastrowid
+
+    def set_batch_paksa(self, batch_id: int) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE batch SET paksa=1 WHERE id=?", (batch_id,))
 
     def set_batch_folder(self, batch_id: int, folder: str) -> None:
         """Isi folder sumber batch bila belum tercatat (batch lama)."""

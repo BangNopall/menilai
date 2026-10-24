@@ -40,6 +40,10 @@ def perintah_lanjut(batch: dict, data_dir: Path | None = None) -> str:
     """Perintah CLI persis untuk melanjutkan batch ini."""
     folder = shlex.quote(batch["folder"]) if batch.get("folder") else "<FOLDER>"
     cmd = f"menilai grade {folder} --modul {batch['modul']} --batch {batch['id']}"
+    if batch.get("model"):
+        cmd += f" --model {shlex.quote(batch['model'])}"
+    if batch.get("paksa"):
+        cmd += " --paksa-modul"
     if data_dir is not None:
         cmd += f" --data-dir {shlex.quote(str(Path(data_dir).resolve()))}"
     return cmd
@@ -158,7 +162,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                 i += 1
             with open(tujuan, "wb") as out:
                 shutil.copyfileobj(f.file, out)
-        bid = store.buat_batch(modul, model, folder=str(folder.resolve()))
+        bid = store.buat_batch(modul, model, folder=str(folder.resolve()), paksa=bool(paksa_modul))
         store.set_batch_status(bid, "berjalan")
         with kunci:
             progres[bid] = {"state": "berjalan", "done": 0, "total": 0, "pesan": ""}
