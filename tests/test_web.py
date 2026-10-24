@@ -336,7 +336,7 @@ def test_post_host_dan_origin_sama_asing_ditolak(ctx):
 def test_total_tidak_parsial(ctx):
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
     # Eka (sebagian, semua butir menunggu/absen) dan Ani/Budi (butir lain absen) -> belum lengkap
-    assert t.count("belum lengkap") == 5 or "belum lengkap" in t
+    assert t.count("belum lengkap") == 5
     assert ">0.0<" not in t
     st, bid = ctx["st"], ctx["bid"]
     lap = st.simpan_laporan(bid, "777", "Lengkap Penuh", "l.pdf", "dinilai")
