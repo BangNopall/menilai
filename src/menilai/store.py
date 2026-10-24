@@ -85,6 +85,10 @@ class Store:
             for stmt in _SKEMA.split(";\n"):
                 if stmt.strip():
                     c.execute(stmt)
+            ada = {r["name"] for r in c.execute("PRAGMA table_info(batch)").fetchall()}
+            for kol in ("status", "pesan"):
+                if kol not in ada:
+                    c.execute(f"ALTER TABLE batch ADD COLUMN {kol} TEXT")
 
     @contextmanager
     def _tx(self):
@@ -108,6 +112,16 @@ class Store:
         with self._tx() as c:
             return c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (?,?,?)",
                              (modul, model, _now())).lastrowid
+
+    def set_batch_status(self, batch_id: int, status: str, pesan: str | None = None) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE batch SET status=?, pesan=? WHERE id=?", (status, pesan, batch_id))
+
+    def tandai_terputus(self, pesan: str) -> int:
+        """Batch yang tertinggal 'berjalan' dari proses sebelumnya -> 'terputus'."""
+        with self._tx() as c:
+            return c.execute("UPDATE batch SET status='terputus', pesan=? WHERE status='berjalan'",
+                             (pesan,)).rowcount
 
     def simpan_laporan(self, batch_id: int, nim: str | None, nama: str | None, file: str,
                        status: str, alasan: str | None = None) -> int:

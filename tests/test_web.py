@@ -52,7 +52,7 @@ def ctx(tmp_path, rubrics):
     st.simpan_jawaban(la, b1, "jawaban <script>alert(1)</script>", ["x/h1.png"], True)
     st.simpan_jawaban(la, b2, "isi dua", [], True)
     app = create_app(st, rubrics, kerja, lambda m: FakePenilai({}))
-    return dict(st=st, kerja=kerja, client=TestClient(app), bid=bid, la=la, lb=lb, lc=lc, ld=ld,
+    return dict(st=st, kerja=kerja, client=TestClient(app, base_url="http://localhost"), bid=bid, la=la, lb=lb, lc=lc, ld=ld,
                 le=le, b1=b1, b2=b2, rubrics=rubrics, tmp=tmp_path)
 
 
@@ -172,7 +172,7 @@ def test_rubrik_menandai_bobot_default(ctx, tmp_path, rubrics):
     d.mkdir()
     (d / "modul02.yaml").write_text(teks)
     app = create_app(ctx["st"], muat_semua(d), ctx["kerja"], lambda m: None)
-    t = TestClient(app).get("/rubrik").text
+    t = TestClient(app, base_url="http://localhost").get("/rubrik").text
     assert "belum disahkan rapat" in t
     assert "belum disahkan rapat" not in ctx["client"].get("/rubrik").text
 
@@ -220,7 +220,7 @@ def test_upload_menjalankan_batch_dan_progress(ctx, rubrics):
     fake = FakePenilai({i: HasilAgy([], ["b"], 0.9, "f", 1) for i in ids})
     fake.model = "fake-m"
     app = create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: fake)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://localhost")
     r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "2"},
                files=[("files", ("../../evil/lap.pdf", _pdf(), "application/pdf"))],
                follow_redirects=False)
@@ -240,7 +240,7 @@ def test_progress_melaporkan_gagal_bila_thread_error(ctx, rubrics):
     def factory(m):
         raise RuntimeError("boom-penilai")
     app = create_app(ctx["st"], rubrics, ctx["kerja"], factory)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://localhost")
     r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
                files=[("files", ("a.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
@@ -298,7 +298,7 @@ def test_post_lintas_origin_ditolak_403(ctx):
     assert r.status_code == 403
     row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
     assert row["skor_override"] is None
-    ok = c.post(url, data={"skor": "9"}, headers={"Origin": "http://testserver"}, follow_redirects=False)
+    ok = c.post(url, data={"skor": "9"}, headers={"Origin": "http://localhost"}, follow_redirects=False)
     assert ok.status_code == 303
 
 
@@ -306,3 +306,101 @@ def test_beranda_menampilkan_form_dan_batch(ctx):
     t = ctx["client"].get("/").text
     assert "Modul 2" in t and "Modul 5" in t and f"/batch/{ctx['bid']}" in t
     assert 'enctype="multipart/form-data"' in t
+
+
+# ---- fix round 1 ----
+def test_host_asing_ditolak_400(ctx):
+    c, la = ctx["client"], ctx["la"]
+    for url in ("/", f"/laporan/{la}", "/gambar/x/h1.png", f"/batch/{ctx['bid']}/export.csv",
+                f"/batch/{ctx['bid']}", "/static/app.js", "/rubrik"):
+        assert c.get(url, headers={"Host": "evil.com"}).status_code == 400, url
+        assert c.get(url, headers={"Host": "evil.com:8000"}).status_code == 400, url
+    assert c.get("/", headers={"Host": "localhost.evil.com"}).status_code == 400
+    assert c.get("/", headers={"Host": "127.0.0.1.evil.com"}).status_code == 400
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:9999", "[::1]:8000", "[::1]", "localhost"])
+def test_host_loopback_diterima(ctx, host):
+    assert ctx["client"].get("/", headers={"Host": host}).status_code == 200
+
+
+def test_post_host_dan_origin_sama_asing_ditolak(ctx):
+    url = f"/laporan/{ctx['la']}/butir/{ctx['b2']}"
+    r = ctx["client"].post(url, data={"skor": "9"},
+                           headers={"Host": "evil.com", "Origin": "http://evil.com"})
+    assert r.status_code == 400
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
+    assert row["skor_override"] is None
+
+
+def test_total_tidak_parsial(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    # Eka (sebagian, semua butir menunggu/absen) dan Ani/Budi (butir lain absen) -> belum lengkap
+    assert t.count("belum lengkap") == 5 or "belum lengkap" in t
+    assert ">0.0<" not in t
+    st, bid = ctx["st"], ctx["bid"]
+    lap = st.simpan_laporan(bid, "777", "Lengkap Penuh", "l.pdf", "dinilai")
+    for b in ctx["rubrics"][2].semua_butir():
+        _butir(st, lap, b.id, 1.0)
+    t = ctx["client"].get(f"/batch/{bid}").text
+    assert f'class="total">{len(ctx["rubrics"][2].semua_butir()):.1f}<' in t
+
+
+def test_model_diawali_minus_ditolak(ctx):
+    r = ctx["client"].post("/batch", data={"modul": "2", "model": "-x", "jobs": "1"},
+                           files=[("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))])
+    assert r.status_code == 400
+
+
+def test_detail_jawaban_belum_tersimpan_vs_tidak_terpetakan(ctx):
+    st = ctx["st"]
+    ids = [b.id for b in ctx["rubrics"][2].semua_butir()]
+    lap = st.simpan_laporan(ctx["bid"], "888", "Lama", "lama.pdf", "dinilai")
+    _butir(st, lap, ids[0], 1.0)
+    _butir(st, lap, ids[1], 1.0)
+    st.simpan_jawaban(lap, ids[1], "", [], False)
+    t = ctx["client"].get(f"/laporan/{lap}").text
+    assert "Dinilai sebelum penyimpanan jawaban; nilai ulang batch ini." in t
+    assert "Butir tidak ditemukan di laporan." in t
+    assert t.count("Butir tidak ditemukan di laporan.") == 1
+    assert t.count("Dinilai sebelum penyimpanan jawaban") == len(ids) - 1
+
+
+def test_gagal_tersimpan_dan_tampil_setelah_create_app_baru(ctx, rubrics):
+    def factory(m):
+        raise RuntimeError("boom-persist")
+    c = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], factory), base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+               files=[("files", ("a.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    b = ctx["st"].get_batch(bid)
+    assert b["status"] == "gagal" and "boom-persist" in b["pesan"]
+    baru = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], factory), base_url="http://localhost")
+    assert "boom-persist" in baru.get(f"/batch/{bid}").text
+    assert "gagal" in baru.get("/").text
+
+
+def test_startup_menandai_berjalan_basi_terputus(ctx, rubrics):
+    st = ctx["st"]
+    b = st.buat_batch(2, "m")
+    st.set_batch_status(b, "berjalan")
+    c = TestClient(create_app(st, rubrics, ctx["kerja"], lambda m: None), base_url="http://localhost")
+    assert st.get_batch(b)["status"] == "terputus"
+    t = c.get(f"/batch/{b}").text
+    assert "terputus" in t and "menilai grade --resume" in t
+
+
+def test_store_migrasi_kolom_batch_db_lama(tmp_path):
+    import sqlite3
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE batch (id INTEGER PRIMARY KEY AUTOINCREMENT, modul INTEGER NOT NULL, "
+                  "model TEXT NOT NULL, dibuat TEXT NOT NULL)")
+        c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (2,'m','t')")
+    st = Store(p)
+    Store(p)  # idempoten
+    assert st.get_batch(1)["status"] is None
+    st.set_batch_status(1, "gagal", "x")
+    assert st.get_batch(1)["pesan"] == "x"

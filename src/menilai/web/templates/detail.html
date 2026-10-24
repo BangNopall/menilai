@@ -31,8 +31,10 @@
         <div class="galeri">
         {% for g in x.jawab.gambar %}<a href="/gambar/{{ g|urlencode }}" target="_blank"><img loading="lazy" src="/gambar/{{ g|urlencode }}" alt="Screenshot {{ bt.id }}"></a>{% endfor %}
         </div>
-      {% else %}
+      {% elif x.jawab %}
         <p class="redup">Butir tidak ditemukan di laporan.</p>
+      {% else %}
+        <p class="redup">Dinilai sebelum penyimpanan jawaban; nilai ulang batch ini.</p>
       {% endif %}
     </div>
     <div class="kanan-pane">

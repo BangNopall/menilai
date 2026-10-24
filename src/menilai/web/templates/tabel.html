@@ -8,6 +8,8 @@
     <a class="tombol" href="/batch/{{ batch.id }}/export.xlsx">Ekspor XLSX</a>
   </div>
 </div>
+{% if batch.status in ('gagal', 'terputus') %}<p class="peringatan galat">Batch {{ batch.status }}: {{ batch.pesan }}</p>
+{% elif batch.status == 'berjalan' and not progres %}<p class="peringatan">Batch sedang berjalan.</p>{% endif %}
 {% if rubrik.sumber_bobot == "default" %}<p class="peringatan">Bobot modul ini belum disahkan rapat.</p>{% endif %}
 {% if progres %}
 <div class="progres" id="progres" data-url="/batch/{{ batch.id }}/progress">
@@ -54,7 +56,8 @@
   {% for s in b.sel %}
   <td class="sel st-{{ s.kelas }}" title="{{ (s.flag or [])|join(', ') }}"><a href="/laporan/{{ l.id }}#b-{{ s.id }}">{{ '%.1f'|format(s.skor) if s.skor is not none else '-' }}{{ ' ✓' if s.disetujui }}</a></td>
   {% endfor %}
-  <td class="total">{{ '%.1f'|format(b.total) if b.total is not none else '-' }}</td>
+  {% if b.lengkap %}<td class="total">{{ '%.1f'|format(b.total) }}</td>
+  {% else %}<td class="total belum" title="{{ 'sementara: %.1f'|format(b.total) if b.total is not none else '' }}">belum lengkap</td>{% endif %}
 </tr>
 {% else %}
 <tr><td colspan="{{ 4 + rubrik.semua_butir()|length }}" class="kosong">Tidak ada laporan untuk filter ini.</td></tr>

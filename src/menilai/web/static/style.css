@@ -77,3 +77,6 @@ li.ya{border-color:var(--ok-t)!important}li.tidak{border-color:var(--bad-t)!impo
 .form-override{display:grid;gap:.6rem}.form-override button{justify-self:start}
 .form-override{grid-template-columns:auto auto;}.form-override label{grid-column:1/-1}
 @media (prefers-reduced-motion:no-preference){progress{transition:value .3s}}
+.lc-b-gagal,.lc-b-terputus{background:var(--bad);color:var(--bad-t)}.lc-b-berjalan{background:var(--cek);color:var(--cek-t)}.lc-b-selesai{background:var(--ok);color:var(--ok-t)}
+.total.belum{font-weight:400;color:var(--redup);font-size:.8rem}
+.peringatan.galat{background:var(--bad);color:var(--bad-t)}

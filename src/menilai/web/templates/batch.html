@@ -7,10 +7,10 @@
 <h2>Batch sebelumnya</h2>
 {% if batches %}
 <table class="polos">
-<thead><tr><th>#</th><th>Modul</th><th>Model</th><th>Dibuat</th></tr></thead>
+<thead><tr><th>#</th><th>Modul</th><th>Model</th><th>Dibuat</th><th>Status</th></tr></thead>
 <tbody>
 {% for b in batches %}
-<tr><td><a href="/batch/{{ b.id }}">Batch {{ b.id }}</a></td><td>Modul {{ b.modul }}</td><td>{{ b.model }}</td><td>{{ b.dibuat }}</td></tr>
+<tr><td><a href="/batch/{{ b.id }}">Batch {{ b.id }}</a></td><td>Modul {{ b.modul }}</td><td>{{ b.model }}</td><td>{{ b.dibuat }}</td><td>{% if b.status %}<span class="lencana lc-b-{{ b.status }}">{{ b.status }}</span>{% if b.pesan %} <span class="kecil alasan">{{ b.pesan }}</span>{% endif %}{% endif %}</td></tr>
 {% endfor %}
 </tbody></table>
 {% else %}
@@ -26,7 +26,7 @@
     </select>
   </label>
   <label>Model
-    <input name="model" value="{{ model_default }}" pattern="[A-Za-z0-9._:/\-]+" required>
+    <input name="model" value="{{ model_default }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" required>
   </label>
   <label>Paralel (jobs)
     <input name="jobs" type="number" min="1" max="16" value="4">

@@ -14,7 +14,7 @@ from typing import Callable
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -30,7 +30,18 @@ HERE = Path(__file__).resolve().parent
 STATUS_MASALAH = ("gagal-ingest", "modul-berbeda", "gagal-nilai", "sebagian")
 EKSTENSI_GAMBAR = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 MODEL_DEFAULT = "gemini-3.8-flash-medium"
-_MODEL_OK = re.compile(r"^[A-Za-z0-9._:/\-]{1,80}$")
+_MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\-]{0,79}$")
+HOST_OK = {"localhost", "127.0.0.1", "[::1]"}
+PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `menilai grade --resume`"
+
+
+def _host_ok(host: str) -> bool:
+    """Host header tanpa port harus loopback (menangkis DNS rebinding)."""
+    if host.startswith("["):
+        nama = host[:host.find("]") + 1]
+    else:
+        nama = host.rsplit(":", 1)[0] if ":" in host else host
+    return nama.lower() in HOST_OK
 
 
 def uvicorn_args(port: int) -> dict:
@@ -71,6 +82,14 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     kerja = Path(kerja)
     app = FastAPI(title="MENILAI", docs_url=None, redoc_url=None, openapi_url=None,
                   dependencies=[Depends(_cek_origin)])
+
+    @app.middleware("http")
+    async def _host_allowlist(request: Request, call_next):
+        if not _host_ok(request.headers.get("host", "")):
+            return PlainTextResponse("Host tidak diizinkan", status_code=400)
+        return await call_next(request)
+
+    store.tandai_terputus(PESAN_TERPUTUS)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       autoescape=select_autoescape(["html"]))
@@ -95,11 +114,16 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
             penilai = penilai_factory(model)
             grade_folder(folder, modul, store, penilai, rubrics, kerja, model,
                          jobs=jobs, progress=cb, batch_id=bid)
+            store.set_batch_status(bid, "selesai")
             with kunci:
                 progres[bid]["state"] = "selesai"
         except Exception as e:
-            with kunci:
-                progres[bid].update(state="gagal", pesan=str(e) or type(e).__name__)
+            pesan = str(e) or type(e).__name__
+            try:
+                store.set_batch_status(bid, "gagal", pesan)
+            finally:
+                with kunci:
+                    progres[bid].update(state="gagal", pesan=pesan)
 
     @app.post("/batch")
     def buat_batch(modul: int = Form(...), model: str = Form(MODEL_DEFAULT), jobs: int = Form(4),
@@ -124,6 +148,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
             with open(tujuan, "wb") as out:
                 shutil.copyfileobj(f.file, out)
         bid = store.buat_batch(modul, model)
+        store.set_batch_status(bid, "berjalan")
         with kunci:
             progres[bid] = {"state": "berjalan", "done": 0, "total": 0, "pesan": ""}
         threading.Thread(target=_jalankan, args=(bid, folder, modul, model, jobs),
@@ -180,7 +205,9 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                 sel.append({"id": bt.id, "kelas": kelas, "skor": r["skor_akhir"],
                             "flag": r["flag"], "disetujui": r["disetujui"]})
             masalah_lap = lap["status"] in STATUS_MASALAH or "nim-ganda" in lap["flag"]
+            lengkap = all(c["skor"] is not None and c["kelas"] != "menunggu" for c in sel)
             baris.append({"lap": lap, "sel": sel, "total": total if butir else None,
+                          "lengkap": lengkap,
                           "perlu": antre.get(lap["id"], 0), "mirip": mirip,
                           "masalah": masalah_lap})
         n_all = len(baris)
