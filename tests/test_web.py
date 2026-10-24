@@ -1,0 +1,308 @@
+import csv
+import io
+import os
+from pathlib import Path
+
+import pymupdf
+import pytest
+from fastapi.testclient import TestClient
+
+from menilai.penilai import FakePenilai, HasilAgy, HasilKriteria
+from menilai.rubrik import muat_semua
+from menilai.store import Store
+from menilai.web import create_app, uvicorn_args
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def rubrics():
+    return muat_semua(ROOT / "rubrics")
+
+
+def _butir(st, lap, bid, skor, status="otomatis", flag=(), **kw):
+    args = dict(rasio=0.5, skor_otomatis=skor, confidence=0.9, feedback=f"fb-{bid}",
+                bukti=["bukti-satu"], flag=list(flag), status=status,
+                kriteria=[{"id": "k1", "terpenuhi": True, "catatan": "ok-catatan"},
+                          {"id": "k2", "terpenuhi": False, "catatan": "kurang-catatan"}], tokens=1)
+    args.update(kw)
+    st.simpan_butir(lap, bid, **args)
+
+
+@pytest.fixture
+def ctx(tmp_path, rubrics):
+    st = Store(tmp_path / "data" / "m.db")
+    kerja = tmp_path / "data" / "kerja"
+    kerja.mkdir(parents=True)
+    ids = [b.id for b in rubrics[2].semua_butir()]
+    b1, b2 = ids[0], ids[1]
+    bid = st.buat_batch(2, "model-x")
+    la = st.simpan_laporan(bid, "111", "Ani Pertama", "ani.pdf", "dinilai")
+    lb = st.simpan_laporan(bid, "222", "Budi Kedua", "budi.pdf", "dinilai")
+    lc = st.simpan_laporan(bid, None, None, "rusak.pdf", "gagal-ingest", "PDF terenkripsi")
+    ld = st.simpan_laporan(bid, "444", "Dedi", "salah.pdf", "modul-berbeda", "terdeteksi 5, diminta 2")
+    le = st.simpan_laporan(bid, "555", "Eka", "eka.pdf", "sebagian", "agy kuota habis")
+    _butir(st, la, b1, 4.0)
+    _butir(st, la, b2, 6.0, status="perlu_dicek", flag=["mirip-tinggi"])
+    _butir(st, lb, b1, 5.0)
+    _butir(st, lb, b2, 10.0)
+    _butir(st, le, b1, None, status="menunggu", rasio=None, confidence=None)
+    (kerja / "x").mkdir()
+    (kerja / "x" / "h1.png").write_bytes(b"\x89PNG fake")
+    st.simpan_jawaban(la, b1, "jawaban <script>alert(1)</script>", ["x/h1.png"], True)
+    st.simpan_jawaban(la, b2, "isi dua", [], True)
+    app = create_app(st, rubrics, kerja, lambda m: FakePenilai({}))
+    return dict(st=st, kerja=kerja, client=TestClient(app), bid=bid, la=la, lb=lb, lc=lc, ld=ld,
+                le=le, b1=b1, b2=b2, rubrics=rubrics, tmp=tmp_path)
+
+
+def test_tabel_menampilkan_baris_per_mahasiswa(ctx):
+    r = ctx["client"].get(f"/batch/{ctx['bid']}")
+    assert r.status_code == 200
+    for n in ("111", "222", "rusak.pdf", "555"):
+        assert n in r.text
+    assert "Budi Kedua" in r.text
+    assert r.text.count("data-baris") == 5
+    assert "st-perlu_dicek" in r.text and "st-otomatis" in r.text and "st-menunggu" in r.text
+
+
+def test_tabel_menampilkan_status_laporan_dan_alasan(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    for s in ("gagal-ingest", "modul-berbeda", "sebagian", "PDF terenkripsi", "agy kuota habis"):
+        assert s in t
+
+
+def test_filter_perlu_dicek_saja(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}?perlu_dicek=1").text
+    assert "Ani Pertama" in t and "Eka" in t   # Eka: butir menunggu
+    assert "Budi Kedua" not in t and "rusak.pdf" not in t
+
+
+def test_filter_masalah_menampilkan_status_laporan(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}?masalah=1").text
+    assert "rusak.pdf" in t and "Dedi" in t and "Eka" in t
+    assert "Budi Kedua" not in t and "Ani Pertama" not in t
+
+
+def test_nim_ganda_masuk_filter_masalah(ctx):
+    st = ctx["st"]
+    st.simpan_laporan(ctx["bid"], "222", "Budi Dua", "budi2.pdf", "dinilai")
+    t = ctx["client"].get(f"/batch/{ctx['bid']}?masalah=1").text
+    assert "nim-ganda" in t and "Budi Kedua" in t and "Budi Dua" in t
+
+
+def test_urut_kemiripan_menaruh_mirip_tinggi_dulu(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}?urut=kemiripan").text
+    assert t.index("Ani Pertama") < t.index("Budi Kedua")
+    st = ctx["st"]
+    _butir(st, ctx["lb"], ctx["b1"], 5.0, flag=["mirip-tinggi"])
+    # tanpa urut, Ani tetap dulu; dengan urut dua-duanya mirip, urutan stabil
+    t2 = ctx["client"].get(f"/batch/{ctx['bid']}?urut=kemiripan").text
+    assert t2.index("Ani Pertama") < t2.index("Budi Kedua") < t2.index("rusak.pdf")
+
+
+def test_urut_kemiripan_memajukan_laporan_bermirip(ctx):
+    st = ctx["st"]
+    _butir(st, ctx["lb"], ctx["b1"], 5.0, flag=["mirip-tinggi"])
+    # Ani tidak mirip lagi
+    _butir(st, ctx["la"], ctx["b2"], 6.0, status="perlu_dicek", flag=[])
+    t = ctx["client"].get(f"/batch/{ctx['bid']}?urut=kemiripan").text
+    assert t.index("Budi Kedua") < t.index("Ani Pertama")
+
+
+def test_batch_tidak_ada_404(ctx):
+    assert ctx["client"].get("/batch/999").status_code == 404
+    assert ctx["client"].get("/laporan/999").status_code == 404
+
+
+def test_detail_menampilkan_kriteria_bukti_dan_flag(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    for s in ("ok-catatan", "kurang-catatan", "bukti-satu", "mirip-tinggi", "fb-" + ctx["b2"],
+              "terpenuhi", "0.5", "/gambar/x/h1.png", "isi dua"):
+        assert s in t
+
+
+def test_detail_laporan_bermasalah_menampilkan_alasan(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['lc']}").text
+    assert "gagal-ingest" in t and "PDF terenkripsi" in t
+
+
+def test_override_menyimpan_tanpa_menghapus_skor_otomatis(ctx):
+    c = ctx["client"]
+    r = c.post(f"/laporan/{ctx['la']}/butir/{ctx['b2']}",
+               data={"skor": "7,5", "feedback": "revisi", "disetujui": "on"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/laporan/{ctx['la']}")
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
+    assert row["skor_override"] == 7.5 and row["skor_otomatis"] == 6.0 and row["skor_akhir"] == 7.5
+    assert row["feedback_override"] == "revisi" and row["disetujui"] is True
+
+
+def test_override_tanpa_ubah_feedback_tidak_menyimpan_feedback_otomatis(ctx):
+    c = ctx["client"]
+    c.post(f"/laporan/{ctx['la']}/butir/{ctx['b2']}",
+           data={"skor": "", "feedback": "fb-" + ctx["b2"], "disetujui": "on"})
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
+    assert row["feedback_override"] is None and row["skor_override"] is None and row["disetujui"]
+
+
+def test_reset_kembali_ke_otomatis(ctx):
+    c = ctx["client"]
+    c.post(f"/laporan/{ctx['la']}/butir/{ctx['b2']}", data={"skor": "9", "disetujui": "on"})
+    r = c.post(f"/laporan/{ctx['la']}/butir/{ctx['b2']}/reset", follow_redirects=False)
+    assert r.status_code == 303
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
+    assert row["skor_override"] is None and row["skor_akhir"] == 6.0 and not row["disetujui"]
+
+
+@pytest.mark.parametrize("skor", ["abc", "-1", "9999", "nan", "inf"])
+def test_override_skor_tidak_valid_400(ctx, skor):
+    r = ctx["client"].post(f"/laporan/{ctx['la']}/butir/{ctx['b2']}", data={"skor": skor})
+    assert r.status_code == 400
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
+    assert row["skor_override"] is None
+
+
+def test_override_butir_tidak_ada_404(ctx):
+    assert ctx["client"].post(f"/laporan/{ctx['la']}/butir/zzz", data={"skor": "1"}).status_code == 404
+
+
+def test_rubrik_menandai_bobot_default(ctx, tmp_path, rubrics):
+    teks = (ROOT / "rubrics" / "modul02.yaml").read_text().replace("sumber_bobot: rapat", "sumber_bobot: default")
+    d = tmp_path / "rb"
+    d.mkdir()
+    (d / "modul02.yaml").write_text(teks)
+    app = create_app(ctx["st"], muat_semua(d), ctx["kerja"], lambda m: None)
+    t = TestClient(app).get("/rubrik").text
+    assert "belum disahkan rapat" in t
+    assert "belum disahkan rapat" not in ctx["client"].get("/rubrik").text
+
+
+def test_export_csv_memakai_override(ctx):
+    c = ctx["client"]
+    c.post(f"/laporan/{ctx['lb']}/butir/{ctx['b1']}", data={"skor": "1.5", "disetujui": "on"})
+    r = c.get(f"/batch/{ctx['bid']}/export.csv")
+    assert r.status_code == 200 and "csv" in r.headers["content-type"]
+    rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
+    budi = next(x for x in rows if x["nim"] == "222")
+    assert float(budi[ctx["b1"]]) == 1.5
+
+
+def test_export_xlsx(ctx):
+    r = ctx["client"].get(f"/batch/{ctx['bid']}/export.xlsx")
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert ctx["client"].get("/batch/999/export.csv").status_code == 404
+
+
+def test_upload_modul_tidak_dikenal_ditolak_400(ctx):
+    r = ctx["client"].post("/batch", data={"modul": "99", "model": "m", "jobs": "1"},
+                           files=[("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))])
+    assert r.status_code == 400
+    assert not (ctx["kerja"].parent / "uploads").exists()
+
+
+def test_upload_tanpa_file_valid_400(ctx):
+    r = ctx["client"].post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+                           files=[("files", ("a.exe", b"x", "application/octet-stream"))])
+    assert r.status_code == 400
+
+
+def _pdf(modul=2):
+    doc = pymupdf.open()
+    pg = doc.new_page()
+    pg.insert_text((72, 100), f"Laporan Praktikum Modul {modul}", fontsize=14)
+    pg.insert_text((72, 140), "255150301111009", fontsize=12)
+    pg.insert_text((72, 160), "Budi Test", fontsize=12)
+    return doc.tobytes()
+
+
+def test_upload_menjalankan_batch_dan_progress(ctx, rubrics):
+    ids = [b.id for b in rubrics[2].semua_butir()]
+    fake = FakePenilai({i: HasilAgy([], ["b"], 0.9, "f", 1) for i in ids})
+    fake.model = "fake-m"
+    app = create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: fake)
+    c = TestClient(app)
+    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "2"},
+               files=[("files", ("../../evil/lap.pdf", _pdf(), "application/pdf"))],
+               follow_redirects=False)
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    bid = int(loc.rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        assert s.headers["content-type"].startswith("text/event-stream")
+        body = "".join(s.iter_text())
+    assert "selesai" in body and '"done"' in body
+    ups = list((ctx["kerja"].parent / "uploads").glob("*/*"))
+    assert [p.name for p in ups] == ["lap.pdf"]
+    assert any(l["file"] == "lap.pdf" for l in ctx["st"].laporan_batch(bid))
+
+
+def test_progress_melaporkan_gagal_bila_thread_error(ctx, rubrics):
+    def factory(m):
+        raise RuntimeError("boom-penilai")
+    app = create_app(ctx["st"], rubrics, ctx["kerja"], factory)
+    c = TestClient(app)
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+               files=[("files", ("a.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        body = "".join(s.iter_text())
+    assert "gagal" in body and "boom-penilai" in body
+
+
+def test_serve_bind_localhost():
+    assert uvicorn_args(8123) == {"host": "127.0.0.1", "port": 8123}
+
+
+def test_isi_laporan_di_html_di_escape(ctx):
+    c = ctx["client"]
+    ctx["st"].simpan_laporan(ctx["bid"], "666", "<script>alert(9)</script>", "x.pdf", "dinilai",
+                             "alasan <img src=x onerror=1>")
+    for url in (f"/batch/{ctx['bid']}", f"/laporan/{ctx['la']}"):
+        t = c.get(url).text
+        assert "<script>alert" not in t and "<img src=x" not in t
+    assert "&lt;script&gt;alert(1)" in c.get(f"/laporan/{ctx['la']}").text
+    assert "&lt;script&gt;alert(9)" in c.get(f"/batch/{ctx['bid']}").text
+
+
+def test_gambar_dari_kerja_dilayani(ctx):
+    r = ctx["client"].get("/gambar/x/h1.png")
+    assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
+
+
+def test_gambar_menolak_keluar_dari_kerja(ctx):
+    secret = ctx["kerja"].parent / "rahasia.png"
+    secret.write_bytes(b"secret")
+    c = ctx["client"]
+    for url in ("/gambar/%2e%2e/rahasia.png", "/gambar/x/%2e%2e/%2e%2e/rahasia.png",
+                "/gambar/..%2Frahasia.png", "/gambar/nope.png", "/gambar/x", "/gambar/%00.png"):
+        assert c.get(url).status_code == 404, url
+    link = ctx["kerja"] / "x" / "link.png"
+    os.symlink(secret, link)
+    assert c.get("/gambar/x/link.png").status_code == 404
+    assert c.get(f"/gambar/{secret}").status_code == 404
+
+
+def test_gambar_hanya_ekstensi_gambar(ctx):
+    (ctx["kerja"] / "x" / "a.txt").write_text("hi")
+    assert ctx["client"].get("/gambar/x/a.txt").status_code == 404
+
+
+def test_post_lintas_origin_ditolak_403(ctx):
+    c = ctx["client"]
+    url = f"/laporan/{ctx['la']}/butir/{ctx['b2']}"
+    r = c.post(url, data={"skor": "9"}, headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+    r = c.post(url + "/reset", headers={"Origin": "null"})
+    assert r.status_code == 403
+    r = c.post("/batch", data={"modul": "2"}, headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(ctx["la"])}[ctx["b2"]]
+    assert row["skor_override"] is None
+    ok = c.post(url, data={"skor": "9"}, headers={"Origin": "http://testserver"}, follow_redirects=False)
+    assert ok.status_code == 303
+
+
+def test_beranda_menampilkan_form_dan_batch(ctx):
+    t = ctx["client"].get("/").text
+    assert "Modul 2" in t and "Modul 5" in t and f"/batch/{ctx['bid']}" in t
+    assert 'enctype="multipart/form-data"' in t

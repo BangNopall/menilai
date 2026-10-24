@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ lap.nama or lap.file }}{% endblock %}
+{% block isi %}
+<div class="judul-baris">
+  <h1>{{ lap.nama or lap.file }} <span class="redup">{{ lap.nim or 'NIM tidak terbaca' }}</span></h1>
+  <div class="aksi">
+    <a class="tombol" href="/batch/{{ batch.id }}">Tabel batch {{ batch.id }}</a>
+    {% if prev_id %}<a class="tombol" href="/laporan/{{ prev_id }}">Sebelumnya</a>{% endif %}
+    {% if next_id %}<a class="tombol" href="/laporan/{{ next_id }}">Berikutnya</a>{% endif %}
+  </div>
+</div>
+<p>
+  <span class="lencana lc-{{ lap.status }}">{{ lap.status }}</span>
+  {% for f in lap.flag %}<span class="lencana lc-flag">{{ f }}</span>{% endfor %}
+  <span class="redup kecil">{{ lap.file }}</span>
+</p>
+{% if lap.alasan %}<p class="alasan besar">{{ lap.alasan }}</p>{% endif %}
+{% if not item|selectattr('r')|list %}<p class="redup">Belum ada nilai butir untuk laporan ini.</p>{% endif %}
+
+{% for x in item %}
+{% set bt = x.butir %}{% set r = x.r %}
+{% set kelas = 'override' if (r and r.skor_override is not none) else (r.status if r else 'kosong') %}
+<section class="butir" id="b-{{ bt.id }}">
+  <h2><span class="sel st-{{ kelas }} id">{{ bt.id }}</span> {{ bt.judul }}
+    <span class="redup kecil">{{ x.bagian }} - maks {{ '%g' % bt.bobot }}</span></h2>
+  <div class="dua-kolom detail">
+    <div class="kiri-pane">
+      <h3>Jawaban mahasiswa</h3>
+      {% if x.jawab and x.jawab.terpetakan %}
+        {% if x.jawab.teks %}<pre class="jawaban">{{ x.jawab.teks }}</pre>{% else %}<p class="redup">Tidak ada teks.</p>{% endif %}
+        <div class="galeri">
+        {% for g in x.jawab.gambar %}<a href="/gambar/{{ g|urlencode }}" target="_blank"><img loading="lazy" src="/gambar/{{ g|urlencode }}" alt="Screenshot {{ bt.id }}"></a>{% endfor %}
+        </div>
+      {% else %}
+        <p class="redup">Butir tidak ditemukan di laporan.</p>
+      {% endif %}
+    </div>
+    <div class="kanan-pane">
+      {% if r %}
+      <dl class="skor">
+        <div><dt>Skor agy (rasio)</dt><dd>{{ '%.2f'|format(r.rasio_agy) if r.rasio_agy is not none else '-' }}</dd></div>
+        <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
+        <div><dt>Override</dt><dd>{{ '%.2f'|format(r.skor_override) if r.skor_override is not none else '-' }}</dd></div>
+        <div><dt>Skor akhir</dt><dd class="akhir">{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</dd></div>
+        <div><dt>Confidence</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>
+        <div><dt>Status</dt><dd><span class="lencana lc-{{ r.status }}">{{ r.status }}</span>{% if r.disetujui %} <span class="lencana lc-ok">disetujui</span>{% endif %}</dd></div>
+      </dl>
+      {% if r.flag %}<p>{% for f in r.flag %}<span class="lencana lc-flag">{{ f }}</span>{% endfor %}</p>{% endif %}
+      <h3>Kriteria</h3>
+      {% if x.krit %}
+      <ul class="kriteria">
+        {% for k in x.krit %}
+        <li class="{{ 'ya' if k.terpenuhi else 'tidak' }}"><b>{{ k.id }}</b> {{ 'terpenuhi' if k.terpenuhi else 'tidak terpenuhi' }}
+          <div class="kecil">{{ k.deskripsi }}</div>
+          {% if k.catatan %}<div class="catatan">{{ k.catatan }}</div>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="redup">Tidak ada penilaian kriteria.</p>{% endif %}
+      {% if r.bukti %}<h3>Bukti</h3><ul class="bukti">{% for b in r.bukti %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+      <h3>Feedback</h3>
+      <form class="form-override" method="post" action="/laporan/{{ lap.id }}/butir/{{ bt.id }}">
+        <label>Skor override (0 sampai {{ '%g' % bt.bobot }}, kosong = tidak diubah)
+          <input name="skor" inputmode="decimal" value="{{ r.skor_override if r.skor_override is not none else '' }}"></label>
+        <label>Feedback
+          <textarea name="feedback" rows="4">{{ r.feedback_override if r.feedback_override is not none else (r.feedback or '') }}</textarea></label>
+        <label class="cek"><input type="checkbox" name="disetujui" {{ 'checked' if r.disetujui }}> Disetujui</label>
+        <button class="utama" type="submit">Simpan</button>
+        {% if r.skor_override is not none or r.feedback_override is not none or r.disetujui %}
+        <button class="sekunder" type="submit" formaction="/laporan/{{ lap.id }}/butir/{{ bt.id }}/reset" data-konfirmasi="Kembalikan butir ini ke nilai otomatis?">Kembalikan ke otomatis</button>
+        {% endif %}
+      </form>
+      {% else %}
+      <p class="redup">Butir ini belum dinilai.</p>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

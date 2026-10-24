@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Batch{% endblock %}
+{% block isi %}
+<h1>Batch penilaian</h1>
+<div class="dua-kolom">
+<section>
+<h2>Batch sebelumnya</h2>
+{% if batches %}
+<table class="polos">
+<thead><tr><th>#</th><th>Modul</th><th>Model</th><th>Dibuat</th></tr></thead>
+<tbody>
+{% for b in batches %}
+<tr><td><a href="/batch/{{ b.id }}">Batch {{ b.id }}</a></td><td>Modul {{ b.modul }}</td><td>{{ b.model }}</td><td>{{ b.dibuat }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="redup">Belum ada batch. Unggah laporan di samping untuk mulai menilai.</p>
+{% endif %}
+</section>
+<section>
+<h2>Nilai laporan baru</h2>
+<form class="kartu form" method="post" action="/batch" enctype="multipart/form-data">
+  <label>Modul
+    <select name="modul" required>
+      {% for m, r in rubrics|dictsort %}<option value="{{ m }}">Modul {{ m }} - {{ r.judul }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Model
+    <input name="model" value="{{ model_default }}" pattern="[A-Za-z0-9._:/\-]+" required>
+  </label>
+  <label>Paralel (jobs)
+    <input name="jobs" type="number" min="1" max="16" value="4">
+  </label>
+  <label>Laporan (.pdf atau .docx, boleh banyak)
+    <input name="files" type="file" accept=".pdf,.docx" multiple required>
+  </label>
+  <button class="utama" type="submit">Mulai menilai</button>
+</form>
+</section>
+</div>
+{% endblock %}

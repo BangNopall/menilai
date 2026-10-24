@@ -177,10 +177,28 @@ def export(
 
 
 @app.command()
-def serve(port: int = typer.Option(8000, "--port")):
-    """Jalankan Web UI (belum tersedia)."""
-    typer.echo("Web UI belum tersedia")
-    raise typer.Exit(2)
+def serve(
+    port: int = typer.Option(8000, "--port"),
+    data_dir: Path = DataDir,
+    rubrics: Path = RubricsDir,
+):
+    """Jalankan Web UI (hanya 127.0.0.1)."""
+    import hashlib
+
+    import uvicorn
+
+    from menilai.web import create_app, uvicorn_args
+
+    semua = _muat(rubrics)
+    store = _store(data_dir)
+    versi = hashlib.sha256("".join(r.versi() for _, r in sorted(semua.items())).encode()).hexdigest()
+
+    def factory(model: str):
+        return CachedPenilai(AgyPenilai(model=model), data_dir / "cache", versi)
+
+    web = create_app(store, semua, data_dir / "kerja", factory)
+    typer.echo(f"MENILAI: http://127.0.0.1:{port}")
+    uvicorn.run(web, **uvicorn_args(port))
 
 
 @app.command()

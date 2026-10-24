@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Batch {{ batch.id }}{% endblock %}
+{% block isi %}
+<div class="judul-baris">
+  <h1>Batch {{ batch.id }} <span class="redup">Modul {{ batch.modul }} - {{ rubrik.judul }}</span></h1>
+  <div class="aksi">
+    <a class="tombol" href="/batch/{{ batch.id }}/export.csv">Ekspor CSV</a>
+    <a class="tombol" href="/batch/{{ batch.id }}/export.xlsx">Ekspor XLSX</a>
+  </div>
+</div>
+{% if rubrik.sumber_bobot == "default" %}<p class="peringatan">Bobot modul ini belum disahkan rapat.</p>{% endif %}
+{% if progres %}
+<div class="progres" id="progres" data-url="/batch/{{ batch.id }}/progress">
+  <progress id="bar" max="{{ progres.total or 1 }}" value="{{ progres.done }}"></progress>
+  <span id="teks-progres">{{ progres.done }}/{{ progres.total }} butir</span>
+</div>
+{% endif %}
+<div class="filter">
+  <a class="{{ 'aktif' if not (filt.perlu_dicek or filt.masalah or filt.urut) }}" href="/batch/{{ batch.id }}">Semua ({{ ringkas.laporan }})</a>
+  <a class="{{ 'aktif' if filt.perlu_dicek }}" href="?perlu_dicek=1">Perlu dicek saja</a>
+  <a class="{{ 'aktif' if filt.masalah }}" href="?masalah=1">Laporan bermasalah</a>
+  <a class="{{ 'aktif' if filt.urut == 'kemiripan' }}" href="?urut=kemiripan">Urut kemiripan</a>
+  <span class="legenda">
+    <i class="sel st-otomatis">otomatis</i><i class="sel st-perlu_dicek">perlu dicek</i>
+    <i class="sel st-override">override</i><i class="sel st-menunggu">menunggu</i>
+  </span>
+</div>
+<div class="gulir">
+<table class="nilai">
+<thead>
+<tr>
+  <th rowspan="2" class="kiri">NIM</th><th rowspan="2" class="kiri">Nama / berkas</th><th rowspan="2" class="kiri">Status</th>
+  {% for bag in rubrik.bagian %}<th colspan="{{ bag.butir|length }}" class="bag">{{ bag.judul }}</th>{% endfor %}
+  <th rowspan="2">Total</th>
+</tr>
+<tr>
+  {% for bag in rubrik.bagian %}{% for bt in bag.butir %}<th title="{{ bt.judul }} (maks {{ '%g' % bt.bobot }})">{{ bt.id }}</th>{% endfor %}{% endfor %}
+</tr>
+</thead>
+<tbody>
+{% for b in baris %}
+{% set l = b.lap %}
+<tr data-baris class="baris{{ ' bermasalah' if b.masalah }}">
+  <td class="kiri">{{ l.nim or '-' }}</td>
+  <td class="kiri"><a href="/laporan/{{ l.id }}">{{ l.nama or l.file }}</a>
+    {% if l.nama %}<div class="redup kecil">{{ l.file }}</div>{% endif %}
+    {% if l.alasan %}<div class="alasan">{{ l.alasan }}</div>{% endif %}</td>
+  <td class="kiri lencana-sel">
+    {% if l.status != 'dinilai' %}<span class="lencana lc-{{ l.status }}">{{ l.status }}</span>{% endif %}
+    {% for f in l.flag %}<span class="lencana lc-flag">{{ f }}</span>{% endfor %}
+    {% if b.perlu %}<span class="lencana lc-perlu">{{ b.perlu }} perlu dicek</span>{% endif %}
+    {% if b.mirip %}<span class="lencana lc-flag">mirip-tinggi</span>{% endif %}
+  </td>
+  {% for s in b.sel %}
+  <td class="sel st-{{ s.kelas }}" title="{{ (s.flag or [])|join(', ') }}"><a href="/laporan/{{ l.id }}#b-{{ s.id }}">{{ '%.1f'|format(s.skor) if s.skor is not none else '-' }}{{ ' ✓' if s.disetujui }}</a></td>
+  {% endfor %}
+  <td class="total">{{ '%.1f'|format(b.total) if b.total is not none else '-' }}</td>
+</tr>
+{% else %}
+<tr><td colspan="{{ 4 + rubrik.semua_butir()|length }}" class="kosong">Tidak ada laporan untuk filter ini.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endblock %}

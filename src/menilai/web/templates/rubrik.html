@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Rubrik{% endblock %}
+{% block isi %}
+<h1>Rubrik <span class="redup">hanya baca</span></h1>
+{% for m, r in rubrics %}
+<section class="kartu">
+  <h2>Modul {{ m }} - {{ r.judul }}
+    {% if r.sumber_bobot == 'default' %}<span class="lencana lc-perlu">belum disahkan rapat</span>
+    {% else %}<span class="lencana lc-ok">bobot rapat</span>{% endif %}</h2>
+  <table class="polos">
+    <thead><tr><th>Butir</th><th>Judul</th><th>Tipe</th><th class="angka">Bobot</th></tr></thead>
+    <tbody>
+    {% for bag in r.bagian %}
+      <tr class="bag-baris"><th colspan="3">{{ bag.judul }}</th><th class="angka">{{ '%g' % bag.bobot }}</th></tr>
+      {% for b in bag.butir %}
+      <tr><td>{{ b.id }}</td><td>{{ b.judul }}</td><td>{{ b.tipe }}</td><td class="angka">{{ '%g' % b.bobot }}</td></tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import pytest
@@ -121,9 +122,18 @@ def test_cli_review_override(tmp_path, rdir):
     assert b["skor_override"] == 40 and b["disetujui"]
 
 
-def test_cli_serve_placeholder():
-    r = runner.invoke(cli.app, ["serve"])
-    assert r.exit_code == 2 and "Web UI belum tersedia" in r.output
+def test_cli_serve_bind_localhost(monkeypatch, tmp_path):
+    import uvicorn
+
+    panggilan = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: panggilan.update(app=app, **kw))
+    rdir = tmp_path / "rb"
+    rdir.mkdir()
+    shutil.copy(ROOT / "rubrics" / "modul02.yaml", rdir)
+    r = runner.invoke(cli.app, ["serve", "--port", "8123", "--data-dir", str(tmp_path / "d"),
+                                "--rubrics", str(rdir)])
+    assert r.exit_code == 0, r.output
+    assert panggilan["host"] == "127.0.0.1" and panggilan["port"] == 8123 and panggilan["app"]
 
 
 def test_cli_doctor(monkeypatch):

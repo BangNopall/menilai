@@ -33,3 +33,6 @@ where = ["src"]
 testpaths = ["tests"]
 markers = ["agy: tes yang memakai agy sungguhan (jalankan dengan -m agy)"]
 addopts = "-m 'not agy'"
+
+[tool.setuptools.package-data]
+menilai = ["web/templates/*.html", "web/static/*"]
