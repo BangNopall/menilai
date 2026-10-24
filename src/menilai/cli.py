@@ -177,6 +177,49 @@ def export(
 
 
 @app.command()
+def calibrate(
+    gold: Path = typer.Option(..., "--gold", exists=True, dir_okay=False, help="CSV gold: nim + kolom per butir"),
+    modul: int = typer.Option(..., "--modul"),
+    batch: int = typer.Option(None, "--batch", help="ID batch (default: terakhir untuk modul)"),
+    data_dir: Path = DataDir,
+    rubrics: Path = RubricsDir,
+):
+    """Bandingkan skor otomatis dengan gold set manual."""
+    from menilai.kalibrasi import RASIO_BERMASALAH, bandingkan
+
+    semua = _muat(rubrics)
+    if modul not in semua:
+        typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
+        raise typer.Exit(1)
+    store = _store(data_dir)
+    bid = batch if batch is not None else store.batch_terakhir(modul)
+    if bid is None:
+        typer.echo("Belum ada batch", err=True)
+        raise typer.Exit(1)
+    try:
+        lap = bandingkan(gold, store, bid, semua[modul])
+    except ValueError as e:
+        typer.echo(f"Gold tidak valid: {e}", err=True)
+        raise typer.Exit(1)
+    bobot = {b.id: b.bobot for b in semua[modul].semua_butir()}
+    typer.echo(f"Batch {bid}, modul {modul}")
+    typer.echo(f"{'butir':<12}{'MAE':>8}{'bobot':>8}  flag")
+    for b, m in lap.mae_per_butir.items():
+        flag = "bermasalah" if b in lap.butir_bermasalah else ""
+        typer.echo(f"{b:<12}{m:>8.2f}{bobot[b]:>8g}  {flag}".rstrip())
+    typer.echo(f"MAE total: {lap.mae_total:.2f}")
+    typer.echo(f"(bermasalah = MAE > {RASIO_BERMASALAH:.0%} bobot butir)")
+    if lap.nim_tidak_ada:
+        typer.echo(f"NIM gold tidak ada di batch: {', '.join(lap.nim_tidak_ada)}")
+    if lap.butir_menunggu:
+        typer.echo(f"Butir menunggu (dikecualikan): {', '.join(lap.butir_menunggu)}")
+    if lap.saran_ambang_confidence is None:
+        typer.echo("Saran ambang confidence: tidak tersedia (data kurang atau tidak ada ambang yang memenuhi)")
+    else:
+        typer.echo(f"Saran ambang confidence: {lap.saran_ambang_confidence:g}")
+
+
+@app.command()
 def serve(
     port: int = typer.Option(8000, "--port"),
     data_dir: Path = DataDir,
