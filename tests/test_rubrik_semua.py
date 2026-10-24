@@ -53,8 +53,11 @@ def test_modul4_bobot_rapat(semua):
 def test_modul1_dan_modul6_bertanda_default(semua):
     assert semua[1].sumber_bobot == "default"
     assert semua[6].sumber_bobot == "default"
-    assert [b.bobot for b in semua[1].bagian] == [50, 50]
-    assert [b.bobot for b in semua[6].bagian] == [40, 40, 20]
+    # bobot default ditentukan asisten pengendali (belum disahkan rapat)
+    assert [b.bobot for b in semua[1].bagian] == [70, 30]
+    assert [b.bobot for b in semua[6].bagian] == [20, 60, 20]
+    assert [b.id for b in semua[1].bagian] == ["tugas", "soal"]
+    assert [b.id for b in semua[6].bagian] == ["latihan", "tugas", "soal"]
 
 
 @pytest.mark.parametrize("modul", [1, 6])

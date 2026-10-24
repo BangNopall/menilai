@@ -1,25 +1,25 @@
 modul: 6
 judul: Deadlock
-# Bobot DEFAULT pengendali (belum disahkan rapat): Latihan Praktik 40, Tugas Praktik 40,
-# Soal Latihan 20, masing-masing dibagi rata per butir.
-# Jumlah butir dihitung dari modul: Latihan 6.4 langkah 1-7 tanpa pertanyaan, dinilai
-# sebagai 2 butir bukti (langkah 4 kompilasi, langkah 5-6 eksekusi + capture);
-# Tugas 6.5 langkah 1-8 = 8 butir x 5; Soal Latihan 6.7 = 2 soal x 10.
+# Bobot DEFAULT pengendali (belum disahkan rapat; ditentukan oleh asisten pengendali atas
+# permintaan pengguna): Latihan Praktik 20 (2 x 10), Tugas Praktik 60 (8 x 7,5),
+# Soal Latihan 20 (2 x 10).
+# Alasan: Latihan 6.4 hanya menjalankan program contoh satu kali (7 langkah tanpa
+# pertanyaan) sehingga bobotnya kecil; Tugas 6.5 (8 langkah: eksekusi tiap kondisi,
+# algoritma Banker, request, RAG) adalah inti penilaian; Soal Latihan 6.7 = 2 soal.
+# Latihan dinilai sebagai 2 butir bukti (langkah 4 kompilasi, langkah 5-6 eksekusi + capture).
 # Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
-# Catatan id: Soal Latihan memakai s1/s2 karena sectioner memberi heading "Soal Latihan"
-# awalan bagian Latihan Praktik ("l"); id l1/l2 akan tertukar dengan langkah latihan 1-2.
-# Akibatnya s1/s2 belum terpetakan otomatis (fallback / "perlu dicek").
+# Catatan id: Soal Latihan memakai s1/s2 (bagian "soal", judul "Soal Latihan").
 sumber_bobot: default
 gerbang_screenshot_maks: 0.3
 ambang_confidence: 0.6
 bagian:
   - id: latihan
     judul: Latihan Praktik
-    bobot: 40
+    bobot: 20
     butir:
       - id: l4
         judul: Kompilasi program deadlock (Banker)
-        bobot: 20
+        bobot: 10
         tipe: praktik
         soal: >-
           Login ke VPS lewat SSH, siapkan kode program deadlock (Banker's algorithm) dari
@@ -31,7 +31,7 @@ bagian:
         keyword: [gcc, deadlock]
       - id: l5
         judul: Menjalankan program dan capture output
-        bobot: 20
+        bobot: 10
         tipe: praktik
         soal: >-
           Jalankan hasil kompilasi dengan ./<Nama_Output>, capture/snapshot output-nya
@@ -43,11 +43,11 @@ bagian:
         keyword: [Banker]
   - id: tugas
     judul: Tugas Praktik
-    bobot: 40
+    bobot: 60
     butir:
       - id: t1
         judul: Input variabel (5 proses, 3 resource, matriks)
-        bobot: 5
+        bobot: 7.5
         tipe: praktik
         soal: >-
           Masukkan variabel: jumlah proses = 5, jumlah resource = 3, dengan matriks
@@ -59,7 +59,7 @@ bagian:
         kunci_poin: ["Allocation dan Max sesuai tabel modul", "Available 3 3 2"]
       - id: t2
         judul: Output kondisi awal
-        bobot: 5
+        bobot: 7.5
         tipe: praktik
         soal: Amati hasilnya dan tuliskan outputnya (kondisi no 1).
         kriteria:
@@ -72,7 +72,7 @@ bagian:
         keyword: [safety sequence, Need]
       - id: t3
         judul: Permintaan P4 (3, 3, 1) diizinkan?
-        bobot: 5
+        bobot: 7.5
         tipe: teori
         soal: >-
           Apakah permintaan penambahan resource dari kondisi no 1 diizinkan bila P4
@@ -83,7 +83,7 @@ bagian:
         kunci_poin: ["Available setelah permintaan 0 0 1", "tidak ada safety sequence (unsafe)"]
       - id: t4
         judul: Output kondisi permintaan (3, 3, 1)
-        bobot: 5
+        bobot: 7.5
         tipe: praktik
         soal: Amati hasilnya dan tuliskan outputnya untuk kondisi pada point 3.
         kriteria:
@@ -94,7 +94,7 @@ bagian:
         keyword: [Deadlock has occured]
       - id: t5
         judul: Permintaan P4 (2, 2, 1) diizinkan?
-        bobot: 5
+        bobot: 7.5
         tipe: teori
         soal: >-
           Apakah permintaan penambahan resource dari kondisi no 1 diizinkan bila P4
@@ -105,7 +105,7 @@ bagian:
         kunci_poin: ["Available setelah permintaan 1 1 1", "safety sequence P3 P4 P1 P2 P0"]
       - id: t6
         judul: Output kondisi permintaan (2, 2, 1)
-        bobot: 5
+        bobot: 7.5
         tipe: praktik
         soal: Amati hasilnya dan tuliskan outputnya untuk kondisi pada point 5.
         kriteria:
@@ -116,7 +116,7 @@ bagian:
         keyword: [safety sequence]
       - id: t7
         judul: Konsep Resource Request Algorithm dan Safety Algorithm
-        bobot: 5
+        bobot: 7.5
         tipe: teori
         soal: >-
           Pada program terdapat Resource Request Algorithm (baris 14-40) dan Safety
@@ -134,7 +134,7 @@ bagian:
         keyword: [Need, Available, Work, safe]
       - id: t8
         judul: Resource Allocation Graph kondisi 1, 3, dan 5
-        bobot: 5
+        bobot: 7.5
         tipe: praktik
         soal: >-
           Dapatkah kondisi pada soal no 1, 3, dan 5 digambarkan dengan Resource

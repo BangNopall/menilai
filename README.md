@@ -121,12 +121,12 @@ asisten bila sudah ada (`sumber_bobot: rapat`). Bila belum, dipakai default
 
 | Modul | Bagian dan bobot | Sumber |
 |---|---|---|
-| 1 VPS | Latihan Praktik 50 (4 butir), Tugas Praktik 50 (2 butir) | **default, belum disahkan rapat** |
+| 1 VPS | Tugas Praktik 70 (2 × 35), Soal Latihan 30 (3 × 10) (Latihan Praktik tidak dinilai: hanya panduan) | **default, belum disahkan rapat** |
 | 2 Shell Scripting | Tugas Praktik 70 (8 butir), Soal Latihan 30 (3 × 10) | rapat |
 | 3 Process dan Thread | Tugas Praktik 70 (14 poin × 5), Soal Latihan 30 (5 × 6) | rapat |
 | 4 Sinkronisasi | Latihan Praktik 70 (Mutex 25, Join 20, Condition Variable 25), Tugas Praktik 30 (3 × 10) | rapat |
 | 5 CPU Scheduling | Latihan Praktik 50 (4 butir), Tugas Praktik 50 (5 butir) | rapat |
-| 6 Deadlock | Latihan Praktik 40, Tugas Praktik 40, Soal Latihan 20 | **default, belum disahkan rapat** |
+| 6 Deadlock | Latihan Praktik 20 (2 × 10), Tugas Praktik 60 (8 × 7,5), Soal Latihan 20 (2 × 10) | **default, belum disahkan rapat** |
 
 **Menambah modul:** buat `rubrics/modulNN.yaml` dengan struktur seperti file yang sudah
 ada:

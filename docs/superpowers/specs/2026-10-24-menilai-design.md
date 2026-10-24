@@ -32,15 +32,15 @@ Disimpan sebagai rubrik YAML per modul dengan `sumber_bobot: rapat | default`.
 
 | Modul | Struktur | Sumber |
 |---|---|---|
-| 1 (VPS) | Latihan Praktik 50, Tugas Praktik 50 (dibagi rata per butir) | **default** |
+| 1 (VPS) | Tugas Praktik 70 (2 × 35), Soal Latihan 30 (3 × 10); Latihan Praktik tidak dinilai (panduan tanpa pertanyaan, tidak dijawab di sampel) | **default** (ditentukan asisten pengendali, 2026-10-25) |
 | 2 (Shell Scripting) | Tugas Praktik 70: Quoting 5, For loop (soal 3) 5, enam butir lain × 10. Soal Latihan 30: 3 × 10. Total 8 butir tugas. | rapat |
 | 3 (Process dan Thread) | Tugas Praktik 70: 14 poin × 5. Soal Latihan 30: 5 soal × 6. | rapat |
 | 4 (Sinkronisasi) | Latihan Praktik 70: Mutex 25, Join 20, Condition Variable 25. Tugas Praktik 30: 3 tugas × 10. | rapat |
 | 5 (CPU Scheduling) | Latihan Praktik 50, Tugas Praktik 50 (dibagi rata per butir) | rapat (pembagian per butir: default) |
-| 6 (Deadlock) | Latihan Praktik 40, Tugas Praktik 40, Soal Latihan 20 (dibagi rata per butir) | **default** |
+| 6 (Deadlock) | Latihan Praktik 20 (2 × 10), Tugas Praktik 60 (8 × 7,5), Soal Latihan 20 (2 × 10) | **default** (ditentukan asisten pengendali, 2026-10-25) |
 | 7 dst. | Dibuat dengan menambah satu file YAML | — |
 
-Aturan: validator menolak rubrik yang totalnya ≠ 100, dan UI/CLI menampilkan badge "belum disahkan rapat" untuk setiap bobot yang `sumber: default`. Jumlah butir sudah dicocokkan dengan modul (Task 12): Modul 3 Tugas Praktik = 14 poin (3.5.1 Process a–l = 12, 3.5.2 Thread a–b = 2), Soal Latihan 5 soal. Modul 6: Latihan Praktik 6.4 berupa langkah 1–7 tanpa pertanyaan (dinilai 2 butir bukti: langkah 4 dan 5), Tugas Praktik 8 langkah, Soal Latihan 2 soal. Modul 1: Latihan Praktik 1.4.1–1.4.4 (4 butir), Tugas Praktik A–B (2 butir); Soal Latihan 1.7 (3 soal) belum mendapat bobot dalam default 50/50.
+Aturan: validator menolak rubrik yang totalnya ≠ 100, dan UI/CLI menampilkan badge "belum disahkan rapat" untuk setiap bobot yang `sumber: default`. Jumlah butir sudah dicocokkan dengan modul (Task 12): Modul 3 Tugas Praktik = 14 poin (3.5.1 Process a–l = 12, 3.5.2 Thread a–b = 2), Soal Latihan 5 soal. Modul 6: Latihan Praktik 6.4 berupa langkah 1–7 tanpa pertanyaan (dinilai 2 butir bukti: langkah 4 dan 5), Tugas Praktik 8 langkah, Soal Latihan 2 soal. Modul 1: Tugas Praktik A–B (2 butir), Soal Latihan 1.7 (3 soal); Latihan Praktik 1.4 tidak dinilai; bobot default 70/30 ditentukan asisten pengendali atas permintaan pengguna.
 
 ## 4. Arsitektur
 
@@ -171,5 +171,5 @@ Sasaran vertikal pertama adalah Modul 2 dan 5 karena sampelnya sudah ada.
 ## 10. Pertanyaan terbuka
 
 - Konfirmasi bobot default Modul 1 dan 6 (Bagian 3) saat rapat berikutnya.
-- Jumlah butir Modul 3 dan 6 sudah dicocokkan (lihat Bagian 3). Masih terbuka: Modul 1 Soal Latihan (3 soal) tidak berbobot pada default Latihan Praktik 50 / Tugas Praktik 50, padahal bagian Laporan modul hanya menyebut Tugas Praktik dan Soal Latihan; Modul 6 Latihan Praktik tanpa pertanyaan. Sectioner belum memetakan poin berhuruf (Modul 3 a–l) dan sub-pertanyaan bernomor di dalam sub bab (Modul 4 4.4.x), serta Soal Latihan bila ada juga bagian Latihan Praktik (Modul 6).
+- Jumlah butir Modul 3 dan 6 sudah dicocokkan (lihat Bagian 3). Bobot default Modul 1 (70/30) dan Modul 6 (20/60/20) sudah ditentukan dan menunggu review pengguna. Sectioner belum memetakan poin berhuruf (Modul 3 a–l) dan sub-pertanyaan bernomor di dalam sub bab (Modul 4 4.4.x), serta Soal Latihan bila ada juga bagian Latihan Praktik (Modul 6).
 - Ambang confidence dan batas gerbang screenshot disetel dari hasil kalibrasi.
