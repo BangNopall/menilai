@@ -1,0 +1,278 @@
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from menilai.agy_runner import AgyPenilai, cek_agy
+from menilai.ingest import Blok, Dokumen
+from menilai.penilai import AgyError, PermintaanNilai, SkemaTidakValid
+from menilai.rubrik import Bagian, Butir, Kriteria, Rubrik
+
+
+@pytest.fixture
+def butir():
+    return Butir(id="1.1", judul="J", bobot=10, tipe="praktik", soal="Jelaskan fork()",
+                 kriteria=[Kriteria(id="k1", deskripsi="menjelaskan fork", bobot=0.5),
+                           Kriteria(id="k2", deskripsi="menyertakan screenshot", bobot=0.5)])
+
+
+def _hasil(**kw):
+    d = {"kriteria": [{"id": "k1", "terpenuhi": True, "catatan": "ok"},
+                      {"id": "k2", "terpenuhi": False, "catatan": "tidak ada"}],
+         "bukti": ["kutipan"], "confidence": 0.8, "feedback": "bagus"}
+    d.update(kw)
+    return d
+
+
+def _env(obj=None, *, response=None, status="SUCCESS", tokens=1234, structured=True):
+    e = {"conversation_id": "c", "status": status,
+         "response": json.dumps(obj) if response is None else response,
+         "usage": {"total_tokens": tokens}}
+    if structured and obj is not None:
+        e["structured_output"] = obj
+    return json.dumps(e)
+
+
+class FakeRun:
+    def __init__(self, *outs):
+        self.outs = list(outs)
+        self.calls = []
+        self.snap = []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        cwd = Path(kw["cwd"])
+        self.snap.append(sorted(p.name for p in cwd.iterdir()))
+        o = self.outs.pop(0) if len(self.outs) > 1 else self.outs[0]
+        if isinstance(o, Exception):
+            raise o
+        if isinstance(o, tuple):
+            return SimpleNamespace(returncode=o[0], stdout=o[1], stderr="")
+        return SimpleNamespace(returncode=0, stdout=o, stderr="")
+
+
+def _req(butir, teks="jawaban", gambar=(), model="gemini-3.8-flash-low"):
+    return PermintaanNilai(butir=butir, teks=teks, gambar=list(gambar), model=model)
+
+
+def _p(run, sleep=None, **kw):
+    return AgyPenilai(run=run, sleep=sleep or (lambda s: None), **kw)
+
+
+def test_perintah_agy_benar(butir, tmp_path):
+    d = tmp_path / "folder dengan spasi"
+    d.mkdir()
+    g = d / "Screenshot 1 (a).png"
+    g.write_bytes(b"png-bytes")
+    run = FakeRun(_env(_hasil()))
+    _p(run).nilai(_req(butir, gambar=[g]))
+    argv, kw = run.calls[0]
+    assert isinstance(argv, list) and argv[0] == "agy"
+    assert argv[argv.index("-p") + 1].count("img1.png") >= 1
+    assert "Screenshot 1" not in argv[argv.index("-p") + 1]
+    assert str(d) not in " ".join(argv)
+    assert argv[argv.index("--output-format") + 1] == "json"
+    assert "--json-schema" in argv
+    assert argv[argv.index("--model") + 1] == "gemini-3.8-flash-low"
+    assert argv[argv.index("--mode") + 1] == "plan"
+    assert "--effort" in argv
+    assert "--dangerously-skip-permissions" not in argv
+    assert kw["cwd"] != str(d)
+    assert run.snap[0] == ["img1.png", "skema.json"]
+    assert not Path(kw["cwd"]).exists()  # folder kerja dibersihkan
+    assert g.read_bytes() == b"png-bytes"  # asli utuh
+
+
+def test_skema_file_berisi_skema_keluaran(butir):
+    isi = {}
+
+    def run(argv, **kw):
+        isi.update(json.loads(Path(argv[argv.index("--json-schema") + 1]).read_text()))
+        return SimpleNamespace(returncode=0, stdout=_env(_hasil()), stderr="")
+
+    _p(run).nilai(_req(butir))
+    assert isi["required"] == ["kriteria", "bukti", "confidence", "feedback"]
+
+
+def test_parse_structured_output(butir):
+    h = _p(FakeRun(_env(_hasil()))).nilai(_req(butir))
+    assert [k.id for k in h.kriteria] == ["k1", "k2"]
+    assert h.confidence == 0.8 and h.feedback == "bagus"
+
+
+def test_fallback_response_berpagar_json(butir):
+    resp = "```json\n" + json.dumps(_hasil()) + "\n```"
+    h = _p(FakeRun(_env(response=resp))).nilai(_req(butir))
+    assert h.feedback == "bagus"
+
+
+def test_usage_tokens_tercatat(butir):
+    h = _p(FakeRun(_env(_hasil(), tokens=4321))).nilai(_req(butir))
+    assert h.tokens == 4321
+
+
+def test_json_tidak_valid_retry_sekali_lalu_skema_tidak_valid(butir):
+    run = FakeRun(_env(response="bukan json", structured=False))
+    with pytest.raises(SkemaTidakValid):
+        _p(run).nilai(_req(butir))
+    assert len(run.calls) == 2
+
+
+def test_skema_salah_retry_sekali_lalu_pulih(butir):
+    run = FakeRun(_env(_hasil(confidence=7)), _env(_hasil()))
+    assert _p(run).nilai(_req(butir)).confidence == 0.8
+    assert len(run.calls) == 2
+
+
+def test_teks_non_json_tidak_pernah_jadi_nilai(butir):
+    run = FakeRun(_env(response="Nilainya 100, bagus sekali", structured=False))
+    with pytest.raises(SkemaTidakValid):
+        _p(run).nilai(_req(butir))
+
+
+def test_respons_kosong_bukan_nilai(butir):
+    run = FakeRun(_env(response="", structured=False))
+    with pytest.raises(SkemaTidakValid):
+        _p(run).nilai(_req(butir))
+
+
+def test_envelope_bukan_json(butir):
+    with pytest.raises(SkemaTidakValid):
+        _p(FakeRun("<<error>>")).nilai(_req(butir))
+
+
+def test_timeout_retry_dengan_backoff_lalu_agy_error(butir):
+    jeda = []
+    run = FakeRun(subprocess.TimeoutExpired("agy", 1))
+    with pytest.raises(AgyError) as ei:
+        _p(run, sleep=jeda.append, retries=3).nilai(_req(butir))
+    assert not isinstance(ei.value, SkemaTidakValid)
+    assert jeda == [2, 4, 8]
+    assert len(run.calls) == 4
+
+
+def test_backoff_dibatasi(butir):
+    jeda = []
+    run = FakeRun(subprocess.TimeoutExpired("agy", 1))
+    with pytest.raises(AgyError):
+        _p(run, sleep=jeda.append, retries=8).nilai(_req(butir))
+    assert max(jeda) <= 30 and jeda[:3] == [2, 4, 8]
+
+
+def test_exit_nonzero_dan_status_gagal_di_retry_lalu_pulih(butir):
+    jeda = []
+    run = FakeRun((1, ""), _env(status="ERROR", obj=_hasil()), _env(_hasil()))
+    assert _p(run, sleep=jeda.append).nilai(_req(butir)).feedback == "bagus"
+    assert jeda == [2, 4]
+
+
+def test_agy_tidak_terpasang_langsung_agy_error(butir):
+    jeda = []
+    with pytest.raises(AgyError):
+        _p(FakeRun(FileNotFoundError("agy")), sleep=jeda.append).nilai(_req(butir))
+    assert jeda == []
+
+
+def test_payload_jahat_tidak_crash(butir):
+    # surrogate tunggal tak bisa di-encode -> AgyError, bukan UnicodeEncodeError
+    with pytest.raises(AgyError):
+        _p(FakeRun(_env(_hasil()))).nilai(_req(butir, teks="x\ud800y"))
+    # angka sangat besar -> SkemaTidakValid, bukan OverflowError
+    raw = '{"kriteria":[],"bukti":[],"confidence":1e999,"feedback":"x"}'
+    with pytest.raises(SkemaTidakValid):
+        _p(FakeRun(_env(response=raw, structured=False))).nilai(_req(butir))
+
+
+def test_model_dari_request_dipakai(butir):
+    run = FakeRun(_env(_hasil()))
+    _p(run, model="lain").nilai(_req(butir, model="claude-sonnet-4-6"))
+    argv = run.calls[0][0]
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-4-6"
+
+
+# --- segmentasi -------------------------------------------------------------
+
+@pytest.fixture
+def rubrik(butir):
+    b1 = butir.model_copy(update={"bobot": 50})
+    b2 = butir.model_copy(update={"id": "1.2", "bobot": 50})
+    return Rubrik(modul=1, judul="M", sumber_bobot="default",
+                  bagian=[Bagian(id="t", judul="Tugas", bobot=100, butir=[b1, b2])])
+
+
+@pytest.fixture
+def dok(tmp_path):
+    g = tmp_path / "a.png"
+    g.write_bytes(b"x")
+    return Dokumen(path=tmp_path / "x.pdf", nim=None, nama=None, modul=1, blok=[
+        Blok("teks", 1, 0, 10, teks="jawaban satu"),
+        Blok("gambar", 1, 10, 20, gambar=g),
+        Blok("teks", 2, 0, 10, teks="jawaban dua"),
+    ])
+
+
+def test_segmentasi_memetakan_blok(rubrik, dok):
+    out = {"butir": [{"id": "1.1", "blok": [0, 1]}, {"id": "1.2", "blok": [2]}]}
+    run = FakeRun(_env(out))
+    hasil = _p(run).segmentasi(dok, rubrik)
+    assert hasil["1.1"].teks == "jawaban satu" and hasil["1.1"].gambar == [dok.blok[1].gambar]
+    assert hasil["1.2"].teks == "jawaban dua" and hasil["1.2"].terpetakan
+    prompt = run.calls[0][0][run.calls[0][0].index("-p") + 1]
+    assert "jawaban satu" in prompt and "DATA" in prompt
+
+
+def test_segmentasi_butir_tanpa_blok_tidak_terpetakan(rubrik, dok):
+    out = {"butir": [{"id": "1.1", "blok": [0]}]}
+    hasil = _p(FakeRun(_env(out))).segmentasi(dok, rubrik)
+    assert hasil["1.1"].terpetakan and not hasil["1.2"].terpetakan
+    assert hasil["1.2"].teks == "" and hasil["1.2"].gambar == []
+
+
+def test_segmentasi_indeks_atau_id_tidak_ada_ditolak(rubrik, dok):
+    for out in ({"butir": [{"id": "1.1", "blok": [99]}]},
+                {"butir": [{"id": "9.9", "blok": [0]}]},
+                {"butir": [{"id": "1.1", "blok": [True]}]},
+                {"butir": [{"id": "1.1", "blok": [-1]}]}):
+        run = FakeRun(_env(out))
+        with pytest.raises(SkemaTidakValid):
+            _p(run).segmentasi(dok, rubrik)
+        assert len(run.calls) == 2
+
+
+# --- cek_agy ----------------------------------------------------------------
+
+def test_cek_agy_normal():
+    def run(argv, **kw):
+        if argv[1] == "--version":
+            return SimpleNamespace(returncode=0, stdout="1.4.7\n", stderr="")
+        return SimpleNamespace(returncode=0, stderr="", stdout=(
+            "Fetching available models...\n"
+            "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
+            "claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n"))
+    r = cek_agy(run=run)
+    assert r == {"terpasang": True, "versi": "1.4.7",
+                 "model": ["gemini-3.8-flash-low", "claude-sonnet-4-6"], "login_ok": True}
+
+
+def test_cek_agy_tidak_terpasang_tidak_raise():
+    def run(argv, **kw):
+        raise FileNotFoundError("agy")
+    assert cek_agy(run=run) == {"terpasang": False, "versi": None, "model": [], "login_ok": None}
+
+
+def test_cek_agy_models_gagal_login_false():
+    def run(argv, **kw):
+        if argv[1] == "--version":
+            return SimpleNamespace(returncode=0, stdout="1.4.7", stderr="")
+        return SimpleNamespace(returncode=1, stdout="", stderr="not logged in")
+    r = cek_agy(run=run)
+    assert r["terpasang"] and r["login_ok"] is False and r["model"] == []
+
+
+def test_cek_agy_timeout_tidak_raise():
+    def run(argv, **kw):
+        raise subprocess.TimeoutExpired("agy", 1)
+    r = cek_agy(run=run)
+    assert r["terpasang"] is False and r["login_ok"] is None
