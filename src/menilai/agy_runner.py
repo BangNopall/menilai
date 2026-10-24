@@ -27,7 +27,7 @@ from menilai.penilai import (
     skema_keluaran, validasi_hasil,
 )
 from menilai.rubrik import Rubrik
-from menilai.sectioner import JawabanButir
+from menilai.sectioner import JawabanButir, jawaban_dari_peta
 
 _BACKOFF_AWAL = 2.0
 _BACKOFF_MAKS = 30.0
@@ -180,6 +180,15 @@ class AgyPenilai:
     # --- fallback sectioner -------------------------------------------------
 
     def segmentasi(self, dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
+        peta, _ = self.segmentasi_peta(dok, rubrik)
+        return jawaban_dari_peta(dok, rubrik, peta)
+
+    def segmentasi_peta(self, dok: Dokumen, rubrik: Rubrik) -> tuple[dict[str, list[int]], int]:
+        """Pemetaan butir -> indeks blok (tervalidasi) dan jumlah token yang dipakai.
+
+        Ditolak (SkemaTidakValid): id/indeks tak dikenal, id ganda, satu blok dipakai
+        dua butir, atau urutan blok tidak naik mengikuti urutan butir rubrik.
+        """
         butir = rubrik.semua_butir()
         ids = [b.id for b in butir]
         n = len(dok.blok)
@@ -246,24 +255,26 @@ class AgyPenilai:
                     if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < n:
                         raise SkemaTidakValid(f"segmentasi: indeks blok tidak ada {x!r}")
                 peta[bid] = sorted(set(blok))
+            pemilik: dict[int, str] = {}
+            for bid, blok in peta.items():
+                for x in blok:
+                    if x in pemilik:
+                        raise SkemaTidakValid(
+                            f"segmentasi: blok {x} dipakai dua butir ({pemilik[x]}, {bid})")
+                    pemilik[x] = bid
+            maks_sebelum, bid_sebelum = -1, None
+            for bid in ids:
+                blok = peta.get(bid) or []
+                if not blok:
+                    continue
+                if blok[0] < maks_sebelum:
+                    raise SkemaTidakValid(
+                        f"segmentasi: urutan blok {bid} mendahului {bid_sebelum} (tidak monoton)")
+                maks_sebelum, bid_sebelum = blok[-1], bid
             return peta
 
         with tempfile.TemporaryDirectory(prefix="menilai-agy-") as tmp:
-            peta, _ = self._jalankan(prompt, skema, self.model, Path(tmp), parse)
-
-        hasil: dict[str, JawabanButir] = {}
-        for b in butir:
-            teks: list[str] = []
-            gambar: list[Path] = []
-            for i in peta.get(b.id, []):
-                blk = dok.blok[i]
-                if blk.jenis == "teks" and (blk.teks or "").strip():
-                    teks.append(blk.teks.strip())
-                elif blk.jenis == "gambar" and blk.gambar is not None:
-                    gambar.append(blk.gambar)
-            ada = bool(teks or gambar)
-            hasil[b.id] = JawabanButir(b.id, "\n".join(teks), gambar, ada)
-        return hasil
+            return self._jalankan(prompt, skema, self.model, Path(tmp), parse)
 
 
 # --- doctor ---------------------------------------------------------------

@@ -13,6 +13,9 @@ from typing import Protocol
 from menilai.rubrik import Butir
 
 VERSI_PROMPT = "1"
+# Versi prompt/validasi segmentasi agy (agy_runner.AgyPenilai.segmentasi_peta); naikkan bila
+# prompt atau aturan validasinya berubah agar cache segmentasi lama tidak dipakai.
+VERSI_PROMPT_SEGMEN = "2"
 
 
 @dataclass
@@ -208,6 +211,35 @@ def kunci_cache(req: PermintaanNilai, rubrik_versi: str, tag: str = "") -> str:
     return h.hexdigest()
 
 
+def kunci_segmentasi(dok, rubrik_versi: str, model: str, tag: str = "") -> str:
+    """sha256(byte berkas laporan + versi rubrik + VERSI_PROMPT_SEGMEN + model + tag)."""
+    h = hashlib.sha256()
+    meta = {"prompt_segmen": VERSI_PROMPT_SEGMEN, "rubrik": rubrik_versi, "model": model, "tag": tag}
+    h.update(json.dumps(meta, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    try:
+        data = Path(dok.path).read_bytes()
+    except OSError as e:
+        raise FileNotFoundError(f"laporan tidak bisa dibaca: {dok.path}") from e
+    h.update(len(data).to_bytes(8, "big"))
+    h.update(data)
+    return h.hexdigest()
+
+
+def _tulis_atomik(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _dari_dict(d: dict) -> HasilAgy:
     return HasilAgy(
         kriteria=[HasilKriteria(k["id"], k["terpenuhi"], k["catatan"]) for k in d["kriteria"]],
@@ -229,19 +261,43 @@ class CachedPenilai:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
         hasil = self.inner.nilai(req)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self.cache_dir, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(asdict(hasil), f, ensure_ascii=False)
-            os.replace(tmp, path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _tulis_atomik(path, asdict(hasil))
         return hasil
+
+    # --- segmentasi (fallback sectioner) dengan cache di disk ------------------
+
+    @property
+    def segmentasi(self):
+        """Ada hanya bila penilai dalam punya segmentasi (getattr(..., None) aman)."""
+        if getattr(self.inner, "segmentasi_peta", None) is None:
+            return getattr(self.inner, "segmentasi")
+        return self._segmentasi_cache
+
+    def _segmentasi_cache(self, dok, rubrik):
+        from menilai.sectioner import jawaban_dari_peta
+
+        n = len(dok.blok)
+        try:
+            kunci = kunci_segmentasi(dok, rubrik.versi(), getattr(self.inner, "model", ""),
+                                     getattr(self.inner, "cache_tag", ""))
+        except OSError:
+            kunci = None
+        path = self.cache_dir / f"seg-{kunci}.json" if kunci else None
+        if path is not None:
+            try:
+                d = json.loads(path.read_text(encoding="utf-8"))
+                peta = {str(k): [int(x) for x in v] for k, v in d["peta"].items()}
+                if d["n_blok"] == n and all(0 <= x < n for v in peta.values() for x in v):
+                    return jawaban_dari_peta(dok, rubrik, peta)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+        peta, tokens = self.inner.segmentasi_peta(dok, rubrik)
+        if path is not None:
+            try:
+                _tulis_atomik(path, {"peta": peta, "n_blok": n, "tokens": tokens})
+            except OSError:
+                pass  # hasil berbayar tetap dipakai walau cache gagal ditulis
+        return jawaban_dari_peta(dok, rubrik, peta)
 
 
 # --- penilai palsu --------------------------------------------------------

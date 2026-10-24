@@ -56,6 +56,23 @@ class JawabanButir:
     sumber: str = "heading"   # "heading" | "agy" (dipetakan oleh fallback segmentasi agy)
 
 
+def jawaban_dari_peta(dok: Dokumen, rubrik: Rubrik,
+                      peta: dict[str, list[int]]) -> dict[str, JawabanButir]:
+    """Bangun jawaban per butir dari pemetaan butir -> indeks blok (hasil segmentasi agy)."""
+    hasil: dict[str, JawabanButir] = {}
+    for b in rubrik.semua_butir():
+        teks: list[str] = []
+        gambar: list[Path] = []
+        for i in peta.get(b.id, []):
+            blk = dok.blok[i]
+            if blk.jenis == "teks" and (blk.teks or "").strip():
+                teks.append(blk.teks.strip())
+            elif blk.jenis == "gambar" and blk.gambar is not None:
+                gambar.append(blk.gambar)
+        hasil[b.id] = JawabanButir(b.id, "\n".join(teks), gambar, bool(teks or gambar))
+    return hasil
+
+
 def _kosong(rubrik: Rubrik) -> dict[str, JawabanButir]:
     return {b.id: JawabanButir(b.id, "", [], False) for b in rubrik.semua_butir()}
 

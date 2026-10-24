@@ -323,3 +323,52 @@ def test_status_gagal_memuat_pesan_envelope(butir):
     with pytest.raises(AgyError) as ei:
         _p(FakeRun(e), retries=0).nilai(_req(butir))
     assert "kuota habis" in str(ei.value) and len(str(ei.value)) < 400
+
+
+# --- validasi segmentasi tambahan & cache segmentasi ------------------------
+
+def test_segmentasi_blok_ganda_atau_tidak_monoton_ditolak(rubrik, dok):
+    for out in ({"butir": [{"id": "1.1", "blok": [0, 1]}, {"id": "1.2", "blok": [1, 2]}]},
+                {"butir": [{"id": "1.1", "blok": [2]}, {"id": "1.2", "blok": [0]}]},
+                {"butir": [{"id": "1.2", "blok": [0]}, {"id": "1.1", "blok": [1, 2]}]}):
+        run = FakeRun(_env(out))
+        with pytest.raises(SkemaTidakValid):
+            _p(run).segmentasi(dok, rubrik)
+
+
+def test_segmentasi_monoton_dengan_butir_kosong_diterima(rubrik, dok):
+    out = {"butir": [{"id": "1.1", "blok": []}, {"id": "1.2", "blok": [0, 2]}]}
+    h = _p(FakeRun(_env(out))).segmentasi(dok, rubrik)
+    assert not h["1.1"].terpetakan and h["1.2"].teks == "jawaban satu\njawaban dua"
+
+
+def test_cached_penilai_menyimpan_segmentasi_di_disk(rubrik, dok, tmp_path):
+    from menilai.penilai import CachedPenilai
+    dok.path.write_bytes(b"%PDF isi laporan")
+    out = {"butir": [{"id": "1.1", "blok": [0, 1]}, {"id": "1.2", "blok": [2]}]}
+    run = FakeRun(_env(out))
+    cp = CachedPenilai(_p(run), tmp_path / "cache", "v")
+    h1 = cp.segmentasi(dok, rubrik)
+    assert len(run.calls) == 1 and h1["1.1"].gambar == [dok.blok[1].gambar]
+    cp2 = CachedPenilai(_p(run), tmp_path / "cache", "v")
+    h2 = cp2.segmentasi(dok, rubrik)
+    assert len(run.calls) == 1  # dari cache
+    assert {k: (v.teks, v.gambar, v.terpetakan) for k, v in h2.items()} == \
+        {k: (v.teks, v.gambar, v.terpetakan) for k, v in h1.items()}
+    # isi PDF berubah -> miss
+    dok.path.write_bytes(b"%PDF isi lain")
+    cp2.segmentasi(dok, rubrik)
+    assert len(run.calls) == 2
+    # model berbeda -> miss
+    CachedPenilai(_p(run, model="lain"), tmp_path / "cache", "v").segmentasi(dok, rubrik)
+    assert len(run.calls) == 3
+
+
+def test_kunci_segmentasi_memuat_versi_prompt(rubrik, dok, monkeypatch):
+    import menilai.penilai as pn
+    dok.path.write_bytes(b"%PDF")
+    a = pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+    assert a == pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+    assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "u")
+    monkeypatch.setattr(pn, "VERSI_PROMPT_SEGMEN", "lain")
+    assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")

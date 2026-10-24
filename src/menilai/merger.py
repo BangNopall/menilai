@@ -9,6 +9,8 @@ from menilai.rubrik import Butir, Rubrik
 from menilai.sectioner import JawabanButir
 
 AMBANG_KONFLIK = 0.5
+# Butir yang batasnya ditentukan fallback segmentasi agy (bukan heading): selalu ditinjau.
+FLAG_SEGMENTASI_AGY = "segmentasi-agy"
 
 
 @dataclass
@@ -63,6 +65,8 @@ def gabung(
     # ia TIDAK pernah mengubah skor.
     if mirip:
         flags.append("mirip-tinggi")
+    if getattr(jawaban, "sumber", "heading") == "agy":
+        flags.append(FLAG_SEGMENTASI_AGY)
     if hasil is None:
         flags.append("agy-gagal")
         return SkorButir(None, None, flags, True, "menunggu", None)

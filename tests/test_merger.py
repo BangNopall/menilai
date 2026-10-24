@@ -193,3 +193,17 @@ def test_praktik_tanpa_gambar_hasil_none():
 def test_tidak_terpetakan_dan_mirip():
     r = _g(jaw=_jaw(False, ""), hasil=None, kemiripan_maks=0.9)
     assert r.flags == ["tidak-terpetakan", "mirip-tinggi"]
+
+
+def test_butir_dari_segmentasi_agy_selalu_perlu_dicek():
+    from menilai.merger import FLAG_SEGMENTASI_AGY
+    jaw = JawabanButir("L1", "isi", [], True, sumber="agy")
+    r = _g(jaw=jaw)
+    assert FLAG_SEGMENTASI_AGY == "segmentasi-agy"
+    assert FLAG_SEGMENTASI_AGY in r.flags
+    assert r.perlu_dicek and r.status == "perlu_dicek" and abs(r.skor - 8.0) < 1e-9
+
+
+def test_butir_heading_tanpa_flag_segmentasi():
+    r = _g(jaw=JawabanButir("L1", "isi", [], True))
+    assert "segmentasi-agy" not in r.flags
