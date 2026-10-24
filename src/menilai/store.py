@@ -152,8 +152,19 @@ class Store:
                       (laporan_id, butir_id, r["skor_override"], baru_s, r["feedback_override"],
                        baru_f, int(disetujui), _now()))
 
+    @contextmanager
+    def _read(self):
+        """Koneksi baca: tanpa BEGIN IMMEDIATE, tidak menunggu penulis (WAL)."""
+        c = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
+        c.row_factory = sqlite3.Row
+        try:
+            c.execute("PRAGMA busy_timeout=5000")
+            yield c
+        finally:
+            c.close()
+
     def _all(self, sql: str, args: tuple) -> list[dict]:
-        with self._tx() as c:
+        with self._read() as c:
             return [_row(r) for r in c.execute(sql, args).fetchall()]
 
     def laporan_batch(self, batch_id: int) -> list[dict]:
@@ -170,6 +181,6 @@ class Store:
             "ORDER BY l.id, b.rowid", (batch_id,))
 
     def batch_terakhir(self, modul: int) -> int | None:
-        with self._tx() as c:
+        with self._read() as c:
             r = c.execute("SELECT MAX(id) FROM batch WHERE modul=?", (modul,)).fetchone()
             return r[0]

@@ -90,3 +90,65 @@ def test_thread_menulis_butir_berbeda(st):
     [t.join() for t in ts]
     assert errs == []
     assert all(len(st.butir_laporan(l)) == 20 for l in laps)
+
+
+def test_baca_tidak_menunggu_penulis(st):
+    b = st.buat_batch(2, "m")
+    st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    w = sqlite3.connect(st.path, isolation_level=None)
+    try:
+        w.execute("BEGIN IMMEDIATE")
+        w.execute("INSERT INTO batch(modul, model, dibuat) VALUES (9,'x','t')")
+        import time
+        t0 = time.monotonic()
+        assert len(st.laporan_batch(b)) == 1
+        assert st.batch_terakhir(2) == b
+        assert st.batch_terakhir(9) is None  # perubahan belum commit tidak terlihat
+        assert time.monotonic() - t0 < 1.0
+    finally:
+        w.execute("ROLLBACK")
+        w.close()
+
+
+def test_simpan_butir_ulang_mempertahankan_override(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    st.set_override(lap, "1.1", 9.0, "fb", True)
+    _butir(st, lap, "1.1", skor_otomatis=3.0)
+    r = st.butir_laporan(lap)[0]
+    assert r["skor_otomatis"] == 3.0 and r["skor_override"] == 9.0
+    assert r["feedback_override"] == "fb" and r["disetujui"] is True
+
+
+def test_nim_none_tidak_diflag_ganda(st):
+    b = st.buat_batch(2, "m")
+    for f in ("a.pdf", "b.pdf", "c.pdf"):
+        st.simpan_laporan(b, None, None, f, "gagal-ingest")
+    assert all(r["flag"] == [] for r in st.laporan_batch(b))
+
+
+def test_override_butir_hilang_keyerror(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    with pytest.raises(KeyError):
+        st.set_override(lap, "nope", 1.0, None, False)
+
+
+def test_override_none_tidak_mengubah(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    st.set_override(lap, "1.1", 8.0, "fb", False)
+    st.set_override(lap, "1.1", None, None, False)
+    r = st.butir_laporan(lap)[0]
+    assert r["skor_override"] == 8.0 and r["feedback_override"] == "fb"
+
+
+def test_antrean_exclude_disetujui_include_flag_status_otomatis(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1", flag=["x"], status="perlu_dicek")
+    _butir(st, lap, "1.2", flag=["y"], status="otomatis")
+    st.set_override(lap, "1.1", 2.0, None, True)
+    assert [r["butir_id"] for r in st.antrean_review(b)] == ["1.2"]
