@@ -18,6 +18,8 @@ class SkorButir:
     flags: list[str] = field(default_factory=list)
     perlu_dicek: bool = False
     status: str = "otomatis"
+    # Rasio mentah dari kriteria (di-clamp, sebelum gerbang); None bila tak ada hasil Agy.
+    rasio_mentah: float | None = None
 
 
 def _rasio(butir: Butir, hasil: HasilAgy) -> float:
@@ -63,8 +65,10 @@ def gabung(
         flags.append("mirip-tinggi")
     if hasil is None:
         flags.append("agy-gagal")
-        return SkorButir(None, None, flags, True, "menunggu")
+        return SkorButir(None, None, flags, True, "menunggu", None)
 
     skor = butir.bobot * rasio_efektif
     perlu = bool(flags)
-    return SkorButir(rasio_efektif, skor, flags, perlu, "perlu_dicek" if perlu else "otomatis")
+    return SkorButir(
+        rasio_efektif, skor, flags, perlu, "perlu_dicek" if perlu else "otomatis", rasio
+    )

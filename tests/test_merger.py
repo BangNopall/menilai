@@ -144,3 +144,52 @@ def test_urutan_flag_deterministik():
     r = _g(sin=_sin(0, True), hasil=_hasil(("a", "b", "c"), conf=0.1), kemiripan_maks=0.99)
     assert r.flags == ["tanpa-screenshot", "placeholder", "confidence-rendah",
                        "konflik-heuristik", "mirip-tinggi"]
+
+
+def test_rasio_mentah_sebelum_gerbang():
+    r = _g(sin=_sin(0), hasil=_hasil(("a", "b", "c")))
+    assert abs(r.rasio - 0.3) < 1e-9 and abs(r.rasio_mentah - 1.0) < 1e-9
+
+
+def test_rasio_mentah_sama_tanpa_batas():
+    r = _g()
+    assert r.rasio == r.rasio_mentah
+
+
+def test_rasio_mentah_none_bila_hasil_none():
+    assert _g(hasil=None).rasio_mentah is None
+
+
+def test_rasio_mentah_none_bila_tidak_terpetakan():
+    assert _g(jaw=_jaw(False, "")).rasio_mentah is None
+
+
+def test_konflik_memakai_rasio_mentah_walau_dibatasi_gerbang():
+    r = _g(sin=_sin(0, True), hasil=_hasil(("a", "b", "c")))
+    assert r.rasio < 0.5 and "konflik-heuristik" in r.flags
+
+
+def test_rasio_clamp_bobot_kriteria_lebih_dari_satu():
+    b = _butir().model_copy(update={"kriteria": [
+        Kriteria(id="a", deskripsi="a", bobot=0.8),
+        Kriteria(id="b", deskripsi="b", bobot=0.8),
+        Kriteria(id="c", deskripsi="c", bobot=0.0)]})
+    h = _hasil(("a", "b"))
+    r = _g(b, hasil=h)
+    assert r.rasio_mentah == 1.0
+
+
+def test_ambang_kustom():
+    b = _butir()
+    rub = _rub(b, ambang_confidence=0.95)
+    assert _g(b, rub=rub).flags == ["confidence-rendah"]
+    assert _g(kemiripan_maks=0.6, ambang_kemiripan=0.5).flags == ["mirip-tinggi"]
+
+
+def test_praktik_tanpa_gambar_hasil_none():
+    assert _g(sin=_sin(0), hasil=None).flags == ["tanpa-screenshot", "agy-gagal"]
+
+
+def test_tidak_terpetakan_dan_mirip():
+    r = _g(jaw=_jaw(False, ""), hasil=None, kemiripan_maks=0.9)
+    assert r.flags == ["tidak-terpetakan", "mirip-tinggi"]
