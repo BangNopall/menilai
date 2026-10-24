@@ -1,6 +1,7 @@
 """Ingest laporan PDF/DOCX menjadi urutan blok teks dan gambar."""
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -40,6 +41,7 @@ class Dokumen:
     nama: str | None
     modul: int | None
     blok: list[Blok] = field(default_factory=list)
+    peringatan: list[str] = field(default_factory=list)
 
 
 def parse_nim(filename: str) -> str | None:
@@ -68,6 +70,11 @@ def _slug(nama: str) -> str:
     return s or "dokumen"
 
 
+def _dir_unik(path: Path) -> str:
+    h = hashlib.sha1(str(Path(path).resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:8]
+    return f"{_slug(path.name)}-{h}"
+
+
 def _nama_dari_cover(teks_cover: str) -> tuple[str | None, str | None]:
     baris = [b.strip() for b in teks_cover.splitlines()]
     for i, b in enumerate(baris):
@@ -91,10 +98,11 @@ def ingest_pdf(path: Path, kerja: Path) -> Dokumen:
             raise GagalIngest("PDF terenkripsi (butuh sandi); ekspor ulang tanpa sandi")
         if doc.page_count == 0:
             raise GagalIngest("PDF kosong (0 halaman)")
-        out = Path(kerja) / _slug(path.name)
+        out = Path(kerja) / _dir_unik(path)
         out.mkdir(parents=True, exist_ok=True)
         blok: list[Blok] = []
         ada_teks = False
+        peringatan: list[str] = []
         teks_hal: list[str] = []
         try:
             for hal, page in enumerate(doc, start=1):
@@ -118,7 +126,7 @@ def ingest_pdf(path: Path, kerja: Path) -> Dokumen:
                                 pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
                             pix.save(f)
                         except Exception:
-                            n_gbr -= 1
+                            peringatan.append(f"gambar h{hal:03d} tidak bisa didekode")
                             continue
                         blok.append(Blok("gambar", hal, y0, y1, gambar=f))
         except GagalIngest:
@@ -131,7 +139,7 @@ def ingest_pdf(path: Path, kerja: Path) -> Dokumen:
         cover = teks_hal[0] if teks_hal else ""
         nim_cover, nama = _nama_dari_cover(cover)
         modul = deteksi_modul(cover) or deteksi_modul("\n".join(teks_hal))
-        return Dokumen(path, parse_nim(path.name) or nim_cover, nama, modul, blok)
+        return Dokumen(path, parse_nim(path.name) or nim_cover, nama, modul, blok, peringatan)
     finally:
         doc.close()
 
@@ -157,10 +165,11 @@ def ingest_docx(path: Path, kerja: Path) -> Dokumen:
         if r.returncode != 0 or not hasil:
             raise GagalIngest("Konversi DOCX ke PDF gagal; ekspor ke PDF secara manual")
         kerja_p = Path(kerja)
-        kerja_p.mkdir(parents=True, exist_ok=True)
-        pdf = kerja_p / f"{_slug(path.stem)}.pdf"
+        konv = kerja_p / ("docx-" + _dir_unik(path))
+        konv.mkdir(parents=True, exist_ok=True)
+        pdf = konv / f"{_slug(path.stem)}.pdf"
         shutil.copy(hasil[0], pdf)
-    d = ingest_pdf(pdf, kerja_p)
+    d = ingest_pdf(pdf, konv)
     d.path = path
     d.nim = parse_nim(path.name) or d.nim
     return d

@@ -140,3 +140,75 @@ def test_ingest_docx_konversi(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest.subprocess, "run", palsu)
     d = ingest_docx(f, tmp_path / "kerja")
     assert d.nim == "255150301111003" and d.modul == 2
+
+
+def test_gambar_gagal_didekode_beri_peringatan(tmp_path, monkeypatch):
+    p = _pdf_sintetis(tmp_path / "a.pdf")
+
+    def rusak(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ingest.pymupdf, "Pixmap", rusak)
+    d = ingest_pdf(p, tmp_path / "kerja")
+    assert not any(b.jenis == "gambar" for b in d.blok)
+    assert any("h001" in w and "didekode" in w for w in d.peringatan)
+
+
+def test_slug_sama_direktori_berbeda(tmp_path):
+    a = _pdf_sintetis(tmp_path / "A B.pdf")
+    sub = tmp_path / "x"
+    sub.mkdir()
+    b = _pdf_sintetis(sub / "A-B.pdf")
+    kerja = tmp_path / "kerja"
+    da, db = ingest_pdf(a, kerja), ingest_pdf(b, kerja)
+    ga = [x.gambar for x in da.blok if x.jenis == "gambar"]
+    gb = [x.gambar for x in db.blok if x.jenis == "gambar"]
+    assert ga and gb
+    assert ga[0].parent != gb[0].parent
+    assert ga[0].exists() and gb[0].exists()
+
+
+def test_nama_non_ascii(tmp_path):
+    p = _pdf_sintetis(tmp_path / "日本語.pdf")
+    d = ingest_pdf(p, tmp_path / "kerja")
+    assert all(b.gambar.exists() for b in d.blok if b.jenis == "gambar")
+
+
+def test_docx_dan_pdf_sama_stem_tidak_bentrok(tmp_path, monkeypatch):
+    kerja = tmp_path / "kerja"
+    pdf = _pdf_sintetis(tmp_path / "X.pdf")
+    f = tmp_path / "X.docx"
+    f.write_bytes(b"PK")
+    monkeypatch.setattr(shutil, "which", lambda *_a, **_k: "/usr/bin/soffice")
+
+    def palsu(cmd, **kw):
+        _pdf_sintetis(Path(cmd[cmd.index("--outdir") + 1]) / "X.pdf")
+
+        class R:
+            returncode = 0
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr(ingest.subprocess, "run", palsu)
+    dp = ingest_pdf(pdf, kerja)
+    dd = ingest_docx(f, kerja)
+    gp = next(b.gambar for b in dp.blok if b.jenis == "gambar")
+    gd = next(b.gambar for b in dd.blok if b.jenis == "gambar")
+    assert gp.parent != gd.parent and gp.exists() and gd.exists()
+
+
+def test_blok_terurut_sintetis(tmp_path):
+    doc = pymupdf.open()
+    for _ in range(2):
+        pg = doc.new_page()
+        pg.insert_text((72, 300), "Laporan Praktikum Modul 1\nbawah")
+        pg.insert_text((72, 100), "atas")
+    doc.save(tmp_path / "o.pdf")
+    d = ingest_pdf(tmp_path / "o.pdf", tmp_path / "kerja")
+    kunci = [(b.halaman, b.y0) for b in d.blok]
+    assert kunci == sorted(kunci) and len(d.blok) >= 4
+
+
+def test_parse_nim_16_digit():
+    assert parse_nim("2551503011110031_X.pdf") is None
