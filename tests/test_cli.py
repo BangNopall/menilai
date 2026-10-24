@@ -290,3 +290,12 @@ def test_cli_grade_dan_serve_mencetak_lokasi_data(tmp_path, r2dir, monkeypatch):
     r = runner.invoke(cli.app, ["serve", "--rubrics", str(r2dir)])
     assert r.exit_code == 0, r.output
     assert f"Data: {(tmp_path / 'data').resolve()}" in r.output
+
+
+def test_cli_status_menampilkan_status_dan_pesan_batch(tmp_path, rdir, monkeypatch):
+    data = tmp_path / "data"
+    st = Store(data / "menilai.db")
+    b = st.buat_batch(1, "m")
+    st.set_batch_status(b, "selesai", "2 laporan perlu perhatian: 2 gagal-ingest")
+    r = runner.invoke(cli.app, ["status", "--data-dir", str(data)])
+    assert r.exit_code == 0 and "[selesai] 2 laporan perlu perhatian: 2 gagal-ingest" in r.output

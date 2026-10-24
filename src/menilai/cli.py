@@ -147,6 +147,8 @@ def status(data_dir: Path = DataDir):
         antre = store.antrean_review(b["id"])
         typer.echo(f"Batch {b['id']} modul {b['modul']} model {b['model']} ({b['dibuat']}): "
                    f"{len(lap)} laporan, {len(antre)} butir perlu dicek")
+        if b.get("status"):
+            typer.echo(f"  [{b['status']}] {b.get('pesan') or ''}".rstrip())
         for r in lap:
             if r["status"] not in ("dinilai",) or r["alasan"] or r["flag"]:
                 typer.echo(f"  {r['file']} [{r['status']}] {r['alasan'] or ''} {' '.join(r['flag'])}".rstrip())
