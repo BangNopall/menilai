@@ -487,3 +487,38 @@ def test_terputus_menampilkan_perintah_lengkap_dengan_folder(ctx, rubrics):
     pesan = st.get_batch(b)["pesan"]
     assert f"menilai grade /x/up --modul 2 --batch {b}" in pesan
     assert f"menilai grade /x/up --modul 2 --batch {b}" in c.get(f"/batch/{b}").text
+
+
+def _lap_segmentasi_agy(ctx, nim="888", nama="Seg Agy"):
+    st, bid = ctx["st"], ctx["bid"]
+    ids = [b.id for b in ctx["rubrics"][2].semua_butir()]
+    lap = st.simpan_laporan(bid, nim, nama, f"{nim}.pdf", "dinilai")
+    for i in ids:
+        _butir(st, lap, i, 1.0)
+    _butir(st, lap, ids[-1], 1.0, status="perlu_dicek", flag=["segmentasi-agy"])
+    return lap, ids
+
+
+def test_segmentasi_agy_belum_ditinjau_belum_lengkap_di_ekspor_tabel_dan_detail(ctx):
+    from menilai.export import export_rows
+    lap, ids = _lap_segmentasi_agy(ctx)
+    rows = export_rows(ctx["st"], 2, ctx["rubrics"][2], ctx["bid"])
+    row = next(r for r in rows if r["nim"] == "888")
+    assert row["lengkap"] is False and row["total"] in ("", None) and row["total_sementara"] == float(len(ids))
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "belum lengkap" in t[t.index("Seg Agy"):].split("</tr>")[0]
+    assert "belum lengkap" in ctx["client"].get(f"/laporan/{lap}").text
+
+
+@pytest.mark.parametrize("cara", ["override", "setuju"])
+def test_segmentasi_agy_selesai_dengan_override_atau_persetujuan(ctx, cara):
+    from menilai.export import export_rows
+    lap, ids = _lap_segmentasi_agy(ctx)
+    if cara == "override":
+        ctx["st"].set_override(lap, ids[-1], 1.0, None, False)
+    else:
+        ctx["st"].set_override(lap, ids[-1], None, None, True)
+    row = next(r for r in export_rows(ctx["st"], 2, ctx["rubrics"][2], ctx["bid"]) if r["nim"] == "888")
+    assert row["lengkap"] is True and row["total"] == float(len(ids))
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "belum lengkap" not in t[t.index("Seg Agy"):].split("</tr>")[0]

@@ -31,12 +31,13 @@ STATUS_TANPA_NILAI = ("gagal-ingest", "modul-berbeda", "gagal-nilai")
 
 def butir_belum_selesai(r: dict | None) -> bool:
     """Butir yang membuat laporan belum lengkap: absen, tanpa skor, menunggu, atau
-    tidak-terpetakan yang belum diselesaikan asisten (skor_override diisi atau disetujui)."""
+    tidak-terpetakan atau terpetakan oleh segmentasi agy yang belum ditinjau asisten (skor_override diisi atau disetujui)."""
     if r is None or r["skor_akhir"] is None:
         return True
     if r["skor_override"] is not None or r["disetujui"]:
         return False
-    return r["status"] == "menunggu" or "tidak-terpetakan" in (r["flag"] or [])
+    flag = r["flag"] or []
+    return r["status"] == "menunggu" or "tidak-terpetakan" in flag or "segmentasi-agy" in flag
 
 
 def ringkas_laporan(lap: dict, butir: dict[str, dict], rubrik: Rubrik) -> dict:
