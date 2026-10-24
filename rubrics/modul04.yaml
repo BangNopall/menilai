@@ -1,0 +1,176 @@
+modul: 4
+judul: Sinkronisasi
+# Bobot dari rapat: Latihan Praktik 70 = Mutex 25 + Join 20 + Condition Variable 25
+# (sub-pertanyaan 4.4.x menjadi kriteria di dalam butir); Tugas Praktik 30 = 3 x 10.
+# Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
+# Catatan id: butir latihan sengaja TIDAK bernomor (l_mutex, l_join, l_condvar) karena
+# sub-pertanyaan tiap sub bab bernomor 1-4; dengan id l1-l3 sectioner akan memetakan
+# "2." di bawah Mutex ke butir Join (salah). Butir latihan dipetakan lewat fallback/
+# ditandai "perlu dicek". Tugas dipetakan lewat heading "Soal 1..3" (template laporan).
+sumber_bobot: rapat
+gerbang_screenshot_maks: 0.3
+ambang_confidence: 0.6
+bagian:
+  - id: latihan
+    judul: Latihan Praktik
+    bobot: 70
+    butir:
+      - id: l_mutex
+        judul: Mutex
+        bobot: 25
+        tipe: praktik
+        soal: >-
+          4.4.1 Mutex (mutex.c): jalankan program 10 kali, apakah semua output sama?
+          Hapus baris 11, 17, 23, 29 (pthread_mutex_lock/unlock) lalu jalankan 10 kali,
+          apakah semua output sama? Simpulkan fungsi pthread_mutex_lock dan
+          pthread_mutex_unlock.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot kompilasi dan output mutex.c (versi dengan mutex) beserta jawaban apakah 10 kali output sama", bobot: 0.3}
+          - {id: k2, deskripsi: "Screenshot output setelah lock/unlock dihapus (10 kali) beserta jawaban apakah output sama", bobot: 0.3}
+          - {id: k3, deskripsi: "Kesimpulan: mutex_lock/unlock membuat hanya satu thread mengakses counter (critical section) sehingga hasil konsisten", bobot: 0.4}
+        kunci_poin:
+          - "Dengan mutex: satu thread menyelesaikan loop sebelum thread lain, nilai akhir counter konsisten"
+          - "Tanpa mutex: increase/decrease berselang-seling, output berbeda antar-run (race condition)"
+          - "pthread_mutex_lock mengunci critical section, pthread_mutex_unlock melepasnya"
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul4/mutex.c (inti; baris 11-17 dan 23-29)
+          void *increase() {
+              pthread_mutex_lock(&mutex1);
+              for (i = 0; i < 99999; i++) { counter++; printf("Counter value: %d\n", counter); }
+              pthread_mutex_unlock(&mutex1);
+          }
+          void *decrease() {
+              pthread_mutex_lock(&mutex1);
+              for (i = 0; i < 99999; i++) { counter--; printf("Counter value: %d\n", counter); }
+              pthread_mutex_unlock(&mutex1);
+          }
+        keyword: [mutex, pthread_mutex_lock, pthread_mutex_unlock]
+      - id: l_join
+        judul: Join
+        bobot: 20
+        tipe: praktik
+        soal: >-
+          4.4.2 Join (joindanconditionalvar.c): jalankan program 10 kali, apakah semua
+          output sama? Hapus baris 52 dan 53 (pthread_join) lalu jalankan 10 kali, apakah
+          semua output sama? Simpulkan fungsi pthread_join.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot output program asli (10 kali) beserta jawaban apakah output sama", bobot: 0.3}
+          - {id: k2, deskripsi: "Screenshot output setelah pthread_join dihapus (10 kali) beserta jawaban apakah output sama", bobot: 0.3}
+          - {id: k3, deskripsi: "Kesimpulan: pthread_join membuat main menunggu thread selesai sebelum melanjutkan/keluar", bobot: 0.4}
+        kunci_poin:
+          - "Dengan join: main menunggu kedua thread, Final count dicetak setelah hitungan selesai"
+          - "Tanpa join: main bisa selesai lebih dulu sehingga output terpotong/berbeda"
+          - "pthread_join menunggu thread berakhir"
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul4/joindanconditionalvar.c (main, baris 48-56)
+          pthread_create(&thread1, NULL, &functionCount1, NULL);
+          pthread_create(&thread2, NULL, &functionCount2, NULL);
+          pthread_join(thread1, NULL);   // baris 52
+          pthread_join(thread2, NULL);   // baris 53
+          printf("Final count: %d\n", count);
+        keyword: [pthread_join, join]
+      - id: l_condvar
+        judul: Condition Variable
+        bobot: 25
+        tipe: praktik
+        soal: >-
+          4.4.3 Condition Variable (joindanconditionalvar.c): jalankan program, apakah
+          output sama? Hapus baris 18 (pthread_cond_wait), jalankan, bandingkan dengan
+          soal 1. Kembalikan kode, hapus baris 36 (pthread_cond_signal), jalankan,
+          bandingkan dengan soal 1. Simpulkan fungsi pthread_cond_wait dan
+          pthread_cond_signal.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot output program asli dan jawaban soal 1", bobot: 0.2}
+          - {id: k2, deskripsi: "Screenshot dan perbandingan output setelah pthread_cond_wait dihapus", bobot: 0.25}
+          - {id: k3, deskripsi: "Screenshot dan perbandingan output setelah pthread_cond_signal dihapus (kode dikembalikan dulu)", bobot: 0.25}
+          - {id: k4, deskripsi: "Kesimpulan: cond_wait membuat thread menunggu sinyal (melepas mutex), cond_signal membangunkan thread yang menunggu", bobot: 0.3}
+        kunci_poin:
+          - "Program asli: functionCount1 mencetak 1-3 dan 8-10, functionCount2 mencetak 4-7"
+          - "Tanpa cond_wait: functionCount1 tidak menunggu sinyal sehingga urutan pencetakan berubah"
+          - "Tanpa cond_signal: thread yang menunggu tidak pernah dibangunkan (program menggantung)"
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul4/joindanconditionalvar.c
+          // functionCount1 (baris 15-21)
+          pthread_mutex_lock(&count_mutex);
+          pthread_cond_wait(&condition_var, &count_mutex);   // baris 18
+          count++; printf("Counter value functionCount1: %d\n", count);
+          pthread_mutex_unlock(&count_mutex);
+          // functionCount2 (baris 31-41)
+          pthread_mutex_lock(&count_mutex);
+          if (count < 3 || count > 6)
+              pthread_cond_signal(&condition_var);           // baris 36
+          else { count++; printf("Counter value functionCount2: %d\n", count); }
+          pthread_mutex_unlock(&count_mutex);
+        keyword: [pthread_cond_wait, pthread_cond_signal, condition variable]
+  - id: tugas
+    judul: Tugas Praktik
+    bobot: 30
+    butir:
+      - id: t1
+        judul: Tugas 1 (tugas1.c)
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Jalankan tugas1.c. (1) Mengapa printf baris 12 di tiap thread menampilkan nilai
+          counter berbeda? (2) Mengapa printf baris 17 di semua thread menampilkan
+          "Thread 4 finished"? (3) Apa fungsi for pada baris 14 dan berapa kali looping-nya?
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot kompilasi dan output tugas1.c", bobot: 0.25}
+          - {id: k2, deskripsi: "Menjelaskan nilai counter berbeda karena counter global di-increment tiap thread yang mulai", bobot: 0.25}
+          - {id: k3, deskripsi: "Menjelaskan semua thread mencetak 4 finished karena counter sudah 4 setelah seluruh thread mulai sebelum loop panjang selesai", bobot: 0.25}
+          - {id: k4, deskripsi: "Menjelaskan for sebagai loop penunda (busy wait) dengan 0xFFFFFFFF iterasi", bobot: 0.25}
+        kunci_poin:
+          - "counter adalah variabel global yang dibagi semua thread"
+          - "keempat thread sudah meng-increment counter sebelum loop selesai"
+          - "for (i = 0; i < 0xFFFFFFFF; i++) = 4294967295 iterasi, sebagai penunda"
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul4/tugas1.c (inti)
+          void *doSomeThing(void *arg) {
+              printf("\n Thread %d started, please wait...\n", counter);  // baris 13
+              counter++;
+              for (i = 0; i < (0xFFFFFFFF); i++);
+              printf("\n Thread %d finished\n", counter);
+          }
+          for (i = 0; i < 4; i++) pthread_create(&(tid[i]), NULL, &doSomeThing, NULL);
+          for (i = 0; i < 4; i++) pthread_join(tid[i], NULL);
+        keyword: [counter, finished, "0xFFFFFFFF"]
+      - id: t2
+        judul: Tugas 2 (modifikasi dengan mutex)
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Modifikasi tugas1.c dengan pthread_mutex_lock dan pthread_mutex_unlock agar
+          menghasilkan output seperti gambar modul. Jelaskan kode hasil modifikasi dan
+          alasan penempatan lock/unlock. Bandingkan kecepatan eksekusi Tugas 1 dan
+          Tugas 2 beserta alasannya.
+        kriteria:
+          - {id: k1, deskripsi: "Kode modifikasi menampilkan pthread_mutex_lock/unlock dan screenshot output-nya", bobot: 0.35}
+          - {id: k2, deskripsi: "Menjelaskan kode dan alasan penempatan lock/unlock (melindungi counter/bagian kritis)", bobot: 0.35}
+          - {id: k3, deskripsi: "Membandingkan waktu eksekusi Tugas 1 vs Tugas 2 dengan alasan (mutex membuat thread menunggu bergiliran)", bobot: 0.3}
+        kunci_poin:
+          - "lock sebelum akses counter, unlock sesudahnya"
+          - "thread lain menunggu saat mutex terkunci"
+          - "perbandingan waktu dikaitkan dengan seberapa banyak kode yang berada di dalam lock"
+        keyword: [pthread_mutex_lock, pthread_mutex_unlock, waktu eksekusi]
+      - id: t3
+        judul: Tugas 3 (create dan join dalam satu loop)
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Modifikasi tugas1.c baris 25-28 sesuai modul (pthread_create dan pthread_join
+          dalam satu loop). Tampilkan output dan jelaskan dampaknya. Bandingkan kecepatan
+          eksekusi Tugas 1, Tugas 2, dan Tugas 3 beserta alasannya.
+        kriteria:
+          - {id: k1, deskripsi: "Kode modifikasi (create dan join dalam satu for) dan screenshot output", bobot: 0.35}
+          - {id: k2, deskripsi: "Menjelaskan dampak: thread berjalan satu per satu (sekuensial), counter tercetak berurutan", bobot: 0.35}
+          - {id: k3, deskripsi: "Membandingkan waktu eksekusi Tugas 1, 2, dan 3 dengan alasan (mis. Tugas 3 sekuensial sehingga lebih lambat dari Tugas 1 yang paralel)", bobot: 0.3}
+        kunci_poin:
+          - "join di dalam loop membuat main menunggu tiap thread sebelum membuat thread berikutnya"
+          - "eksekusi menjadi sekuensial, tidak ada paralelisme"
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul4/tugas3.c (baris 26-29)
+          for (i = 0; i < 4; i++) {
+              pthread_create(&(tid[i]), NULL, &doSomeThing, NULL);
+              pthread_join(tid[i], NULL);
+          }
+        keyword: [pthread_join, sekuensial]

@@ -1,0 +1,100 @@
+modul: 1
+judul: VPS
+# Bobot DEFAULT pengendali (belum disahkan rapat): Latihan Praktik 50, Tugas Praktik 50,
+# masing-masing dibagi rata per butir.
+# Latihan Praktik 1.4 berupa panduan tanpa pertanyaan (1.4.1 SSH + konfigurasi SSH,
+# 1.4.2 VPN, 1.4.3 VS Code Remote-SSH, 1.4.4 SCP) -> 4 butir x 12.5.
+# PERHATIAN: modul juga memuat Soal Latihan (1.7, 3 soal) dan bagian 1.8 Laporan hanya
+# menyebut Tugas Praktik + Soal Latihan; dengan bobot 50/50 ini Soal Latihan tidak
+# bernilai. Perlu keputusan pengguna/rapat (lihat laporan task 12).
+# Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
+# Catatan id: butir latihan tidak bernomor (l_ssh, ...) karena heading "Soal Latihan"
+# memakai awalan bagian latihan; id l1-l3 akan menyedot jawaban Soal Latihan 1-3.
+sumber_bobot: default
+gerbang_screenshot_maks: 0.3
+ambang_confidence: 0.6
+bagian:
+  - id: latihan
+    judul: Latihan Praktik
+    bobot: 50
+    butir:
+      - id: l_ssh
+        judul: SSH ke VPS dan konfigurasi SSH
+        bobot: 12.5
+        tipe: praktik
+        soal: >-
+          1.4.1 Masuk ke VPS dengan SSH (userNIM@IP) memakai IP dari asisten, lalu buat
+          konfigurasi SSH (~/.ssh/config) agar dapat login memakai Hostname.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot login SSH ke VPS dengan user NIM praktikan berhasil", bobot: 0.4}
+          - {id: k2, deskripsi: "Screenshot isi berkas konfigurasi SSH (Host, HostName, User)", bobot: 0.3}
+          - {id: k3, deskripsi: "Screenshot login memakai nama Host dari konfigurasi (ssh <host>)", bobot: 0.3}
+        kunci_poin: ["ssh user@IP", "berkas .ssh/config berisi Host, HostName, User", "ssh <Host>"]
+        keyword: [ssh, config, Host]
+      - id: l_vpn
+        judul: Koneksi VPN UB (eduVPN / L2TP)
+        bobot: 12.5
+        tipe: praktik
+        soal: >-
+          1.4.2 Bila mengakses VPS dari luar kampus, hubungkan ke VPN UB (eduVPN dengan
+          domain eduvpn.ub.ac.id, atau L2TP bila eduVPN bermasalah).
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot eduVPN/L2TP tersambung ke VPN UB", bobot: 0.6}
+          - {id: k2, deskripsi: "Penjelasan langkah koneksi VPN (domain eduvpn.ub.ac.id, login akun UB)", bobot: 0.4}
+        kunci_poin: ["eduvpn.ub.ac.id", "login akun UB", "alamat VPS bersifat privat"]
+        keyword: [eduVPN, VPN]
+      - id: l_vscode
+        judul: Menghubungkan VS Code ke VPS
+        bobot: 12.5
+        tipe: praktik
+        soal: >-
+          1.4.3 Hubungkan Visual Studio Code ke VPS memakai ekstensi Remote - SSH dan
+          Remote - Explorer berdasarkan konfigurasi SSH.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot ekstensi Remote - SSH / Remote Explorer menampilkan entri SSH dari konfigurasi", bobot: 0.4}
+          - {id: k2, deskripsi: "Screenshot VS Code tersambung (indikator SSH: Host di pojok kiri bawah)", bobot: 0.6}
+        kunci_poin: ["Remote - SSH", "Remote Explorer", "indikator SSH: Host"]
+        keyword: [VS Code, Remote]
+      - id: l_scp
+        judul: Menyalin berkas dan folder dengan SCP
+        bobot: 12.5
+        tipe: praktik
+        soal: >-
+          1.4.4 Salin berkas/folder antara komputer lokal dan VPS dengan scp (scp, scp -r)
+          ke kedua arah.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot perintah scp menyalin berkas antara lokal dan VPS berhasil", bobot: 0.5}
+          - {id: k2, deskripsi: "Screenshot scp -r untuk folder atau arah salin sebaliknya", bobot: 0.3}
+          - {id: k3, deskripsi: "Penjelasan arah salin (VPS ke lokal / lokal ke VPS)", bobot: 0.2}
+        kunci_poin: ["scp host:/path /path", "scp -r untuk folder"]
+        keyword: [scp]
+  - id: tugas
+    judul: Tugas Praktik
+    bobot: 50
+    butir:
+      - id: t1
+        judul: SSH ke VPS melalui jaringan UB
+        bobot: 25
+        tipe: praktik
+        soal: >-
+          Akses VPS melalui SSH ketika terhubung dengan jaringan UB (mis. Wi-Fi-UB.x,
+          eduroam) dan beri cuplikan layar disertai notepad berisi nama dan NIM.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot sesi SSH ke VPS berhasil (prompt user@host VPS)", bobot: 0.4}
+          - {id: k2, deskripsi: "Notepad berisi nama dan NIM praktikan terlihat dalam cuplikan layar yang sama", bobot: 0.3}
+          - {id: k3, deskripsi: "Ada bukti/keterangan terhubung lewat jaringan UB (Wi-Fi-UB.x/eduroam)", bobot: 0.3}
+        kunci_poin: ["jaringan UB langsung tanpa VPN", "notepad nama dan NIM"]
+        keyword: [ssh, Wi-Fi-UB, eduroam]
+      - id: t2
+        judul: SSH ke VPS melalui jaringan publik lewat VPN UB
+        bobot: 25
+        tipe: praktik
+        soal: >-
+          Akses VPS melalui SSH ketika terhubung ke jaringan publik (Wi-Fi kos, seluler)
+          lewat VPN UB, dan beri cuplikan layar disertai notepad berisi nama dan NIM.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot sesi SSH ke VPS berhasil (prompt user@host VPS)", bobot: 0.4}
+          - {id: k2, deskripsi: "Notepad berisi nama dan NIM praktikan terlihat dalam cuplikan layar yang sama", bobot: 0.3}
+          - {id: k3, deskripsi: "VPN UB (eduVPN/L2TP) terlihat tersambung saat memakai jaringan publik", bobot: 0.3}
+        kunci_poin: ["jaringan publik", "VPN UB tersambung", "notepad nama dan NIM"]
+        keyword: [ssh, eduVPN, VPN]

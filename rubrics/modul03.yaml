@@ -1,0 +1,274 @@
+modul: 3
+judul: Process dan Thread
+# Bobot dari rapat: Tugas Praktik 70 = 14 poin x 5 (3.5.1 Process a-l = 12 poin,
+# 3.5.2 Thread a-b = 2 poin); Soal Latihan 30 = 5 soal x 6.
+# Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
+# Catatan sectioner: poin berhuruf (a., b.) belum dipetakan sectioner berbasis nomor;
+# butir tp_* / tt_* mengandalkan fallback segmentasi agy atau ditandai "perlu dicek".
+sumber_bobot: rapat
+gerbang_screenshot_maks: 0.3
+ambang_confidence: 0.6
+bagian:
+  - id: tugas
+    judul: Tugas Praktik
+    bobot: 70
+    butir:
+      - id: tp_a
+        judul: "Process (a): man ps"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Perintah 1 (3.4.1 poin a, man ps)?
+          Jelaskan perintah ini dan bagaimana informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot hasil menjalankan man ps (halaman manual ps)", bobot: 0.4}
+          - {id: k2, deskripsi: "Menjelaskan bahwa man ps menampilkan dokumentasi/manual perintah ps beserta opsinya", bobot: 0.4}
+          - {id: k3, deskripsi: "Menjelaskan bagaimana informasi itu didapat/dipakai (membaca manual sebelum memakai ps)", bobot: 0.2}
+        kunci_poin: ["man menampilkan manual", "dokumentasi dan opsi perintah ps"]
+        keyword: [man, ps, manual]
+      - id: tp_b
+        judul: "Process (b): top"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Perintah 2 (3.4.1 poin a, top)?
+          Jelaskan perintah ini dan bagaimana informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot hasil menjalankan top", bobot: 0.4}
+          - {id: k2, deskripsi: "Menjelaskan top menampilkan proses secara real-time/terus diperbarui", bobot: 0.3}
+          - {id: k3, deskripsi: "Menyebut informasi yang tampil (mis. PID, user, %CPU, %MEM, nama proses)", bobot: 0.3}
+        kunci_poin: ["pemantauan proses real-time", "PID, %CPU, %MEM"]
+        keyword: [top, PID, CPU]
+      - id: tp_c
+        judul: "Process (c): ps"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Perintah 3 (3.4.1 poin a, ps)?
+          Jelaskan perintah ini dan bagaimana informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot hasil menjalankan ps", bobot: 0.4}
+          - {id: k2, deskripsi: "Menjelaskan ps menampilkan proses pada sesi/terminal saat ini", bobot: 0.3}
+          - {id: k3, deskripsi: "Menyebut kolom keluaran (PID, TTY, TIME, CMD)", bobot: 0.3}
+        kunci_poin: ["proses milik terminal saat ini", "PID TTY TIME CMD"]
+        keyword: [ps, PID, TTY]
+      - id: tp_d
+        judul: "Process (d): ps -ax"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Perintah 4 (3.4.1 poin a, ps -ax)?
+          Jelaskan perintah ini dan bagaimana informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot hasil menjalankan ps -ax", bobot: 0.4}
+          - {id: k2, deskripsi: "Menjelaskan ps -ax menampilkan semua proses, termasuk yang tidak terikat terminal", bobot: 0.4}
+          - {id: k3, deskripsi: "Membandingkan dengan keluaran ps biasa (jumlah proses lebih banyak)", bobot: 0.2}
+        kunci_poin: ["semua proses di sistem", "termasuk proses tanpa terminal"]
+        keyword: [ps -ax, proses]
+      - id: tp_e
+        judul: "Process (e): Langkah (d) ps -ax dan kill -9"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan perintah pada Langkah (d) (ps -ax,
+          mencari PID proses nano, kill -9 [PID])? Jelaskan perintah ini dan bagaimana
+          informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot ps -ax yang menunjukkan PID proses nano", bobot: 0.3}
+          - {id: k2, deskripsi: "Screenshot perintah kill -9 dengan PID nano tersebut", bobot: 0.3}
+          - {id: k3, deskripsi: "Menjelaskan kill -9 menghentikan proses secara paksa (SIGKILL) berdasarkan PID", bobot: 0.4}
+        kunci_poin: ["PID nano dari ps -ax", "kill -9 = SIGKILL"]
+        keyword: [kill, nano, PID]
+      - id: tp_f
+        judul: "Process (f): Langkah (e) pengamatan terminal 2"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Langkah (e) (mengamati terminal 2
+          setelah kill)? Jelaskan apa yang terjadi dan bagaimana informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot terminal 2 setelah nano dihentikan (mis. pesan Killed)", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan nano berhenti dan terminal kembali ke prompt karena prosesnya di-kill", bobot: 0.5}
+        kunci_poin: ["nano berhenti", "pesan Killed"]
+        keyword: [Killed, nano]
+      - id: tp_g
+        judul: "Process (g): Langkah (f) pstree"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Langkah (f) (pstree pada terminal
+          2)? Jelaskan perintah ini dan bagaimana informasi didapatkan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot hasil pstree", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan pstree menampilkan proses dalam bentuk pohon (hubungan parent-child)", bobot: 0.5}
+        kunci_poin: ["struktur pohon proses", "parent dan child"]
+        keyword: [pstree, parent, child]
+      - id: tp_h
+        judul: "Process (h): Langkah (g) menulis Loop_NIM.c"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah Langkah (g) (menulis kode loop dengan nano)?
+          Jelaskan kode tersebut.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot kode program loop di nano", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan program berisi perulangan tak berhingga (while(1)) yang tidak berhenti sendiri", bobot: 0.5}
+        kunci_poin: ["while(1)", "perulangan tak berhingga"]
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul3/Loop_NIM.c
+          int main() {
+              while(1) {
+              }
+              return 0;
+          }
+        keyword: [while, loop]
+      - id: tp_i
+        judul: "Process (i): Langkah (h) menyimpan Loop_NIM.c"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah Langkah (h) (menyimpan kode dengan nama
+          Loop_NIM.c)? Jelaskan.
+        kriteria:
+          - {id: k1, deskripsi: "Bukti berkas tersimpan dengan nama Loop_NIM.c (NIM praktikan)", bobot: 0.6}
+          - {id: k2, deskripsi: "Penjelasan singkat langkah penyimpanan/berkas yang dihasilkan", bobot: 0.4}
+        kunci_poin: ["Loop_NIM.c tersimpan"]
+        keyword: [Loop_]
+      - id: tp_j
+        judul: "Process (j): Langkah (i) kompilasi gcc"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah Langkah (i) (gcc Loop_NIM.c -o Loop_NIM)?
+          Jelaskan perintah ini.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot perintah gcc Loop_NIM.c -o Loop_NIM berhasil (tanpa error)", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan gcc mengompilasi kode C menjadi berkas executable (opsi -o menentukan nama output)", bobot: 0.5}
+        kunci_poin: ["gcc menghasilkan executable", "-o nama output"]
+        keyword: [gcc, "-o"]
+      - id: tp_k
+        judul: "Process (k): Langkah (j) menjalankan loop"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah Langkah (j) (menjalankan program loop di
+          terminal 1)? Jelaskan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot program loop dijalankan di terminal 1", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan program terus berjalan tanpa keluaran dan prompt tidak kembali", bobot: 0.5}
+        kunci_poin: ["proses terus berjalan", "prompt tidak kembali"]
+      - id: tp_l
+        judul: "Process (l): Langkah (k) sampai (t)"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Apa hasil yang didapat setelah menjalankan Langkah (k) sampai (t) (pstree dan
+          top saat loop berjalan, fork_NIM.c dikompilasi dan dijalankan, pstree dan
+          top)? Jelaskan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot pstree/top yang menampilkan proses loop saat berjalan", bobot: 0.3}
+          - {id: k2, deskripsi: "Screenshot kompilasi dan eksekusi fork_NIM.c (./a.out)", bobot: 0.3}
+          - {id: k3, deskripsi: "Menjelaskan fork() menghasilkan proses parent dan child dengan PID berbeda", bobot: 0.4}
+        kunci_poin: ["proses loop terlihat di pstree/top", "fork() membuat child process", "PID child dicetak parent"]
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul3/fork_NIM.c (inti)
+          int pid = fork();
+          if (pid == 0)
+              printf("This is being printed from the child process\n");
+          else
+              printf("This is being printed in the parent process:\n"
+                     " - the process identifier (pid) of the child is %d\n", pid);
+        keyword: [fork, pstree, top, child]
+      - id: tt_a
+        judul: "Thread (a): thread, single thread, multi thread"
+        bobot: 5
+        tipe: teori
+        soal: >-
+          Dari Langkah (a) sampai (n) bagian Thread, jelaskan apa yang Anda ketahui
+          tentang thread, single thread, dan multi thread.
+        kriteria:
+          - {id: k1, deskripsi: "Menjelaskan thread sebagai unit eksekusi dalam proses yang berbagi memori proses", bobot: 0.35}
+          - {id: k2, deskripsi: "Menjelaskan single thread: satu alur eksekusi berurutan", bobot: 0.3}
+          - {id: k3, deskripsi: "Menjelaskan multi thread: beberapa alur eksekusi dalam satu proses", bobot: 0.35}
+        kunci_poin: ["unit eksekusi terkecil dalam proses", "berbagi ruang alamat", "single vs multi thread"]
+        keyword: [thread, single, multi]
+      - id: tt_b
+        judul: "Thread (b): hasil eksekusi threadtiga (langkah o-p)"
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Dari Langkah (o) sampai (p), apa yang Anda ketahui dari hasil eksekusi
+          program (threadtiga_NIM)? Mengapa demikian dan apa dasar penjelasan Anda?
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot eksekusi threadtiga_NIM (versi multi thread)", bobot: 0.4}
+          - {id: k2, deskripsi: "Mendeskripsikan hasil (mis. pesan ERROR original_sum != sum atau Values are still consistent)", bobot: 0.3}
+          - {id: k3, deskripsi: "Menjelaskan alasan berbasis konsep (akses data bersama tanpa sinkronisasi / race condition)", bobot: 0.3}
+        kunci_poin: ["dua thread mengakses akun bersama", "race condition tanpa sinkronisasi", "jumlah saldo bisa tidak konsisten"]
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul3/threadtiga_NIM.c (inti)
+          pthread_create(&tid1, NULL, transact, NULL);
+          pthread_create(&tid2, NULL, transact, NULL);
+          pthread_join(tid1, NULL);
+          pthread_join(tid2, NULL);
+          if (sum != original_sum)
+              fprintf(stderr, "ERROR! original_sum = %d, sum = %d\n", original_sum, sum);
+          else
+              fprintf(stderr, "Values are still consistent\n");
+        keyword: [thread, race condition, consistent]
+  - id: latihan
+    judul: Soal Latihan
+    bobot: 30
+    butir:
+      - id: l1
+        judul: Hubungan fork() dan exec() dengan proses
+        bobot: 6
+        tipe: teori
+        soal: Apa hubungan antara fork() dan exec() dengan proses yang berlangsung pada sistem operasi?
+        kriteria:
+          - {id: k1, deskripsi: "Menjelaskan fork() membuat proses baru (child) salinan dari proses pemanggil", bobot: 0.4}
+          - {id: k2, deskripsi: "Menjelaskan exec() mengganti isi proses dengan program baru", bobot: 0.4}
+          - {id: k3, deskripsi: "Mengaitkan keduanya (mis. fork lalu exec untuk menjalankan program lain)", bobot: 0.2}
+        kunci_poin: ["fork menduplikasi proses", "exec mengganti image proses"]
+        keyword: [fork, exec]
+      - id: l2
+        judul: Pengaruh fork() dan exec() pada direktori, memori, CPU
+        bobot: 6
+        tipe: teori
+        soal: Bagaimana fork() dan exec() mempengaruhi struktur direktori, penggunaan memori, dan CPU?
+        kriteria:
+          - {id: k1, deskripsi: "Membahas pengaruh pada penggunaan memori (salinan ruang alamat / diganti program baru)", bobot: 0.4}
+          - {id: k2, deskripsi: "Membahas pengaruh pada CPU (proses baru ikut dijadwalkan)", bobot: 0.3}
+          - {id: k3, deskripsi: "Membahas struktur direktori/hierarki (mis. tidak mengubah direktori secara langsung atau pohon proses)", bobot: 0.3}
+        kunci_poin: ["memori", "CPU", "struktur direktori"]
+      - id: l3
+        judul: Kelebihan multi-thread dan single-thread
+        bobot: 6
+        tipe: teori
+        soal: Apa saja kelebihan dari penggunaan multi-thread dan single-thread dalam sebuah program?
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut kelebihan multi-thread (mis. paralel/responsif, berbagi memori, efisien)", bobot: 0.5}
+          - {id: k2, deskripsi: "Menyebut kelebihan single-thread (mis. sederhana, tanpa masalah sinkronisasi)", bobot: 0.5}
+        kunci_poin: ["multi-thread responsif/paralel", "single-thread sederhana"]
+        keyword: [multi-thread, single-thread]
+      - id: l4
+        judul: Solusi kelemahan sinkronisasi thread
+        bobot: 6
+        tipe: teori
+        soal: >-
+          Thread memiliki kelemahan dalam hal sinkronisasi data. Apakah ada solusi untuk
+          mengatasinya? Jika ada, jelaskan.
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan ada solusi dan menyebut mekanisme sinkronisasi (mutex, semaphore, lock, dsb.)", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan cara kerja solusi (mengatur akses bergantian ke data bersama / critical section)", bobot: 0.5}
+        kunci_poin: ["mutex", "semaphore", "mencegah race condition"]
+        keyword: [mutex, semaphore, sinkronisasi]
+      - id: l5
+        judul: Struktur memori proses
+        bobot: 6
+        tipe: teori
+        soal: Sebutkan dan jelaskan secara singkat struktur memori yang terdapat dalam sebuah proses.
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut bagian memori proses (text/code, data, heap, stack)", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan isi/fungsi masing-masing bagian secara benar", bobot: 0.5}
+        kunci_poin: ["text/code", "data", "heap", "stack"]
+        keyword: [stack, heap, text, data]

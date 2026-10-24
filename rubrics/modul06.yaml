@@ -1,0 +1,175 @@
+modul: 6
+judul: Deadlock
+# Bobot DEFAULT pengendali (belum disahkan rapat): Latihan Praktik 40, Tugas Praktik 40,
+# Soal Latihan 20, masing-masing dibagi rata per butir.
+# Jumlah butir dihitung dari modul: Latihan 6.4 langkah 1-7 tanpa pertanyaan, dinilai
+# sebagai 2 butir bukti (langkah 4 kompilasi, langkah 5-6 eksekusi + capture);
+# Tugas 6.5 langkah 1-8 = 8 butir x 5; Soal Latihan 6.7 = 2 soal x 10.
+# Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
+# Catatan id: Soal Latihan memakai s1/s2 karena sectioner memberi heading "Soal Latihan"
+# awalan bagian Latihan Praktik ("l"); id l1/l2 akan tertukar dengan langkah latihan 1-2.
+# Akibatnya s1/s2 belum terpetakan otomatis (fallback / "perlu dicek").
+sumber_bobot: default
+gerbang_screenshot_maks: 0.3
+ambang_confidence: 0.6
+bagian:
+  - id: latihan
+    judul: Latihan Praktik
+    bobot: 40
+    butir:
+      - id: l4
+        judul: Kompilasi program deadlock (Banker)
+        bobot: 20
+        tipe: praktik
+        soal: >-
+          Login ke VPS lewat SSH, siapkan kode program deadlock (Banker's algorithm) dari
+          GitHub modul, lalu kompilasi dengan gcc -o <nama_output> <nama_source.c>.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot login/terminal di VPS dan berkas kode deadlock tersedia", bobot: 0.4}
+          - {id: k2, deskripsi: "Screenshot perintah gcc -o <nama_output> <nama_source.c> berhasil tanpa error", bobot: 0.6}
+        kunci_poin: ["gcc -o", "kompilasi berhasil"]
+        keyword: [gcc, deadlock]
+      - id: l5
+        judul: Menjalankan program dan capture output
+        bobot: 20
+        tipe: praktik
+        soal: >-
+          Jalankan hasil kompilasi dengan ./<Nama_Output>, capture/snapshot output-nya
+          dan simpan sebagai laporan.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot eksekusi ./<Nama_Output> menampilkan judul DEADLOCK AVOIDANCE USING BANKER'S ALGORITHM / prompt input", bobot: 0.6}
+          - {id: k2, deskripsi: "Output terbaca jelas dan disertai penjelasan singkat", bobot: 0.4}
+        kunci_poin: ["DEADLOCK AVOIDANCE USING BANKER'S ALGORITHM"]
+        keyword: [Banker]
+  - id: tugas
+    judul: Tugas Praktik
+    bobot: 40
+    butir:
+      - id: t1
+        judul: Input variabel (5 proses, 3 resource, matriks)
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Masukkan variabel: jumlah proses = 5, jumlah resource = 3, dengan matriks
+          Allocation (P0 0 1 0, P1 2 0 0, P2 3 0 2, P3 2 1 1, P4 0 0 2), Max (P0 7 5 3,
+          P1 3 2 2, P2 9 0 2, P3 2 2 2, P4 4 3 3), Available (3 3 2).
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot input jumlah proses 5 dan resource 3", bobot: 0.4}
+          - {id: k2, deskripsi: "Nilai Allocation, Max, dan Available yang dimasukkan sesuai matriks modul", bobot: 0.6}
+        kunci_poin: ["Allocation dan Max sesuai tabel modul", "Available 3 3 2"]
+      - id: t2
+        judul: Output kondisi awal
+        bobot: 5
+        tipe: praktik
+        soal: Amati hasilnya dan tuliskan outputnya (kondisi no 1).
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot output Allocation, Maximum Requirement, dan Need Matrix", bobot: 0.4}
+          - {id: k2, deskripsi: "Output menunjukkan safety sequence P1 P3 P4 P0 P2 (safe state)", bobot: 0.4}
+          - {id: k3, deskripsi: "Output dituliskan/dijelaskan dalam laporan", bobot: 0.2}
+        kunci_poin:
+          - "Need = Max - Allocation: P0 7 4 3, P1 1 2 2, P2 6 0 0, P3 0 1 1, P4 4 3 1"
+          - "Safety sequence P1 P3 P4 P0 P2, sistem aman"
+        keyword: [safety sequence, Need]
+      - id: t3
+        judul: Permintaan P4 (3, 3, 1) diizinkan?
+        bobot: 5
+        tipe: teori
+        soal: >-
+          Apakah permintaan penambahan resource dari kondisi no 1 diizinkan bila P4
+          meminta tambahan R1=3, R2=3, R3=1?
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan permintaan tidak diizinkan / sistem menjadi tidak aman", bobot: 0.5}
+          - {id: k2, deskripsi: "Alasan: setelah alokasi Available menjadi 0 0 1 sehingga tidak ada proses yang Need-nya terpenuhi", bobot: 0.5}
+        kunci_poin: ["Available setelah permintaan 0 0 1", "tidak ada safety sequence (unsafe)"]
+      - id: t4
+        judul: Output kondisi permintaan (3, 3, 1)
+        bobot: 5
+        tipe: praktik
+        soal: Amati hasilnya dan tuliskan outputnya untuk kondisi pada point 3.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot input permintaan tambahan P4 = 3 3 1", bobot: 0.4}
+          - {id: k2, deskripsi: "Output menampilkan pesan Deadlock has occured", bobot: 0.4}
+          - {id: k3, deskripsi: "Output dituliskan/dijelaskan dalam laporan", bobot: 0.2}
+        kunci_poin: ["Deadlock has occured."]
+        keyword: [Deadlock has occured]
+      - id: t5
+        judul: Permintaan P4 (2, 2, 1) diizinkan?
+        bobot: 5
+        tipe: teori
+        soal: >-
+          Apakah permintaan penambahan resource dari kondisi no 1 diizinkan bila P4
+          meminta tambahan R1=2, R2=2, R3=1?
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan permintaan diizinkan / sistem tetap aman", bobot: 0.5}
+          - {id: k2, deskripsi: "Alasan: permintaan <= Need dan <= Available, dan masih ada safety sequence", bobot: 0.5}
+        kunci_poin: ["Available setelah permintaan 1 1 1", "safety sequence P3 P4 P1 P2 P0"]
+      - id: t6
+        judul: Output kondisi permintaan (2, 2, 1)
+        bobot: 5
+        tipe: praktik
+        soal: Amati hasilnya dan tuliskan outputnya untuk kondisi pada point 5.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot input permintaan tambahan P4 = 2 2 1", bobot: 0.4}
+          - {id: k2, deskripsi: "Output menampilkan safety sequence P3 P4 P1 P2 P0 (A safety sequence has been detected)", bobot: 0.4}
+          - {id: k3, deskripsi: "Output dituliskan/dijelaskan dalam laporan", bobot: 0.2}
+        kunci_poin: ["P3 P4 P1 P2 P0", "A safety sequence has been detected."]
+        keyword: [safety sequence]
+      - id: t7
+        judul: Konsep Resource Request Algorithm dan Safety Algorithm
+        bobot: 5
+        tipe: teori
+        soal: >-
+          Pada program terdapat Resource Request Algorithm (baris 14-40) dan Safety
+          Algorithm (baris 42-72). Jelaskan konsep algoritmanya dan penggunaannya.
+        kriteria:
+          - {id: k1, deskripsi: "Menjelaskan Resource Request: cek Request <= Need dan Request <= Available, lalu alokasi sementara (Available, Allocation, Need diperbarui)", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan Safety: Work = Available, cari proses dengan Need <= Work, Work += Allocation, sampai semua selesai (safe) atau tidak (unsafe)", bobot: 0.5}
+        kunci_poin: ["Request <= Need", "Request <= Available", "Work dan Finish", "safe state"]
+        kode_referensi: |-
+          // praktikum-sistem-operasi/Modul6/deadlock.c (ringkas)
+          // res_request: if (req > N[pid]) "Error encountered."; if (req > AV) "Resources unavailable.";
+          //              AV -= req; A[pid] += req; N[pid] -= req;
+          // safety: W = AV; ulangi n kali: untuk tiap proses i belum selesai dengan N[i] <= W:
+          //         W += A[i]; F[i] = 1; catat urutan; aman bila semua F[i] = 1
+        keyword: [Need, Available, Work, safe]
+      - id: t8
+        judul: Resource Allocation Graph kondisi 1, 3, dan 5
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Dapatkah kondisi pada soal no 1, 3, dan 5 digambarkan dengan Resource
+          Allocation Graph? Jelaskan (boleh draw.io atau gambar tangan).
+        kriteria:
+          - {id: k1, deskripsi: "Melampirkan gambar RAG untuk kondisi 1, 3, dan 5", bobot: 0.5}
+          - {id: k2, deskripsi: "RAG memuat node proses dan resource dengan panah request/assignment yang sesuai data", bobot: 0.25}
+          - {id: k3, deskripsi: "Menjelaskan arti graf untuk tiap kondisi (aman/tidak aman, siklus)", bobot: 0.25}
+        kunci_poin: ["node proses dan resource", "panah request dan assignment", "siklus menandakan potensi deadlock"]
+        keyword: [Resource Allocation Graph, RAG]
+  - id: soal
+    judul: Soal Latihan
+    bobot: 20
+    butir:
+      - id: s1
+        judul: Permintaan P4 (2, 2, 1) dan keamanan sistem
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Ulangi langkah nomor 3 dengan permintaan R1=2, R2=2, R3=1 untuk P4. Tentukan
+          apakah sistem tetap aman setelah permintaan diterima dan jelaskan.
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan sistem tetap aman (permintaan dapat diberikan)", bobot: 0.4}
+          - {id: k2, deskripsi: "Menunjukkan perhitungan/urutan aman (mis. Available 1 1 1, sequence P3 P4 P1 P2 P0)", bobot: 0.4}
+          - {id: k3, deskripsi: "Penjelasan dikaitkan dengan Need dan Available", bobot: 0.2}
+        kunci_poin: ["aman", "Available 1 1 1 setelah permintaan", "P3 P4 P1 P2 P0"]
+      - id: s2
+        judul: Hubungan Available dengan deadlock
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Berdasarkan percobaan, apa hubungan antara jumlah resource yang tersedia
+          (Available) dengan kemungkinan terjadinya deadlock?
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan Available makin kecil meningkatkan kemungkinan unsafe state/deadlock", bobot: 0.5}
+          - {id: k2, deskripsi: "Mengaitkan dengan hasil percobaan (permintaan 3 3 1 menyisakan 0 0 1 -> unsafe, 2 2 1 menyisakan 1 1 1 -> aman)", bobot: 0.5}
+        kunci_poin: ["Available kecil -> Need tidak terpenuhi", "contoh 3 3 1 vs 2 2 1"]
+        keyword: [Available, deadlock]

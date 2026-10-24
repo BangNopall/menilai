@@ -174,7 +174,14 @@ def test_rubrik_menandai_bobot_default(ctx, tmp_path, rubrics):
     app = create_app(ctx["st"], muat_semua(d), ctx["kerja"], lambda m: None)
     t = TestClient(app, base_url="http://localhost").get("/rubrik").text
     assert "belum disahkan rapat" in t
-    assert "belum disahkan rapat" not in ctx["client"].get("/rubrik").text
+    # rubrics/ asli kini memuat modul 1 dan 6 (default), jadi pembanding negatif
+    # memakai direktori berisi rubrik rapat saja.
+    d_rapat = tmp_path / "rb_rapat"
+    d_rapat.mkdir()
+    (d_rapat / "modul02.yaml").write_text((ROOT / "rubrics" / "modul02.yaml").read_text())
+    app_rapat = create_app(ctx["st"], muat_semua(d_rapat), ctx["kerja"], lambda m: None)
+    t_rapat = TestClient(app_rapat, base_url="http://localhost").get("/rubrik").text
+    assert "belum disahkan rapat" not in t_rapat
 
 
 def test_export_csv_memakai_override(ctx):
