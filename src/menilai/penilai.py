@@ -54,6 +54,10 @@ class SkemaTidakValid(AgyError):
     """Keluaran penilai tidak sesuai skema."""
 
 
+class AgyKonfigurasiError(AgyError):
+    """agy menolak konfigurasi (mis. model/effort tidak cocok). Deterministik: jangan diulang."""
+
+
 # --- prompt ---------------------------------------------------------------
 
 def _batas(teks: str) -> str:
@@ -255,6 +259,12 @@ class CachedPenilai:
         self.inner = inner
         self.cache_dir = Path(cache_dir)
         self.rubrik_versi = rubrik_versi
+
+    def cek_konfigurasi(self) -> None:
+        """Teruskan pemeriksaan awal ke penilai dalam bila ada (FakePenilai: tidak ada)."""
+        f = getattr(self.inner, "cek_konfigurasi", None)
+        if f is not None:
+            f()
 
     def nilai(self, req: PermintaanNilai) -> HasilAgy:
         path = self.cache_dir / f"{kunci_cache(req, self.rubrik_versi, getattr(self.inner, "cache_tag", ""))}.json"

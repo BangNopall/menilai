@@ -189,3 +189,15 @@ def test_fake_penilai(butir):
     assert f.nilai(r) is h and f.panggilan == [r]
     g = FakePenilai({"1.1": h})
     assert g.nilai(r) is h
+
+
+def test_cached_penilai_cek_konfigurasi_diteruskan_atau_noop(tmp_path):
+    dipanggil = []
+
+    class Dalam(FakePenilai):
+        def cek_konfigurasi(self):
+            dipanggil.append(1)
+
+    CachedPenilai(Dalam({}), tmp_path, "v").cek_konfigurasi()
+    assert dipanggil == [1]
+    CachedPenilai(FakePenilai({}), tmp_path, "v").cek_konfigurasi()  # tanpa metode: tidak error

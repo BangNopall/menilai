@@ -7,7 +7,7 @@ import typer
 
 from menilai.agy_runner import AgyPenilai, cek_agy
 from menilai.export import export_rows, tulis_csv, tulis_xlsx
-from menilai.penilai import CachedPenilai
+from menilai.penilai import AgyError, CachedPenilai
 from menilai.rubrik import RubrikTidakValid, muat_semua
 from menilai.service import grade_folder
 from menilai.store import Store
@@ -127,6 +127,15 @@ def grade(
         raise typer.Exit(2)
     model = model or "gemini-3.8-flash-medium"
     penilai = CachedPenilai(AgyPenilai(model=model), data_dir / "cache", semua[modul].versi())
+    # Periksa model/login dulu: kombinasi yang ditolak agy tidak boleh baru ketahuan setelah
+    # ratusan butir gagal dan berstatus "menunggu".
+    typer.echo(f"Memeriksa agy (model {model})...")
+    try:
+        penilai.cek_konfigurasi()
+    except AgyError as e:
+        typer.echo(f"agy tidak bisa dipakai: {e}", err=True)
+        typer.echo("Jalankan `menilai doctor` untuk melihat model yang tersedia dan status login.", err=True)
+        raise typer.Exit(1)
 
     def prog(done: int, total: int):
         typer.echo(f"\r{done}/{total} butir", nl=False)

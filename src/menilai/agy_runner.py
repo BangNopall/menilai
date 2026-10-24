@@ -23,11 +23,17 @@ from typing import Any, Callable
 
 from menilai.ingest import Dokumen
 from menilai.penilai import (
+    AgyKonfigurasiError,
     AgyError, HasilAgy, PermintaanNilai, SkemaTidakValid, bangun_prompt,
     skema_keluaran, validasi_hasil,
 )
 from menilai.rubrik import Rubrik
 from menilai.sectioner import JawabanButir, jawaban_dari_peta
+
+# Nama model agy seperti gemini-3.8-flash-high / gpt-oss-120b-medium sudah memuat level
+# effort; agy menolak kombinasi dengan --effort lain ("conflicts with --effort=...").
+_RE_LEVEL_DI_NAMA = re.compile(r"-(high|medium|low)$")
+_RE_KONFIG = re.compile(r"invalid model selection|conflicts with --|unknown model|invalid --", re.I)
 
 _BACKOFF_AWAL = 2.0
 _BACKOFF_MAKS = 30.0
@@ -74,7 +80,7 @@ def _tokens(envelope: dict) -> int:
 
 
 class AgyPenilai:
-    def __init__(self, model: str = "gemini-3.8-flash-medium", effort: str = "medium",
+    def __init__(self, model: str = "gemini-3.8-flash-medium", effort: str | None = None,
                  timeout: float = 180, retries: int = 3,
                  run: Callable = subprocess.run, sleep: Callable = time.sleep):
         self.model = model
@@ -83,6 +89,13 @@ class AgyPenilai:
         self.retries = retries
         self.run = run
         self.sleep = sleep
+
+    def _effort_untuk(self, model: str) -> str | None:
+        """effort eksplisit selalu dipakai; bila tidak ada: tidak dikirim untuk model yang
+        levelnya sudah ada di nama, selain itu "medium"."""
+        if self.effort is not None:
+            return self.effort
+        return None if _RE_LEVEL_DI_NAMA.search(model) else "medium"
 
     @property
     def cache_tag(self) -> str:
@@ -93,11 +106,16 @@ class AgyPenilai:
 
     # --- inti pemanggilan ---------------------------------------------------
 
-    def _satu_panggilan(self, prompt: str, skema_path: Path, model: str, kerja: Path) -> dict:
-        argv = ["agy", "-p", prompt, "--output-format", "json",
-                "--json-schema", str(skema_path), "--model", model,
-                "--effort", self.effort, "--mode", "plan",
-                "--print-timeout", f"{max(1, int(self.timeout))}s"]
+    def _satu_panggilan(self, prompt: str, skema_path: Path | None, model: str,
+                        kerja: Path) -> dict:
+        argv = ["agy", "-p", prompt, "--output-format", "json"]
+        if skema_path is not None:
+            argv += ["--json-schema", str(skema_path)]
+        argv += ["--model", model]
+        effort = self._effort_untuk(model)
+        if effort is not None:
+            argv += ["--effort", effort]
+        argv += ["--mode", "plan", "--print-timeout", f"{max(1, int(self.timeout))}s"]
         try:
             r = self.run(argv, cwd=str(kerja), capture_output=True, text=True,
                          timeout=self.timeout + 15)
@@ -108,7 +126,13 @@ class AgyPenilai:
         except (UnicodeEncodeError, ValueError, OSError) as e:
             raise AgyError(f"agy gagal dijalankan: {e}") from e
         if r.returncode != 0:
-            raise _Transport(f"exit {r.returncode}: {(getattr(r, 'stderr', '') or '')[:200]}")
+            err = (getattr(r, "stderr", "") or "")
+            for sumber in (err, getattr(r, "stdout", "") or ""):
+                if _RE_KONFIG.search(sumber):
+                    raise AgyKonfigurasiError(
+                        f"agy menolak konfigurasi (model={model!r}, effort={effort!r}): "
+                        f"{sumber.strip()[:600]}")
+            raise _Transport(f"exit {r.returncode}: {err[:400]}")
         try:
             env = json.loads(r.stdout)
         except (TypeError, ValueError, RecursionError) as e:
@@ -119,7 +143,10 @@ class AgyPenilai:
             pesan = env.get("error") or env.get("message") or ""
             if not isinstance(pesan, str):
                 pesan = json.dumps(pesan, ensure_ascii=False, default=str)
-            raise _Transport(f"status {env.get('status')!r} {pesan[:200]}".strip())
+            if _RE_KONFIG.search(pesan):
+                raise AgyKonfigurasiError(
+                    f"agy menolak konfigurasi (model={model!r}, effort={effort!r}): {pesan[:600]}")
+            raise _Transport(f"status {env.get('status')!r} {pesan[:400]}".strip())
         return env
 
     def _jalankan(self, prompt: str, skema: dict, model: str, kerja: Path,
@@ -148,6 +175,15 @@ class AgyPenilai:
                     raise AgyError(f"agy gagal setelah {gagal_transport + 1} percobaan: {e}") from e
                 self.sleep(min(_BACKOFF_AWAL * 2 ** gagal_transport, _BACKOFF_MAKS))
                 gagal_transport += 1
+
+    def cek_konfigurasi(self) -> None:
+        """Satu panggilan kecil (tanpa data mahasiswa) untuk memastikan agy terpasang, login,
+        dan menerima kombinasi model/effort ini. Raise AgyError/AgyKonfigurasiError bila gagal."""
+        with tempfile.TemporaryDirectory(prefix="menilai-agy-") as tmp:
+            try:
+                self._satu_panggilan("Balas hanya dengan kata: ok", None, self.model, Path(tmp))
+            except _Transport as e:
+                raise AgyError(f"pemeriksaan agy gagal: {e}") from e
 
     # --- Penilai ------------------------------------------------------------
 

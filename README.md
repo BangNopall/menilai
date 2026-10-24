@@ -42,6 +42,13 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
    Perintah ini memproses semua `.pdf`/`.docx` di folder, menyimpan hasil ke DB, dan
    mencetak lokasi data yang dipakai. Menjalankannya lagi tidak memanggil ulang `agy` untuk
    butir yang sudah ada di cache.
+   - **Model.** Pilih salah satu model dari `menilai doctor`. Level *effort* sudah ada di
+     nama model (`gemini-3.8-flash-high`, `-medium`, `-low`, `gpt-oss-120b-medium`), sehingga
+     program tidak mengirim `--effort` untuk model itu (agy menolak kombinasi keduanya).
+     Sebelum memproses, `grade` (dan unggahan di Web UI) menjalankan satu pemeriksaan kecil
+     ke `agy`; bila model ditolak atau belum login, proses berhenti dengan pesan lengkap dan
+     tidak ada batch yang dibuat. `-high` lebih lambat dan lebih boros kuota daripada
+     `-medium`/`-low`.
    - `--resume` melanjutkan batch terakhir modul itu. Butir yang sudah selesai tidak
      dinilai ulang, dan butir `menunggu` (misalnya karena kuota `agy` habis) dicoba lagi.
    - `--batch ID` melanjutkan batch tertentu dan otomatis berarti `--resume`. `FOLDER` boleh

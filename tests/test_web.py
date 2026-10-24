@@ -243,6 +243,23 @@ def test_upload_menjalankan_batch_dan_progress(ctx, rubrics):
     assert any(l["file"] == "lap.pdf" for l in ctx["st"].laporan_batch(bid))
 
 
+def test_upload_ditolak_400_bila_pemeriksaan_agy_gagal(ctx, rubrics):
+    from menilai.penilai import AgyKonfigurasiError
+
+    class Tolak(FakePenilai):
+        def cek_konfigurasi(self):
+            raise AgyKonfigurasiError("--model x conflicts with --effort=medium")
+
+    app = create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: Tolak({}))
+    c = TestClient(app, base_url="http://localhost")
+    n = len(ctx["st"].daftar_batch())
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+               files=[("files", ("a.pdf", _pdf(), "application/pdf"))])
+    assert r.status_code == 400 and "conflicts with --effort=medium" in r.text
+    assert len(ctx["st"].daftar_batch()) == n  # tidak ada batch/folder unggahan yang dibuat
+    assert not (ctx["kerja"].parent / "uploads").exists()
+
+
 def test_progress_melaporkan_gagal_bila_thread_error(ctx, rubrics):
     def factory(m):
         raise RuntimeError("boom-penilai")

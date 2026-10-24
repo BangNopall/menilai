@@ -327,3 +327,40 @@ def test_cli_resume_batch_memakai_model_dan_paksa_tersimpan(tmp_path, r2dir, mon
     dipakai.clear()
     runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "1", "--model", "model-b"] + opsi)
     assert dipakai == ["model-b"]
+
+
+def test_cli_grade_berhenti_bila_pemeriksaan_agy_gagal(tmp_path, r2dir, monkeypatch):
+    """Model/effort yang ditolak agy harus ketahuan SEBELUM batch dibuat (bukan 150 butir menunggu)."""
+    from menilai.penilai import AgyKonfigurasiError
+
+    class _Tolak(_AgyPalsu):
+        def cek_konfigurasi(self):
+            raise AgyKonfigurasiError("agy menolak konfigurasi: --model x conflicts with --effort=medium")
+
+    monkeypatch.setattr(cli, "AgyPenilai", _Tolak)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    _pdf_cli(inp / "255150301111001_a.pdf", 2)
+    data = tmp_path / "data"
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--model", "x",
+                                "--rubrics", str(r2dir), "--data-dir", str(data)])
+    assert r.exit_code == 1
+    assert "conflicts with --effort=medium" in r.output and "menilai doctor" in r.output
+    assert not (data / "menilai.db").exists() or Store(data / "menilai.db").daftar_batch() == []
+
+
+def test_cli_grade_pemeriksaan_agy_lolos_lanjut(tmp_path, r2dir, monkeypatch):
+    dipanggil = []
+
+    class _Ok(_AgyPalsu):
+        def cek_konfigurasi(self):
+            dipanggil.append(self.model)
+
+    monkeypatch.setattr(cli, "AgyPenilai", _Ok)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    _pdf_cli(inp / "255150301111001_a.pdf", 2)
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--model", "gemini-3.8-flash-high",
+                                "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
+    assert r.exit_code == 0, r.output
+    assert dipanggil == ["gemini-3.8-flash-high"]

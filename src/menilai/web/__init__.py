@@ -22,7 +22,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.background import BackgroundTask
 
 from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
-from menilai.penilai import Penilai
+from menilai.penilai import AgyError, Penilai
 from menilai.rubrik import Rubrik
 from menilai.service import grade_folder
 from menilai.store import Store
@@ -148,6 +148,16 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         model = model.strip() or MODEL_DEFAULT
         if not _MODEL_OK.match(model):
             raise HTTPException(400, "nama model tidak valid")
+        # Periksa model/login agy dulu agar kombinasi yang ditolak ketahuan sebelum batch dibuat.
+        try:
+            cek = getattr(penilai_factory(model), "cek_konfigurasi", None)
+        except Exception:
+            cek = None  # kegagalan pembuatan penilai dilaporkan oleh thread batch (status gagal)
+        if cek is not None:
+            try:
+                cek()
+            except AgyError as e:
+                raise HTTPException(400, f"agy tidak bisa dipakai: {str(e)[:600]}")
         jobs = max(1, min(jobs, 16))
         valid = [(f, _nama_aman(f.filename)) for f in files]
         valid = [(f, n) for f, n in valid if n]

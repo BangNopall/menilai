@@ -77,7 +77,7 @@ def test_perintah_agy_benar(butir, tmp_path):
     assert "--json-schema" in argv
     assert argv[argv.index("--model") + 1] == "gemini-3.8-flash-low"
     assert argv[argv.index("--mode") + 1] == "plan"
-    assert "--effort" in argv
+    assert "--effort" not in argv  # level sudah ada di nama model gemini-3.8-flash-low
     assert "--dangerously-skip-permissions" not in argv
     assert kw["cwd"] != str(d)
     assert run.snap[0] == ["img1.png", "skema.json"]
@@ -322,7 +322,7 @@ def test_status_gagal_memuat_pesan_envelope(butir):
     e = json.dumps({"status": "ERROR", "error": "kuota habis " + "x" * 500})
     with pytest.raises(AgyError) as ei:
         _p(FakeRun(e), retries=0).nilai(_req(butir))
-    assert "kuota habis" in str(ei.value) and len(str(ei.value)) < 400
+    assert "kuota habis" in str(ei.value) and len(str(ei.value)) < 600  # pesan dibatasi tapi tidak dipotong terlalu pendek
 
 
 # --- validasi segmentasi tambahan & cache segmentasi ------------------------
@@ -386,3 +386,98 @@ def test_kunci_segmentasi_berubah_bila_daftar_blok_berubah(rubrik, dok):
     assert a == pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
     dok.blok[0] = dataclasses.replace(asli[0], teks=(asli[0].teks or "") + "x")
     assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+
+
+# --- effort vs nama model, kesalahan konfigurasi, pemeriksaan awal -------------
+
+def _argv_effort(argv):
+    return argv[argv.index("--effort") + 1] if "--effort" in argv else None
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash-high", "gemini-3.8-flash-medium",
+                                   "gemini-3.8-flash-low", "gpt-oss-120b-medium"])
+def test_model_yang_memuat_level_tidak_dikirimi_effort(butir, model):
+    """agy menolak `--model gemini-3.8-flash-high --effort medium` (level sudah ada di nama model)."""
+    run = FakeRun(_env(_hasil()))
+    _p(run).nilai(_req(butir, model=model))
+    assert _argv_effort(run.calls[0][0]) is None
+
+
+def test_model_tanpa_level_di_nama_memakai_effort_bawaan_medium(butir):
+    run = FakeRun(_env(_hasil()))
+    _p(run).nilai(_req(butir, model="claude-sonnet-4-6"))
+    assert _argv_effort(run.calls[0][0]) == "medium"
+
+
+def test_effort_eksplisit_selalu_dikirim(butir):
+    run = FakeRun(_env(_hasil()))
+    _p(run, effort="high").nilai(_req(butir, model="claude-sonnet-4-6"))
+    assert _argv_effort(run.calls[0][0]) == "high"
+
+
+def test_cache_tag_berbeda_untuk_effort_bawaan_dan_eksplisit():
+    assert _p(FakeRun("{}"), effort="high").cache_tag != _p(FakeRun("{}")).cache_tag
+
+
+class _RunStderr:
+    """run palsu yang meniru agy exit 1 dengan pesan di stderr."""
+    def __init__(self, stderr, rc=1, stdout=""):
+        self.stderr, self.rc, self.stdout, self.calls = stderr, rc, stdout, []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv)
+        return SimpleNamespace(returncode=self.rc, stdout=self.stdout, stderr=self.stderr)
+
+
+PESAN_KONFLIK = ('error: invalid model selection (--model "gemini-3.8-flash-high" --effort '
+                 '"medium"): --model gemini-3.8-flash-high conflicts with --effort=medium')
+
+
+def test_kesalahan_konfigurasi_model_tidak_diulang(butir):
+    from menilai.penilai import AgyKonfigurasiError
+    run = _RunStderr(PESAN_KONFLIK)
+    slept = []
+    with pytest.raises(AgyKonfigurasiError) as ei:
+        AgyPenilai(run=run, sleep=slept.append).nilai(_req(butir))
+    assert len(run.calls) == 1 and slept == []
+    assert "conflicts with --effort=medium" in str(ei.value)  # pesan tidak terpotong
+
+
+def test_konfigurasi_error_adalah_agy_error():
+    from menilai.penilai import AgyKonfigurasiError
+    assert issubclass(AgyKonfigurasiError, AgyError)
+
+
+def test_kesalahan_konfigurasi_lewat_envelope_status_error_juga_tidak_diulang(butir):
+    from menilai.penilai import AgyKonfigurasiError
+    env = json.dumps({"status": "ERROR", "response": "", "error":
+                      'invalid model selection (--model "x")'})
+    run = _RunStderr("", rc=0, stdout=env)
+    with pytest.raises(AgyKonfigurasiError):
+        AgyPenilai(run=run, sleep=lambda s: None).nilai(_req(butir))
+    assert len(run.calls) == 1
+
+
+def test_cek_konfigurasi_sukses_tanpa_gambar_dan_skema():
+    run = FakeRun(json.dumps({"status": "SUCCESS", "response": "ok",
+                              "usage": {"total_tokens": 10}}))
+    _p(run, model="gemini-3.8-flash-high").cek_konfigurasi()
+    argv = run.calls[0][0]
+    assert "--model" in argv and argv[argv.index("--model") + 1] == "gemini-3.8-flash-high"
+    assert _argv_effort(argv) is None and "--json-schema" not in argv
+    assert len(run.calls) == 1
+
+
+def test_cek_konfigurasi_gagal_langsung_dengan_pesan_lengkap():
+    from menilai.penilai import AgyKonfigurasiError
+    run = _RunStderr(PESAN_KONFLIK)
+    with pytest.raises(AgyKonfigurasiError, match="conflicts with"):
+        AgyPenilai(model="gemini-3.8-flash-high", effort="medium", run=run,
+                   sleep=lambda s: None).cek_konfigurasi()
+    assert len(run.calls) == 1
+
+
+def test_cek_konfigurasi_tidak_terpasang():
+    run = FakeRun(FileNotFoundError("agy"))
+    with pytest.raises(AgyError):
+        _p(run).cek_konfigurasi()
