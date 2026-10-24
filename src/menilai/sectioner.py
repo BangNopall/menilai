@@ -125,7 +125,7 @@ def _pecah(teks: str) -> list[str]:
         s = ln.strip()
         m = _RE_JAWAB.match(s)
         inti = s[m.end():].strip() if m else s
-        if m and inti and _heading(inti, False):
+        if m and inti and _heading(inti, False) and (_seksi(inti) or not _RE_SOAL.match(inti)):
             flush()
             hasil.append(s[:m.end()].strip())
             s = inti

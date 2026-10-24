@@ -289,3 +289,18 @@ def test_sampel_modul5_abi(r5, tmp_path):
     for k in ("l7", "l8", "l9", "l10", "t6", "t8", "t9", "t10", "t11"):
         assert h[k].terpetakan, k
     assert h["l7"].gambar and h["t6"].gambar
+
+
+def test_jawab_diikuti_soal_n_di_baris_sama_bukan_heading(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"),
+            T("isi satu\nJawab: Soal 2 dipakai lagi di sini"))
+    h = segment(d, r2)
+    assert "Soal 2 dipakai lagi" in h["t1"].teks
+    assert not h["t2"].terpetakan
+
+
+def test_heading_soal_n_di_baris_sendiri_tetap_heading(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("isi satu\nSoal 2"), T("Jawab:"), T("isi dua"))
+    h = segment(d, r2)
+    assert h["t1"].teks == "isi satu"
+    assert h["t2"].teks == "isi dua"
