@@ -7,6 +7,13 @@ Strategi (spec 5.2):
 - Tanpa itu, baris bernomor "N." setelah "Jawab:" -> butir ``<awalan>N`` (gaya
   Modul 5). Nomor yang tidak ada di rubrik (langkah pendukung) tidak jadi butir;
   gambar di bawahnya dibawa maju ke butir terpetakan berikutnya dalam seksi yang sama.
+  Aturan ini disengaja (diputuskan): di Modul 5 langkah 1-6 Latihan semuanya bukti
+  praktik dan kriteria l7 memuatnya, jadi semua gambar langkah tak terpetakan dibawa maju.
+  Gambar tertunda saat seksi/"Soal N" ditutup dilekatkan ke butir terpetakan terakhir
+  seksi itu (bukan dibuang).
+- Teks di bawah "Soal N" sebelum "Jawab:" (soal/instruksi yang diulang) bukan jawaban bila
+  butir itu memuat penanda "Jawab"; tanpa penanda (Modul 2) seluruh teks dipakai.
+- Blok angka-saja dibuang hanya bila nomor halaman (== halaman) di pita atas/bawah halaman.
 - Gambar masuk ke butir yang heading-nya mendahului posisinya (urutan halaman, y0).
 - Butir yang tidak ditemukan -> ``terpetakan=False`` dengan teks/gambar kosong
   (tidak pernah diam-diam bernilai nol).
@@ -25,9 +32,10 @@ _RE_SOAL = re.compile(r"^Soal\s*(\d+)\b", re.I)
 _RE_SOAL_LATIHAN = re.compile(r"^Soal\s+Latihan\b", re.I)
 _RE_BAGIAN = re.compile(r"^(Latihan|Tugas)\s+Praktik(?:um)?\b", re.I)
 _RE_NOMOR = re.compile(r"^(\d+)\s*[.)]")
-_RE_JAWAB = re.compile(r"^Jawab\s*:?", re.I)
+_RE_JAWAB = re.compile(r"^Jawab\b\s*:?", re.I)
 _RE_HEADER = re.compile(r"^Laporan\s+Praktikum\s+Modul\b", re.I)
 _RE_HALAMAN = re.compile(r"^\d{1,3}$")
+_PITA = 0.08
 
 
 @dataclass
@@ -57,7 +65,21 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
     ada = {b.id for b in rubrik.semua_butir()}
     awalan = _awalan(rubrik)
     hasil = _kosong(rubrik)
+    ekstent: dict[int, float] = {}
+    for b0 in dok.blok:
+        ekstent[b0.halaman] = max(ekstent.get(b0.halaman, 0.0), b0.y1)
+
+    def nomor_halaman(b) -> bool:
+        t0 = (b.teks or "").strip()
+        if not _RE_HALAMAN.match(t0) or t0 != str(b.halaman):
+            return False
+        tinggi = ekstent.get(b.halaman, 0.0)
+        return b.y0 >= (1 - _PITA) * tinggi or b.y1 <= _PITA * tinggi
+
     teks: dict[str, list[str]] = {}
+    pra: dict[str, list[str]] = {}
+    ada_jawab: set[str] = set()
+    terakhir: str | None = None
     gambar: dict[str, list[Path]] = {}
 
     prefix: str | None = None
@@ -66,8 +88,16 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
     wilayah_jawab = False        # sedang di area jawaban (setelah "Jawab:")
     tertunda: list[Path] = []    # gambar di bawah nomor tak terpetakan
 
-    def mulai(k: str):
+    def tutup():
         nonlocal tertunda
+        if tertunda and terakhir is not None:
+            gambar[terakhir].extend(tertunda)
+        tertunda = []
+
+    def mulai(k: str):
+        nonlocal tertunda, terakhir
+        terakhir = k
+        pra.setdefault(k, [])
         teks.setdefault(k, [])
         gambar.setdefault(k, [])
         if tertunda:
@@ -84,32 +114,41 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
                 tertunda.append(b.gambar)
             continue
         t = (b.teks or "").strip()
-        if not t or _RE_HEADER.match(t) or _RE_HALAMAN.match(t):
+        if not t or _RE_HEADER.match(t) or nomor_halaman(b):
             continue
         baris = t.splitlines()
         pertama = baris[0].strip()
 
         if _RE_SOAL_LATIHAN.match(pertama):
-            prefix, kunci, dari_soal, wilayah_jawab, tertunda = awalan.get("latihan"), None, False, True, []
+            tutup()
+            terakhir = None
+            prefix, kunci, dari_soal, wilayah_jawab = awalan.get("latihan"), None, False, True
             continue
         m = _RE_BAGIAN.match(pertama)
         if m:
-            prefix, kunci, dari_soal, wilayah_jawab, tertunda = awalan.get(m.group(1).lower()), None, False, False, []
+            tutup()
+            terakhir = None
+            prefix, kunci, dari_soal, wilayah_jawab = awalan.get(m.group(1).lower()), None, False, False
             continue
         if prefix is None:
             continue
         m = _RE_SOAL.match(pertama)
         if m:
             k = f"{prefix}{int(m.group(1))}"
-            kunci, dari_soal, wilayah_jawab, tertunda = (k if k in ada else None), k in ada, False, []
+            tutup()
+            kunci, dari_soal, wilayah_jawab = (k if k in ada else None), k in ada, False
             if kunci:
                 mulai(kunci)
             continue
         if _RE_JAWAB.match(pertama):
             wilayah_jawab = True
-            sisa = "\n".join(baris[1:]).strip() if len(baris) > 1 else pertama[pertama.find(":") + 1:].strip()
-            if sisa and kunci:
-                teks[kunci].append(sisa)
+            sisa = "\n".join([pertama[_RE_JAWAB.match(pertama).end():].strip()] + baris[1:]).strip()
+            if kunci:
+                if dari_soal and kunci not in ada_jawab:
+                    pra[kunci] = []  # soal/instruksi yang diulang bukan jawaban
+                ada_jawab.add(kunci)
+                if sisa:
+                    teks[kunci].append(sisa)
             continue
         m = _RE_NOMOR.match(pertama)
         if m and wilayah_jawab and not dari_soal:
@@ -119,10 +158,15 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
                 mulai(kunci)
                 teks[kunci].append(t)
             continue
-        if kunci and (wilayah_jawab or dari_soal):
+        if kunci and wilayah_jawab:
             teks[kunci].append(t)
+        elif kunci and dari_soal:
+            pra[kunci].append(t)
+    tutup()
 
     for k, ts in teks.items():
+        if k not in ada_jawab:
+            ts = pra.get(k, []) + ts
         gs = gambar.get(k, [])
         if ts or gs:
             hasil[k] = JawabanButir(k, "\n".join(ts).strip(), gs, True)

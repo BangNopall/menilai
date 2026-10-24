@@ -48,13 +48,14 @@ def test_gambar_sebelum_heading_berikutnya_milik_butir_sebelumnya(r2):
     assert [p.name for p in h["t2"].gambar] == ["c.png"]
 
 
-def test_jawaban_bernomor_tanpa_heading_soal(r5):
+def test_jawaban_bernomor_tanpa_heading_soal_gambar_langkah_dibawa_maju(r5):
     d = dok(T("Latihan Praktikum"), T("1. Buat file program"), T("Jawab:"), G("x.png"),
-            T("5."), G("y.png"), T("6."), T("7. jawaban tujuh"), G("z.png"),
+            T("5."), G("langkah5.png"), T("6."), G("langkah6.png"), T("7. jawaban tujuh"), G("z.png"),
             T("8. jawaban delapan"), T("10. jawaban sepuluh"))
     h = segment(d, r5)
     assert h["l7"].terpetakan and "tujuh" in h["l7"].teks
-    assert len(h["l7"].gambar) == 3  # gambar tertunda dari nomor 5/6 + z.png
+    # gambar langkah 5 dan 6 (bukan butir) dibawa maju ke l7 (diputuskan), + z.png
+    assert [p.name for p in h["l7"].gambar] == ["x.png", "langkah5.png", "langkah6.png", "z.png"]
     assert h["l8"].terpetakan and h["l10"].terpetakan
     assert h["l9"].terpetakan is False
     assert "Buat file" not in h["l7"].teks
@@ -91,9 +92,54 @@ def test_fallback_tidak_dipanggil_jika_cukup_terpetakan(r2):
 
 
 def test_header_footer_diabaikan(r2):
-    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("isi"),
-            T("2"), T("Laporan Praktikum Modul 2 - Sistem Operasi - C"), T("lanjut"))
+    d = dok(T("Tugas Praktikum", y=72, hal=2), T("Soal 1", y=95, hal=2), T("Jawab:", y=120, hal=2),
+            T("isi", y=150, hal=2),
+            T("Laporan Praktikum Modul 2 - Sistem Operasi - C", y=36, hal=2),
+            T("2", y=782, hal=2), T("lanjut", y=200, hal=2))
     assert segment(d, r2)["t1"].teks == "isi\nlanjut"
+
+
+def test_jawaban_angka_tengah_halaman_dipertahankan(r2):
+    d = dok(T("Tugas Praktikum", y=72, hal=12), T("Soal 1", y=95, hal=12), T("Jawab:", y=120, hal=12),
+            T("12", y=300, hal=12), T("penutup", y=700, hal=12), T("12", y=782, hal=12))
+    h = segment(d, r2)
+    assert h["t1"].terpetakan and h["t1"].teks == "12\npenutup"
+
+
+def test_jawaban_angka_saja_tidak_jadi_nol(r2):
+    d = dok(T("Tugas Praktikum", y=72, hal=3), T("Soal 1", y=95, hal=3), T("Jawab:", y=120, hal=3),
+            T("42", y=300, hal=3), T("x", y=782, hal=3))
+    assert segment(d, r2)["t1"].teks == "42\nx"
+
+
+def test_jawaban_diawali_kata_jawaban_bukan_penanda(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("Jawaban saya adalah lima"))
+    assert segment(d, r2)["t1"].teks == "Jawaban saya adalah lima"
+
+
+def test_jawab_tanpa_titik_dua_tidak_masuk_teks(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab"), T("isi jawaban"))
+    assert segment(d, r2)["t1"].teks == "isi jawaban"
+
+
+def test_teks_sebelum_jawab_dibuang_jika_ada_penanda(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("1. Jalankan program lalu jelaskan"),
+            T("Jawab:"), T("jawaban asli"))
+    assert segment(d, r2)["t1"].teks == "jawaban asli"
+
+
+def test_teks_soal_dipakai_jika_tanpa_penanda(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("isi tanpa penanda"))
+    assert segment(d, r2)["t1"].teks == "isi tanpa penanda"
+
+
+def test_gambar_tertunda_ditempel_ke_butir_terakhir_saat_seksi_ditutup(r5):
+    d = dok(T("Latihan Praktikum"), T("Jawab:"), T("7. tujuh"), T("8. delapan"),
+            G("langkah-tak-terpetakan.png"), T("11."), G("langkah11.png"),
+            T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("6. enam"))
+    h = segment(d, r5)
+    assert [p.name for p in h["l8"].gambar] == ["langkah-tak-terpetakan.png", "langkah11.png"]
+    assert h["t6"].gambar == []
 
 
 def test_numbered_dalam_jawaban_soal_tidak_memecah(r2):
