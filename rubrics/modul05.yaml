@@ -1,0 +1,126 @@
+modul: 5
+judul: CPU Scheduling
+# Bobot bagian (50/50) dari rapat; pembagian rata per butir adalah default.
+sumber_bobot: rapat
+gerbang_screenshot_maks: 0.3
+ambang_confidence: 0.6
+bagian:
+  - id: latihan
+    judul: Latihan Praktik (FCFS)
+    bobot: 50
+    butir:
+      - id: l7
+        judul: Amati output dan jelaskan cara kerja algoritma
+        bobot: 12.5
+        tipe: praktik
+        soal: >-
+          Jalankan scheduling1_NIM (4 proses: P1 AT0 BT3, P2 AT1 BT2, P3 AT2 BT1,
+          P4 AT3 BT4), sertakan screenshot output, amati hasilnya dan jelaskan cara
+          kerja algoritma.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot kompilasi dan eksekusi scheduling1_NIM dengan nama file memuat NIM", bobot: 0.3}
+          - {id: k2, deskripsi: "Input 4 proses (AT/BT) sesuai tabel soal terlihat pada screenshot", bobot: 0.2}
+          - {id: k3, deskripsi: "Penjelasan: proses dilayani menurut urutan kedatangan", bobot: 0.3}
+          - {id: k4, deskripsi: "Penjelasan menyebut waiting time / turnaround time atau urutan eksekusi hasil output", bobot: 0.2}
+        kunci_poin: ["urutan kedatangan", "non-preemptive", "waiting time dan turnaround time"]
+        keyword: [FCFS, "first come", arrival, burst]
+      - id: l8
+        judul: Jenis algoritma, keunggulan, dan kekurangan
+        bobot: 12.5
+        tipe: teori
+        soal: >-
+          Simpulkan jenis algoritma penjadwalan pada program dan sebutkan keunggulan
+          serta kekurangannya.
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut algoritma FCFS (First Come First Served)", bobot: 0.4}
+          - {id: k2, deskripsi: "Menyebut keunggulan (sederhana, adil menurut urutan, tidak ada starvation)", bobot: 0.3}
+          - {id: k3, deskripsi: "Menyebut kekurangan (convoy effect, waiting time rata-rata bisa besar)", bobot: 0.3}
+        kunci_poin: ["FCFS", "sederhana", "convoy effect"]
+        keyword: [FCFS, "convoy effect", sederhana]
+      - id: l9
+        judul: Skenario yang cocok
+        bobot: 12.5
+        tipe: teori
+        soal: >-
+          Berdasarkan percobaan, dalam skenario apa algoritma penjadwalan tersebut
+          cocok diterapkan?
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut skenario konkret (mis. burst time relatif seragam/pendek, batch sederhana)", bobot: 0.6}
+          - {id: k2, deskripsi: "Alasan dikaitkan dengan hasil percobaan atau sifat FCFS", bobot: 0.4}
+        kunci_poin: ["burst time seragam atau pendek", "sistem batch sederhana"]
+      - id: l10
+        judul: Skenario unggul dibanding algoritma lain
+        bobot: 12.5
+        tipe: teori
+        soal: >-
+          Dalam skenario apa algoritma yang digunakan lebih unggul dibandingkan
+          algoritma lainnya?
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut skenario konkret keunggulan FCFS (mis. overhead rendah, proses datang berurutan dengan burst serupa)", bobot: 0.6}
+          - {id: k2, deskripsi: "Membandingkan dengan algoritma lain (SJF/RR/Priority) secara jelas", bobot: 0.4}
+        kunci_poin: ["overhead rendah", "dibanding SJF atau RR"]
+  - id: tugas
+    judul: Tugas Praktik (Round Robin)
+    bobot: 50
+    butir:
+      - id: t6
+        judul: Skenario 1 (3 proses, quantum 2) dan cara kerja
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Jalankan scheduling2_NIM dengan 3 proses dan time quantum 2 (P1 AT0 BT3,
+          P2 AT1 BT2, P3 AT2 BT1), amati output dan jelaskan cara kerja algoritma.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot kompilasi dan eksekusi scheduling2_NIM", bobot: 0.3}
+          - {id: k2, deskripsi: "Input 3 proses dan time quantum 2 sesuai tabel terlihat", bobot: 0.2}
+          - {id: k3, deskripsi: "Penjelasan: proses bergiliran memakai CPU sebesar time quantum", bobot: 0.3}
+          - {id: k4, deskripsi: "Penjelasan: proses belum selesai kembali ke ready queue", bobot: 0.2}
+        kunci_poin: ["time quantum", "ready queue", "preemptive"]
+        keyword: [round robin, quantum]
+      - id: t8
+        judul: Skenario 2 (5 proses, quantum 2) dan cara kerja
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Jalankan ulang dengan 5 proses dan time quantum 2 (P1 AT0 BT5, P2 AT20 BT4,
+          P3 AT25 BT5, P4 AT30 BT6, P5 AT35 BT3), amati output dan jelaskan cara kerja.
+        kriteria:
+          - {id: k1, deskripsi: "Screenshot eksekusi dengan 5 proses dan quantum 2", bobot: 0.3}
+          - {id: k2, deskripsi: "Input AT/BT kelima proses sesuai tabel soal", bobot: 0.2}
+          - {id: k3, deskripsi: "Penjelasan memperhatikan jeda kedatangan (CPU idle/proses datang belakangan)", bobot: 0.3}
+          - {id: k4, deskripsi: "Penjelasan pergiliran per quantum konsisten dengan output", bobot: 0.2}
+        kunci_poin: ["CPU idle saat tidak ada proses", "pergiliran per quantum"]
+      - id: t9
+        judul: Jenis algoritma, keunggulan, dan kekurangan
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Algoritma apa yang digunakan program tersebut? Sebutkan keunggulan dan
+          kekurangannya.
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut algoritma Round Robin", bobot: 0.4}
+          - {id: k2, deskripsi: "Menyebut keunggulan (adil, response time baik, tanpa starvation)", bobot: 0.3}
+          - {id: k3, deskripsi: "Menyebut kekurangan (overhead context switch, bergantung ukuran quantum)", bobot: 0.3}
+        kunci_poin: ["Round Robin", "context switch", "ukuran quantum"]
+        keyword: [round robin, "context switch", quantum]
+      - id: t10
+        judul: Skenario yang cocok
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Dalam skenario seperti apa algoritma penjadwalan tersebut cocok diterapkan?
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut skenario konkret (mis. sistem time-sharing/interaktif)", bobot: 0.6}
+          - {id: k2, deskripsi: "Alasan dikaitkan dengan hasil percobaan atau sifat Round Robin", bobot: 0.4}
+        kunci_poin: ["time-sharing", "sistem interaktif"]
+      - id: t11
+        judul: Skenario unggul dibanding algoritma lain
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Dalam skenario seperti apa algoritma yang digunakan lebih unggul dibandingkan
+          algoritma lainnya?
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut skenario konkret keunggulan Round Robin (mis. banyak proses interaktif, butuh response time rendah)", bobot: 0.6}
+          - {id: k2, deskripsi: "Membandingkan dengan algoritma lain (FCFS/SJF/Priority) secara jelas", bobot: 0.4}
+        kunci_poin: ["response time rendah", "dibanding FCFS"]

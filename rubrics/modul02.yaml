@@ -1,0 +1,154 @@
+modul: 2
+judul: Shell Scripting
+sumber_bobot: rapat
+gerbang_screenshot_maks: 0.3
+ambang_confidence: 0.6
+bagian:
+  - id: tugas
+    judul: Tugas Praktik
+    bobot: 70
+    butir:
+      - id: t1
+        judul: Quoting
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Buat file quoting_NIM.sh dengan isi sesuai modul (shell bash di baris pertama),
+          jalankan, dan tunjukkan hasilnya.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.2}
+          - {id: k2, deskripsi: "File bernama quoting_NIM.sh dan isi skrip terlihat", bobot: 0.3}
+          - {id: k3, deskripsi: "Output screenshot menunjukkan perbedaan kutip tunggal, ganda, dan backslash", bobot: 0.5}
+        kunci_poin:
+          - "Kutip tunggal mencetak literal tanpa ekspansi variabel"
+          - "Kutip ganda tetap mengekspansi variabel"
+        keyword: [quoting, "'", '"']
+      - id: t2
+        judul: Argumen (penjumlahan)
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Buat arg_NIM.sh yang mencetak hasil penjumlahan seluruh argumen pemanggilan
+          program (tip: for loop membaca semua argumen).
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.1}
+          - {id: k2, deskripsi: "Kode memakai for loop atas \"$@\" atau $* untuk membaca argumen", bobot: 0.3}
+          - {id: k3, deskripsi: "Penjumlahan dilakukan dengan benar (akumulator aritmetika)", bobot: 0.3}
+          - {id: k4, deskripsi: "Screenshot pemanggilan dengan argumen dan jumlah yang benar", bobot: 0.3}
+        kunci_poin: ["for loop", "$@", "penjumlahan argumen"]
+      - id: t3
+        judul: For loop (ukuran file)
+        bobot: 5
+        tipe: praktik
+        soal: >-
+          Perbaiki program agar keluaran menampilkan urutan nomor daftar file beserta
+          ukuran file dalam byte.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.1}
+          - {id: k2, deskripsi: "Program sudah diperbaiki dan kode final terlihat", bobot: 0.4}
+          - {id: k3, deskripsi: "Output screenshot menampilkan nomor urut, nama file, dan ukuran byte", bobot: 0.5}
+        kunci_poin: ["nomor urut", "ukuran file dalam byte", "[[ -f $file ]]"]
+      - id: t4
+        judul: Hak akses file
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Dari soal 3, tambahkan penampilan hak akses file (read, write, execute)
+          memakai if else.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.1}
+          - {id: k2, deskripsi: "Kode memakai if/else (test -r, -w, -x) untuk menentukan hak akses", bobot: 0.4}
+          - {id: k3, deskripsi: "Output screenshot menampilkan hak akses read/write/execute per file", bobot: 0.5}
+        kunci_poin: ["-r -w -x", "if else"]
+      - id: t5
+        judul: Ganjil-genap
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Buat ganjil_genap_NIM.sh yang terus meminta angka genap dan berhenti saat
+          pengguna memasukkan angka ganjil, memakai while (true) dan break.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.1}
+          - {id: k2, deskripsi: "Memakai while true dan break", bobot: 0.3}
+          - {id: k3, deskripsi: "Cek ganjil/genap dengan modulo 2 dan input dibaca dengan read", bobot: 0.2}
+          - {id: k4, deskripsi: "Output screenshot: berulang untuk genap, berhenti saat ganjil", bobot: 0.4}
+        kunci_poin: ["while true", "break", "modulo"]
+      - id: t6
+        judul: Prima-komposit
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Buat prima_komposit_NIM.sh interaktif (read): input bilangan dan string
+          'Prima' atau 'Komposit', cetak true atau false sesuai kebenaran.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.1}
+          - {id: k2, deskripsi: "Meminta dua input dengan read (bilangan dan string)", bobot: 0.2}
+          - {id: k3, deskripsi: "Logika pengecekan prima/komposit benar", bobot: 0.3}
+          - {id: k4, deskripsi: "Output screenshot mencetak true/false sesuai contoh untuk kasus benar dan salah", bobot: 0.4}
+        kunci_poin: ["read", "true/false", "pengecekan faktor"]
+      - id: t7
+        judul: Tebak angka
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Buat tebak_angka_NIM.sh: angka acak 1-100 ($RANDOM), beri petunjuk terlalu
+          tinggi/rendah, ulangi hingga benar lalu cetak "Benar!!!" dan berhenti.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama", bobot: 0.1}
+          - {id: k2, deskripsi: "Angka acak dibuat dengan $RANDOM dalam rentang 1-100", bobot: 0.2}
+          - {id: k3, deskripsi: "Loop meminta tebakan ulang dengan petunjuk terlalu tinggi/rendah", bobot: 0.3}
+          - {id: k4, deskripsi: "Output screenshot menampilkan petunjuk dan pesan Benar!!! di akhir", bobot: 0.4}
+        kunci_poin: ["$RANDOM", "terlalu tinggi", "terlalu rendah", "Benar!!!"]
+      - id: t8
+        judul: calc dan sqr dengan pipe
+        bobot: 10
+        tipe: praktik
+        soal: >-
+          Buat calc_NIM.sh (3 argumen: dua angka dan operator + - * /) dan sqr_NIM.sh
+          (1 angka, hasil kuadrat), lalu jalankan calc dan salurkan hasilnya ke sqr
+          lewat pipe.
+        kriteria:
+          - {id: k1, deskripsi: "Shebang #!/bin/bash di baris pertama pada kedua skrip", bobot: 0.1}
+          - {id: k2, deskripsi: "calc menangani empat operator dari argumen", bobot: 0.3}
+          - {id: k3, deskripsi: "sqr menghitung kuadrat dari satu input", bobot: 0.2}
+          - {id: k4, deskripsi: "Screenshot pemakaian pipe ./calc ... | ./sqr dengan hasil benar", bobot: 0.4}
+        kunci_poin: ["case operator", "kuadrat", "pipe |"]
+  - id: latihan
+    judul: Soal Latihan
+    bobot: 30
+    butir:
+      - id: l1
+        judul: Pengertian shell scripting
+        bobot: 10
+        tipe: teori
+        soal: Jelaskan dengan bahasamu sendiri, apa itu shell scripting?
+        kriteria:
+          - {id: k1, deskripsi: "Menyebut shell scripting sebagai file berisi rangkaian perintah shell", bobot: 0.4}
+          - {id: k2, deskripsi: "Menyebut tujuan otomasi tugas / eksekusi berurutan oleh interpreter shell", bobot: 0.4}
+          - {id: k3, deskripsi: "Dijelaskan dengan bahasa sendiri, bukan salinan modul", bobot: 0.2}
+        kunci_poin: ["rangkaian perintah dalam file", "otomasi", "dieksekusi interpreter shell"]
+        keyword: [shell, script, perintah, otomasi]
+      - id: l2
+        judul: Menghapus if [[ -f $file ]] dan fi
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Pada soal praktikum nomor 3, jika baris if [[ -f $file ]]; then dan fi
+          dihapus, apa yang akan terjadi?
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan semua entri (termasuk direktori) ikut diproses tanpa pengecekan file biasa", bobot: 0.5}
+          - {id: k2, deskripsi: "Menjelaskan dampak pada keluaran (ukuran direktori/entri non-file ikut tampil atau error)", bobot: 0.3}
+          - {id: k3, deskripsi: "Menjelaskan fungsi -f (memeriksa file biasa)", bobot: 0.2}
+        kunci_poin: ["-f menguji file biasa", "tanpa if semua entri diproses", "direktori ikut tercetak"]
+      - id: l3
+        judul: Menambah break setelah echo
+        bobot: 10
+        tipe: teori
+        soal: >-
+          Pada soal praktikum nomor 3, jika setelah echo ditambahkan break, apa yang
+          terjadi?
+        kriteria:
+          - {id: k1, deskripsi: "Menyatakan loop berhenti setelah iterasi pertama", bobot: 0.5}
+          - {id: k2, deskripsi: "Menyatakan hanya satu file yang tercetak", bobot: 0.3}
+          - {id: k3, deskripsi: "Menjelaskan fungsi break (keluar dari loop)", bobot: 0.2}
+        kunci_poin: ["break menghentikan loop", "hanya file pertama yang dicetak"]

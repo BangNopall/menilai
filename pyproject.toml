@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "menilai"
+version = "0.1.0"
+description = "Auto-penilaian laporan praktikum PSO"
+requires-python = ">=3.12"
+dependencies = [
+    "pymupdf",
+    "python-docx",
+    "pydantic>=2",
+    "pyyaml",
+    "typer",
+    "fastapi",
+    "uvicorn",
+    "jinja2",
+    "python-multipart",
+    "openpyxl",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[project.scripts]
+menilai = "menilai.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["agy: tes yang memakai agy sungguhan (jalankan dengan -m agy)"]
+addopts = "-m 'not agy'"
