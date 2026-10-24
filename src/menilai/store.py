@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS override_log (
     skor_lama REAL, skor_baru REAL,
     feedback_lama TEXT, feedback_baru TEXT,
     disetujui INTEGER NOT NULL,
-    waktu TEXT NOT NULL
+    waktu TEXT NOT NULL,
+    catatan TEXT
 );
 """
 
@@ -86,9 +87,12 @@ class Store:
                 if stmt.strip():
                     c.execute(stmt)
             ada = {r["name"] for r in c.execute("PRAGMA table_info(batch)").fetchall()}
-            for kol in ("status", "pesan"):
+            for kol in ("status", "pesan", "folder"):
                 if kol not in ada:
                     c.execute(f"ALTER TABLE batch ADD COLUMN {kol} TEXT")
+            ada = {r["name"] for r in c.execute("PRAGMA table_info(override_log)").fetchall()}
+            if "catatan" not in ada:
+                c.execute("ALTER TABLE override_log ADD COLUMN catatan TEXT")
 
     @contextmanager
     def _tx(self):
@@ -108,10 +112,16 @@ class Store:
         finally:
             c.close()
 
-    def buat_batch(self, modul: int, model: str) -> int:
+    def buat_batch(self, modul: int, model: str, folder: str | None = None) -> int:
+        """``folder``: folder sumber laporan (untuk melanjutkan batch dengan --batch)."""
         with self._tx() as c:
-            return c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (?,?,?)",
-                             (modul, model, _now())).lastrowid
+            return c.execute("INSERT INTO batch(modul, model, dibuat, folder) VALUES (?,?,?,?)",
+                             (modul, model, _now(), folder)).lastrowid
+
+    def set_batch_folder(self, batch_id: int, folder: str) -> None:
+        """Isi folder sumber batch bila belum tercatat (batch lama)."""
+        with self._tx() as c:
+            c.execute("UPDATE batch SET folder=? WHERE id=? AND folder IS NULL", (folder, batch_id))
 
     def set_batch_status(self, batch_id: int, status: str, pesan: str | None = None) -> None:
         with self._tx() as c:
@@ -145,7 +155,21 @@ class Store:
                      skor_otomatis: float | None, confidence: float | None, feedback: str,
                      bukti: list[str], flag: list[str], status: str, kriteria: list[dict],
                      tokens: int) -> None:
+        """Upsert hasil otomatis. Override/feedback asisten dipertahankan, tetapi bila
+        skor_otomatis berubah, persetujuan (disetujui) dihapus dan dicatat di override_log."""
         with self._tx() as c:
+            lama = c.execute("SELECT skor_otomatis, skor_override, feedback_override, disetujui "
+                             "FROM butir_nilai WHERE laporan_id=? AND butir_id=?",
+                             (laporan_id, butir_id)).fetchone()
+            if lama is not None and lama["disetujui"] and lama["skor_otomatis"] != skor_otomatis:
+                c.execute("UPDATE butir_nilai SET disetujui=0 WHERE laporan_id=? AND butir_id=?",
+                          (laporan_id, butir_id))
+                c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, "
+                          "feedback_lama, feedback_baru, disetujui, waktu, catatan) "
+                          "VALUES (?,?,?,?,?,?,?,?,?)",
+                          (laporan_id, butir_id, lama["skor_override"], lama["skor_override"],
+                           lama["feedback_override"], lama["feedback_override"], 0, _now(),
+                           "auto score changed; approval cleared"))
             c.execute(
                 "INSERT INTO butir_nilai(laporan_id, butir_id, rasio_agy, skor_otomatis, confidence, feedback, "
                 "bukti, flag, kriteria, status, tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?) "

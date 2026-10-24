@@ -118,7 +118,8 @@ def test_simpan_butir_ulang_mempertahankan_override(st):
     _butir(st, lap, "1.1", skor_otomatis=3.0)
     r = st.butir_laporan(lap)[0]
     assert r["skor_otomatis"] == 3.0 and r["skor_override"] == 9.0
-    assert r["feedback_override"] == "fb" and r["disetujui"] is True
+    # skor otomatis berubah -> persetujuan dihapus (override tetap)
+    assert r["feedback_override"] == "fb" and r["disetujui"] is False
 
 
 def test_nim_none_tidak_diflag_ganda(st):
@@ -180,3 +181,51 @@ def test_jawaban_disimpan_dan_dibaca(st):
     assert j["1.1"] == {"teks": "teks2", "gambar": [], "terpetakan": True}
     assert j["1.2"]["terpetakan"] is False
     assert st.get_laporan(lap)["nama"] == "A" and st.get_laporan(999) is None
+
+
+def _log(st):
+    with sqlite3.connect(st.path) as c:
+        c.row_factory = sqlite3.Row
+        return [dict(r) for r in c.execute("SELECT * FROM override_log ORDER BY id")]
+
+
+def test_skor_otomatis_berubah_menghapus_persetujuan_dan_dicatat(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1", skor_otomatis=5.0)
+    st.set_override(lap, "1.1", 7.0, "manual", True)
+    n = len(_log(st))
+    _butir(st, lap, "1.1", skor_otomatis=5.0)  # sama: persetujuan tetap
+    assert st.butir_laporan(lap)[0]["disetujui"] is True and len(_log(st)) == n
+    _butir(st, lap, "1.1", skor_otomatis=3.0)
+    r = st.butir_laporan(lap)[0]
+    assert r["disetujui"] is False
+    assert r["skor_override"] == 7.0 and r["feedback_override"] == "manual"
+    log = _log(st)
+    assert len(log) == n + 1 and log[-1]["disetujui"] == 0
+    assert log[-1]["catatan"] == "auto score changed; approval cleared"
+
+
+def test_skor_otomatis_berubah_tanpa_persetujuan_tidak_dicatat(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1", skor_otomatis=None, status="menunggu")
+    _butir(st, lap, "1.1", skor_otomatis=4.0)
+    assert _log(st) == []
+
+
+def test_batch_menyimpan_folder_dan_migrasi_db_lama(tmp_path):
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE batch (id INTEGER PRIMARY KEY AUTOINCREMENT, modul INTEGER NOT NULL, "
+                  "model TEXT NOT NULL, dibuat TEXT NOT NULL, status TEXT, pesan TEXT)")
+        c.execute("CREATE TABLE override_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                  "laporan_id INTEGER NOT NULL, butir_id TEXT NOT NULL, skor_lama REAL, skor_baru REAL, "
+                  "feedback_lama TEXT, feedback_baru TEXT, disetujui INTEGER NOT NULL, waktu TEXT NOT NULL)")
+        c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (2,'m','t')")
+    st = Store(p)
+    Store(p)
+    assert st.get_batch(1)["folder"] is None
+    b = st.buat_batch(3, "m", folder="/x/y")
+    assert st.get_batch(b)["folder"] == "/x/y"
+    assert st.get_batch(st.buat_batch(3, "m"))["folder"] is None

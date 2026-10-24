@@ -26,7 +26,49 @@ def _bulat(x):
     return None if x is None else round(x, 2)
 
 
+STATUS_TANPA_NILAI = ("gagal-ingest", "modul-berbeda", "gagal-nilai")
+
+
+def butir_belum_selesai(r: dict | None) -> bool:
+    """Butir yang membuat laporan belum lengkap: absen, tanpa skor, menunggu, atau
+    tidak-terpetakan yang belum diselesaikan asisten (skor_override diisi atau disetujui)."""
+    if r is None or r["skor_akhir"] is None:
+        return True
+    if r["skor_override"] is not None or r["disetujui"]:
+        return False
+    return r["status"] == "menunggu" or "tidak-terpetakan" in (r["flag"] or [])
+
+
+def ringkas_laporan(lap: dict, butir: dict[str, dict], rubrik: Rubrik) -> dict:
+    """Total/subtotal satu laporan. Bila belum lengkap: ``total`` None, subtotal bagian yang
+    memuat butir belum selesai None, dan ``total_sementara`` = jumlah skor yang ada."""
+    lengkap = lap["status"] not in STATUS_TANPA_NILAI
+    subtotal: dict[str, float | None] = {}
+    sementara = 0.0
+    ada_nilai = False
+    for bag in rubrik.bagian:
+        sub, ok = 0.0, True
+        for b in bag.butir:
+            r = butir.get(b.id)
+            if butir_belum_selesai(r):
+                ok = False
+            if r is not None and r["skor_akhir"] is not None:
+                sub += _bulat(r["skor_akhir"])
+                ada_nilai = True
+        subtotal[bag.id] = round(sub, 2) if ok else None
+        lengkap = lengkap and ok
+        sementara += sub
+    return {
+        "lengkap": lengkap,
+        "subtotal": subtotal,
+        "total": round(sementara, 2) if lengkap else None,
+        "total_sementara": round(sementara, 2) if (not lengkap and ada_nilai) else None,
+    }
+
+
 def export_rows(store: Store, modul: int, rubrik: Rubrik, batch_id: int | None = None) -> list[dict]:
+    """Satu baris per laporan. ``total`` hanya diisi bila laporan lengkap; selain itu kosong
+    dan jumlah parsial ada di ``total_sementara`` (tidak pernah total parsial diam-diam)."""
     if batch_id is None:
         batch_id = store.batch_terakhir(modul)
     if batch_id is None:
@@ -34,36 +76,24 @@ def export_rows(store: Store, modul: int, rubrik: Rubrik, batch_id: int | None =
     rows: list[dict] = []
     for lap in store.laporan_batch(batch_id):
         butir = {b["butir_id"]: b for b in store.butir_laporan(lap["id"])}
+        rk = ringkas_laporan(lap, butir, rubrik)
         row: dict = {"nim": lap["nim"] or "", "nama": lap["nama"] or ""}
-        total = 0.0
-        lengkap = True
         fb: list[str] = []
         perlu = 0
         for bag in rubrik.bagian:
-            sub = 0.0
             for b in bag.butir:
                 r = butir.get(b.id)
-                skor = None if r is None else _bulat(r["skor_akhir"])
-                row[b.id] = skor
-                if skor is None:
-                    lengkap = False
-                else:
-                    sub += skor
+                row[b.id] = None if r is None else _bulat(r["skor_akhir"])
                 if r is not None:
                     teks = r["feedback_override"] if r["feedback_override"] else r["feedback"]
                     if teks:
                         fb.append(f"{b.id}: {teks}")
                     if r["status"] in ("menunggu", "perlu_dicek") and not r["disetujui"]:
                         perlu += 1
-            row[f"subtotal_{bag.id}"] = round(sub, 2)
-            total += sub
-        ada_nilai = any(butir.get(b.id) is not None and butir[b.id]["skor_akhir"] is not None
-                        for b in rubrik.semua_butir())
-        if not ada_nilai:
-            for bag in rubrik.bagian:
-                row[f"subtotal_{bag.id}"] = None
-        row["total"] = round(total, 2) if ada_nilai else None
-        row["lengkap"] = lengkap and lap["status"] not in ("gagal-ingest", "modul-berbeda")
+            row[f"subtotal_{bag.id}"] = rk["subtotal"][bag.id]
+        row["total"] = rk["total"]
+        row["total_sementara"] = rk["total_sementara"]
+        row["lengkap"] = rk["lengkap"]
         row["perlu_dicek"] = perlu
         row["status"] = lap["status"]
         row["feedback"] = "\n".join(fb)

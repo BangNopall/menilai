@@ -10,6 +10,7 @@ from menilai.penilai import AgyError, CachedPenilai, FakePenilai, HasilAgy, Hasi
 from menilai.rubrik import muat_semua
 from menilai.service import grade_folder
 from menilai.store import Store
+from sintetis import pdf_modul2, pdf_modul4
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures"
@@ -43,7 +44,7 @@ def _modul2(dest: Path, nama=f"{NIM}_a.pdf") -> Path:
     if src.exists():
         shutil.copy(src, dest / nama)
     else:
-        _pdf_sintetis(dest / nama, 2)
+        pdf_modul2(dest / nama)
     return dest / nama
 
 
@@ -379,3 +380,166 @@ def test_grade_folder_menyimpan_jawaban_untuk_ui(rubrics, store, tmp_path):
     for v in j.values():
         for g in v["gambar"]:
             assert not Path(g).is_absolute() and (kerja / g).is_file()
+
+
+# --- final fix wave: C1/I1 lengkap & total_sementara, I2/I3/I4/I7, M-sel -------------
+
+class FbM4:
+    """Penilai palsu Modul 4 dengan segmentasi yang (tidak) memetakan butir latihan."""
+    model = "fake"
+
+    def __init__(self, rubrik, peta=None):
+        self.rubrik = rubrik
+        self.peta = peta or {}
+        self.n_seg = 0
+        self.panggilan = []
+
+    def nilai(self, req):
+        self.panggilan.append(req)
+        return HasilAgy([HasilKriteria(k.id, True, "") for k in req.butir.kriteria], ["b"], 0.9, "fb", 3)
+
+    def segmentasi(self, dok, rubrik):
+        from menilai.sectioner import JawabanButir
+        self.n_seg += 1
+        return {k: JawabanButir(k, v, [], True) for k, v in self.peta.items()}
+
+
+def test_modul4_butir_tak_terpetakan_membuat_export_tidak_lengkap(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    pdf_modul4(d / "255150301111009_b.pdf")
+    fk = FbM4(rubrics[4])
+    bid = _run(d, tmp_path, store, rubrics, fk, modul=4)
+    assert fk.n_seg == 1  # fallback dipanggil walau mayoritas butir terpetakan
+    r = export_rows(store, 4, rubrics[4], batch_id=bid)[0]
+    assert r["lengkap"] is False
+    assert r["total"] is None and r["subtotal_latihan"] is None
+    assert r["subtotal_tugas"] == 9.0 and r["total_sementara"] == 9.0  # t1..t3 tanpa screenshot: gerbang 30%
+    lid = store.laporan_batch(bid)[0]["id"]
+    # asisten menyelesaikan butir tak terpetakan -> lengkap
+    store.set_override(lid, "l_mutex", 10.0, None, True)
+    store.set_override(lid, "l_join", None, None, True)  # setujui skor 0
+    r = export_rows(store, 4, rubrics[4], batch_id=bid)[0]
+    assert r["lengkap"] is False and r["total"] is None
+    store.set_override(lid, "l_condvar", 5.0, None, False)
+    r = export_rows(store, 4, rubrics[4], batch_id=bid)[0]
+    assert r["lengkap"] is True and r["total"] == 24.0 and r["total_sementara"] is None
+    assert r["subtotal_latihan"] == 15.0
+
+
+def test_export_sebagian_total_kosong_dan_total_sementara(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    bid = _run(d, tmp_path, store, rubrics, Gagal1(_fake(rubrics[2]).hasil))
+    r = export_rows(store, 2, rubrics[2], batch_id=bid)[0]
+    assert r["status"] == "sebagian" and r["lengkap"] is False
+    assert r["total"] is None and r["subtotal_tugas"] is None
+    lat = sum(r[b.id] for b in rubrics[2].bagian[1].butir)
+    assert r["subtotal_latihan"] == round(lat, 2)
+    sem = sum(r[b.id] or 0 for b in rubrics[2].semua_butir())
+    assert r["total_sementara"] == round(sem, 2) and sem > 0
+    kol = list(r)
+    assert kol.index("total_sementara") == kol.index("total") + 1
+    tulis_csv([r], tmp_path / "o.csv")
+    baris = (tmp_path / "o.csv").read_text(encoding="utf-8-sig").splitlines()
+    head, val = baris[0].split(","), baris[1].split(",")
+    assert val[head.index("total")] == "" and float(val[head.index("total_sementara")]) == round(sem, 2)
+
+
+def test_butir_dari_fallback_agy_ditandai_dan_perlu_dicek(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    pdf_modul4(d / "255150301111009_b.pdf")
+    fk = FbM4(rubrics[4], {"l_mutex": "mutex", "l_join": "join", "l_condvar": "cv", "t1": "salah"})
+    bid = _run(d, tmp_path, store, rubrics, fk, modul=4)
+    lid = store.laporan_batch(bid)[0]["id"]
+    b = {x["butir_id"]: x for x in store.butir_laporan(lid)}
+    for k in ("l_mutex", "l_join", "l_condvar"):
+        assert "segmentasi-agy" in b[k]["flag"] and b[k]["status"] == "perlu_dicek"
+    assert "segmentasi-agy" not in b["t1"]["flag"]
+    assert store.jawaban_laporan(lid)["t1"]["teks"] == "t1 jawab"
+
+
+class SegPeta(FakePenilai):
+    """Penilai dalam dengan segmentasi_peta (dipakai CachedPenilai)."""
+    model = "fake"
+    cache_tag = "tag"
+
+    def __init__(self, hasil):
+        super().__init__(hasil)
+        self.n_seg = 0
+
+    def segmentasi_peta(self, dok, rubrik):
+        self.n_seg += 1
+        return {}, 5
+
+
+def test_resume_memakai_cache_segmentasi(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    pdf_modul4(d / "255150301111009_b.pdf")
+    inner = SegPeta(_fake(rubrics[4]).hasil)
+    cp = CachedPenilai(inner, tmp_path / "cache", rubrics[4].versi())
+    bid = _run(d, tmp_path, store, rubrics, cp, modul=4)
+    _run(d, tmp_path, store, rubrics, cp, modul=4, batch_id=bid)
+    _run(d, tmp_path, store, rubrics, CachedPenilai(SegPeta(inner.hasil), tmp_path / "cache",
+                                                    rubrics[4].versi()), modul=4)
+    assert inner.n_seg == 1
+
+
+def test_resume_tidak_menimpa_jawaban_butir_selesai(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    bid = _run(d, tmp_path, store, rubrics, Gagal1(_fake(rubrics[2]).hasil))
+    lid = store.laporan_batch(bid)[0]["id"]
+    store.simpan_jawaban(lid, "t1", "jawaban saat dinilai", [], True)
+    store.simpan_jawaban(lid, "t2", "lama", [], True)
+    _run(d, tmp_path, store, rubrics, _fake(rubrics[2]), batch_id=bid)
+    j = store.jawaban_laporan(lid)
+    assert j["t1"]["teks"] == "jawaban saat dinilai"  # t1 sudah selesai: tidak ditimpa
+    assert j["t2"]["teks"] != "lama"  # t2 menunggu: dinilai ulang dan disimpan
+
+
+def test_paksa_modul_menilai_dengan_rubrik_diminta(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _pdf_sintetis(d / "255150301111009_x.pdf", 5)
+    fake = _fake(rubrics[2])
+    bid = _run(d, tmp_path, store, rubrics, fake, modul=2, paksa_modul=True)
+    lap = store.laporan_batch(bid)[0]
+    assert lap["status"] != "modul-berbeda"
+    assert "modul-dipaksa: terdeteksi 5, diminta 2" in lap["alasan"]
+    assert len(store.butir_laporan(lap["id"])) == len(rubrics[2].semua_butir())
+    assert fake.panggilan
+
+
+def test_batch_selesai_dengan_pesan_laporan_bermasalah(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    (d / "255150301111002_rusak.pdf").write_bytes(b"bukan pdf")
+    (d / "255150301111003_rusak.pdf").write_bytes(b"bukan pdf")
+    _pdf_sintetis(d / "255150301111004_x.pdf", 5)
+    bid = _run(d, tmp_path, store, rubrics, Gagal1(_fake(rubrics[2]).hasil))
+    b = store.get_batch(bid)
+    assert b["status"] == "selesai"
+    assert b["pesan"] == "4 laporan perlu perhatian: 1 sebagian, 2 gagal-ingest, 1 modul-berbeda"
+
+
+def test_batch_selesai_tanpa_masalah_tanpa_pesan(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    bid = _run(d, tmp_path, store, rubrics, _fake(rubrics[2]))
+    b = store.get_batch(bid)
+    assert b["status"] == "selesai" and b["pesan"] is None
+
+
+def test_batch_menyimpan_folder_sumber(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    bid = _run(d, tmp_path, store, rubrics, _fake(rubrics[2]))
+    assert store.get_batch(bid)["folder"] == str(d.resolve())

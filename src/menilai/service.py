@@ -15,6 +15,17 @@ from menilai.sectioner import JawabanButir, segment
 from menilai.store import Store
 
 SELESAI = ("otomatis", "perlu_dicek")
+# Status laporan yang perlu perhatian asisten (diringkas di pesan batch).
+STATUS_PERHATIAN = ("sebagian", "gagal-nilai", "gagal-ingest", "modul-berbeda")
+
+
+def ringkas_perhatian(laporan: list[dict]) -> str | None:
+    """Mis. "3 laporan perlu perhatian: 1 sebagian, 2 gagal-ingest"; None bila tidak ada."""
+    n = {s: sum(1 for r in laporan if r["status"] == s) for s in STATUS_PERHATIAN}
+    total = sum(n.values())
+    if not total:
+        return None
+    return f"{total} laporan perlu perhatian: " + ", ".join(f"{v} {k}" for k, v in n.items() if v)
 
 
 def _fallback_segmentasi(penilai) -> Callable | None:
@@ -61,7 +72,12 @@ def grade_folder(
     jobs: int = 4,
     progress: Callable[[int, int], None] | None = None,
     batch_id: int | None = None,
+    paksa_modul: bool = False,
 ) -> int:
+    """Nilai semua .pdf/.docx di ``folder``. ``paksa_modul``: nilai dengan rubrik ``modul``
+    walau modul terdeteksi berbeda (dicatat "modul-dipaksa: ..." di alasan).
+
+    Di akhir, status batch ditulis 'selesai' dengan pesan ringkasan laporan bermasalah."""
     folder, kerja = Path(folder), Path(kerja)
     files = sorted(p for p in folder.iterdir()
                    if p.is_file() and p.suffix.lower() in (".pdf", ".docx"))
@@ -86,7 +102,9 @@ def grade_folder(
         raise ValueError(f"rubrik modul {modul} tidak ada")
     rubrik = rubrics[modul]
     if batch_id is None:
-        batch_id = store.buat_batch(modul, model_efektif)
+        batch_id = store.buat_batch(modul, model_efektif, folder=str(folder.resolve()))
+    else:
+        store.set_batch_folder(batch_id, str(folder.resolve()))
 
     # 2. simpan laporan, segmentasi
     graded: list[tuple[int, Dokumen, dict[str, JawabanButir]]] = []
@@ -99,9 +117,11 @@ def grade_folder(
             continue
         catatan = list(d.peringatan)
         if d.modul is not None and d.modul != modul:
-            catatan.insert(0, f"modul-berbeda: terdeteksi {d.modul}, diminta {modul}")
-            store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "modul-berbeda", "; ".join(catatan))
-            continue
+            if not paksa_modul:
+                catatan.insert(0, f"modul-berbeda: terdeteksi {d.modul}, diminta {modul}")
+                store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "modul-berbeda", "; ".join(catatan))
+                continue
+            catatan.insert(0, f"modul-dipaksa: terdeteksi {d.modul}, diminta {modul}")
         fb = None
         seg_err: list[str] = []
         if fallback is not None:
@@ -111,7 +131,7 @@ def grade_folder(
                 except AgyError as e:
                     _e.append(str(e)[:150] or type(e).__name__)
                     _c.append(f"segmentasi agy gagal: {_e[0][:100]}")
-                    return segment(dok, rb)
+                    return {}
         try:
             jawab = segment(d, rubrik, fallback=fb)
         except Exception as e:
@@ -121,7 +141,10 @@ def grade_folder(
         lid = store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "dinilai",
                                    "; ".join(catatan) or None)
         graded.append((lid, d, jawab))
+        sudah = {r["butir_id"] for r in store.butir_laporan(lid) if r["status"] in SELESAI}
         for bid, jw in jawab.items():
+            if bid in sudah:
+                continue  # resume: jawaban yang sudah dinilai tidak ditimpa
             store.simpan_jawaban(lid, bid, jw.teks, [_rel(g, kerja) for g in jw.gambar], jw.terpetakan)
         alasan_map[lid] = "; ".join(catatan) or None
         if seg_err:
@@ -219,4 +242,5 @@ def grade_folder(
         ada = {r["butir_id"]: r["status"] for r in store.butir_laporan(lid)}
         if any(ada.get(b.id, "menunggu") == "menunggu" for b in rubrik.semua_butir()):
             store.simpan_laporan(batch_id, d.nim, d.nama, d.path.name, "sebagian", alasan_map[lid])
+    store.set_batch_status(batch_id, "selesai", ringkas_perhatian(store.laporan_batch(batch_id)))
     return batch_id
