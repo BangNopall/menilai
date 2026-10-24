@@ -40,7 +40,7 @@ Disimpan sebagai rubrik YAML per modul dengan `sumber_bobot: rapat | default`.
 | 6 (Deadlock) | Latihan Praktik 40, Tugas Praktik 40, Soal Latihan 20 (dibagi rata per butir) | **default** |
 | 7 dst. | Dibuat dengan menambah satu file YAML | — |
 
-Aturan: validator menolak rubrik yang totalnya ≠ 100, dan UI/CLI menampilkan badge "belum disahkan rapat" untuk setiap bobot yang `sumber: default`. Jumlah butir tepat Modul 3 (14 poin a–n) dan Modul 6 harus dicocokkan ulang dengan modul saat rubrik ditulis.
+Aturan: validator menolak rubrik yang totalnya ≠ 100, dan UI/CLI menampilkan badge "belum disahkan rapat" untuk setiap bobot yang `sumber: default`. Jumlah butir sudah dicocokkan dengan modul (Task 12): Modul 3 Tugas Praktik = 14 poin (3.5.1 Process a–l = 12, 3.5.2 Thread a–b = 2), Soal Latihan 5 soal. Modul 6: Latihan Praktik 6.4 berupa langkah 1–7 tanpa pertanyaan (dinilai 2 butir bukti: langkah 4 dan 5), Tugas Praktik 8 langkah, Soal Latihan 2 soal. Modul 1: Latihan Praktik 1.4.1–1.4.4 (4 butir), Tugas Praktik A–B (2 butir); Soal Latihan 1.7 (3 soal) belum mendapat bobot dalam default 50/50.
 
 ## 4. Arsitektur
 
@@ -171,5 +171,5 @@ Sasaran vertikal pertama adalah Modul 2 dan 5 karena sampelnya sudah ada.
 ## 10. Pertanyaan terbuka
 
 - Konfirmasi bobot default Modul 1 dan 6 (Bagian 3) saat rapat berikutnya.
-- Jumlah butir persis Modul 3 dan Modul 6 dicocokkan ulang dengan modul saat rubrik ditulis.
+- Jumlah butir Modul 3 dan 6 sudah dicocokkan (lihat Bagian 3). Masih terbuka: Modul 1 Soal Latihan (3 soal) tidak berbobot pada default Latihan Praktik 50 / Tugas Praktik 50, padahal bagian Laporan modul hanya menyebut Tugas Praktik dan Soal Latihan; Modul 6 Latihan Praktik tanpa pertanyaan. Sectioner belum memetakan poin berhuruf (Modul 3 a–l) dan sub-pertanyaan bernomor di dalam sub bab (Modul 4 4.4.x), serta Soal Latihan bila ada juga bagian Latihan Praktik (Modul 6).
 - Ambang confidence dan batas gerbang screenshot disetel dari hasil kalibrasi.
