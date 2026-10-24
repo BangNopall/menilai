@@ -1,0 +1,175 @@
+"""Penyimpanan SQLite (spec 5.6).
+
+Konkurensi: satu koneksi baru per pemanggilan publik (aman lintas thread), mode WAL,
+foreign_keys ON, busy_timeout 5000 ms. skor_akhir tidak disimpan; dihitung saat dibaca.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+_SKEMA = """
+CREATE TABLE IF NOT EXISTS batch (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    modul INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    dibuat TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS laporan (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL REFERENCES batch(id),
+    nim TEXT, nama TEXT, file TEXT NOT NULL,
+    status TEXT NOT NULL, alasan TEXT,
+    flag TEXT NOT NULL DEFAULT '[]',
+    UNIQUE(batch_id, file)
+);
+CREATE TABLE IF NOT EXISTS butir_nilai (
+    laporan_id INTEGER NOT NULL REFERENCES laporan(id),
+    butir_id TEXT NOT NULL,
+    rasio_agy REAL, skor_otomatis REAL, skor_override REAL,
+    feedback TEXT, feedback_override TEXT,
+    confidence REAL,
+    bukti TEXT NOT NULL DEFAULT '[]',
+    flag TEXT NOT NULL DEFAULT '[]',
+    kriteria TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    disetujui INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (laporan_id, butir_id)
+);
+CREATE TABLE IF NOT EXISTS override_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    laporan_id INTEGER NOT NULL, butir_id TEXT NOT NULL,
+    skor_lama REAL, skor_baru REAL,
+    feedback_lama TEXT, feedback_baru TEXT,
+    disetujui INTEGER NOT NULL,
+    waktu TEXT NOT NULL
+);
+"""
+
+_JSON = ("bukti", "flag", "kriteria")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _row(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    for k in _JSON:
+        if k in d and isinstance(d[k], str):
+            d[k] = json.loads(d[k])
+    if "skor_otomatis" in d:
+        d["skor_akhir"] = d["skor_override"] if d["skor_override"] is not None else d["skor_otomatis"]
+    if "disetujui" in d:
+        d["disetujui"] = bool(d["disetujui"])
+    return d
+
+
+class Store:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._tx() as c:
+            for stmt in _SKEMA.split(";\n"):
+                if stmt.strip():
+                    c.execute(stmt)
+
+    @contextmanager
+    def _tx(self):
+        c = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
+        c.row_factory = sqlite3.Row
+        try:
+            c.execute("PRAGMA busy_timeout=5000")
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("PRAGMA foreign_keys=ON")
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                yield c
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+            c.execute("COMMIT")
+        finally:
+            c.close()
+
+    def buat_batch(self, modul: int, model: str) -> int:
+        with self._tx() as c:
+            return c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (?,?,?)",
+                             (modul, model, _now())).lastrowid
+
+    def simpan_laporan(self, batch_id: int, nim: str | None, nama: str | None, file: str,
+                       status: str, alasan: str | None = None) -> int:
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO laporan(batch_id, nim, nama, file, status, alasan) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(batch_id, file) DO UPDATE SET nim=excluded.nim, nama=excluded.nama, "
+                "status=excluded.status, alasan=excluded.alasan", (batch_id, nim, nama, file, status, alasan))
+            lid = c.execute("SELECT id FROM laporan WHERE batch_id=? AND file=?", (batch_id, file)).fetchone()[0]
+            if nim:
+                rows = c.execute("SELECT id, flag FROM laporan WHERE batch_id=? AND nim=?", (batch_id, nim)).fetchall()
+                if len(rows) > 1:
+                    for r in rows:
+                        fl = json.loads(r["flag"])
+                        if "nim-ganda" not in fl:
+                            c.execute("UPDATE laporan SET flag=? WHERE id=?",
+                                      (json.dumps(fl + ["nim-ganda"]), r["id"]))
+            return lid
+
+    def simpan_butir(self, laporan_id: int, butir_id: str, rasio: float | None,
+                     skor_otomatis: float | None, confidence: float | None, feedback: str,
+                     bukti: list[str], flag: list[str], status: str, kriteria: list[dict],
+                     tokens: int) -> None:
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO butir_nilai(laporan_id, butir_id, rasio_agy, skor_otomatis, confidence, feedback, "
+                "bukti, flag, kriteria, status, tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(laporan_id, butir_id) DO UPDATE SET rasio_agy=excluded.rasio_agy, "
+                "skor_otomatis=excluded.skor_otomatis, confidence=excluded.confidence, "
+                "feedback=excluded.feedback, bukti=excluded.bukti, flag=excluded.flag, "
+                "kriteria=excluded.kriteria, status=excluded.status, tokens=excluded.tokens",
+                (laporan_id, butir_id, rasio, skor_otomatis, confidence, feedback,
+                 json.dumps(bukti), json.dumps(flag), json.dumps(kriteria), status, tokens))
+
+    def set_override(self, laporan_id: int, butir_id: str, skor: float | None,
+                     feedback: str | None, disetujui: bool) -> None:
+        """skor/feedback None = tidak diubah. skor_otomatis tidak pernah disentuh."""
+        with self._tx() as c:
+            r = c.execute("SELECT skor_override, feedback_override FROM butir_nilai "
+                          "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
+            if r is None:
+                raise KeyError((laporan_id, butir_id))
+            baru_s = r["skor_override"] if skor is None else skor
+            baru_f = r["feedback_override"] if feedback is None else feedback
+            c.execute("UPDATE butir_nilai SET skor_override=?, feedback_override=?, disetujui=? "
+                      "WHERE laporan_id=? AND butir_id=?",
+                      (baru_s, baru_f, int(disetujui), laporan_id, butir_id))
+            c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
+                      "feedback_baru, disetujui, waktu) VALUES (?,?,?,?,?,?,?,?)",
+                      (laporan_id, butir_id, r["skor_override"], baru_s, r["feedback_override"],
+                       baru_f, int(disetujui), _now()))
+
+    def _all(self, sql: str, args: tuple) -> list[dict]:
+        with self._tx() as c:
+            return [_row(r) for r in c.execute(sql, args).fetchall()]
+
+    def laporan_batch(self, batch_id: int) -> list[dict]:
+        return self._all("SELECT * FROM laporan WHERE batch_id=? ORDER BY id", (batch_id,))
+
+    def butir_laporan(self, laporan_id: int) -> list[dict]:
+        return self._all("SELECT * FROM butir_nilai WHERE laporan_id=? ORDER BY rowid", (laporan_id,))
+
+    def antrean_review(self, batch_id: int) -> list[dict]:
+        """Butir berflag atau berstatus menunggu/perlu_dicek yang belum disetujui."""
+        return self._all(
+            "SELECT b.*, l.nim, l.nama, l.file FROM butir_nilai b JOIN laporan l ON l.id=b.laporan_id "
+            "WHERE l.batch_id=? AND b.disetujui=0 AND (b.flag != '[]' OR b.status IN ('menunggu','perlu_dicek')) "
+            "ORDER BY l.id, b.rowid", (batch_id,))
+
+    def batch_terakhir(self, modul: int) -> int | None:
+        with self._tx() as c:
+            r = c.execute("SELECT MAX(id) FROM batch WHERE modul=?", (modul,)).fetchone()
+            return r[0]
