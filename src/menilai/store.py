@@ -127,11 +127,16 @@ class Store:
         with self._tx() as c:
             c.execute("UPDATE batch SET status=?, pesan=? WHERE id=?", (status, pesan, batch_id))
 
-    def tandai_terputus(self, pesan: str) -> int:
-        """Batch yang tertinggal 'berjalan' dari proses sebelumnya -> 'terputus'."""
+    def tandai_terputus(self, pesan) -> int:
+        """Batch yang tertinggal 'berjalan' dari proses sebelumnya -> 'terputus'.
+
+        ``pesan``: teks, atau fungsi (baris batch -> teks) untuk pesan per batch."""
         with self._tx() as c:
-            return c.execute("UPDATE batch SET status='terputus', pesan=? WHERE status='berjalan'",
-                             (pesan,)).rowcount
+            rows = c.execute("SELECT * FROM batch WHERE status='berjalan'").fetchall()
+            for r in rows:
+                teks = pesan(dict(r)) if callable(pesan) else pesan
+                c.execute("UPDATE batch SET status='terputus', pesan=? WHERE id=?", (teks, r["id"]))
+            return len(rows)
 
     def simpan_laporan(self, batch_id: int, nim: str | None, nama: str | None, file: str,
                        status: str, alasan: str | None = None) -> int:

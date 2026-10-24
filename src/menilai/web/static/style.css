@@ -80,3 +80,5 @@ li.ya{border-color:var(--ok-t)!important}li.tidak{border-color:var(--bad-t)!impo
 .lc-b-gagal,.lc-b-terputus{background:var(--bad);color:var(--bad-t)}.lc-b-berjalan{background:var(--cek);color:var(--cek-t)}.lc-b-selesai{background:var(--ok);color:var(--ok-t)}
 .total.belum{font-weight:400;color:var(--redup);font-size:.8rem}
 .peringatan.galat{background:var(--bad);color:var(--bad-t)}
+.total-laporan{font-weight:600}.total-laporan.belum{color:var(--bad-t)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.85em;word-break:break-all}

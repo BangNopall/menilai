@@ -9,6 +9,8 @@
   </div>
 </div>
 {% if batch.status in ('gagal', 'terputus') %}<p class="peringatan galat">Batch {{ batch.status }}: {{ batch.pesan }}</p>
+<p class="kecil">Lanjutkan dari terminal: <code>{{ perintah }}</code></p>
+{% elif batch.status == 'selesai' and batch.pesan %}<p class="peringatan">Batch selesai: {{ batch.pesan }}</p>
 {% elif batch.status == 'berjalan' and not progres %}<p class="peringatan">Batch sedang berjalan.</p>{% endif %}
 {% if rubrik.sumber_bobot == "default" %}<p class="peringatan">Bobot modul ini belum disahkan rapat.</p>{% endif %}
 {% if progres %}

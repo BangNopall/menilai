@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shlex
 import shutil
 import tempfile
 import threading
@@ -20,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.background import BackgroundTask
 
-from menilai.export import export_rows, tulis_csv, tulis_xlsx
+from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
 from menilai.penilai import Penilai
 from menilai.rubrik import Rubrik
 from menilai.service import grade_folder
@@ -32,7 +33,16 @@ EKSTENSI_GAMBAR = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jp
 MODEL_DEFAULT = "gemini-3.8-flash-medium"
 _MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\-]{0,79}$")
 HOST_OK = {"localhost", "127.0.0.1", "[::1]"}
-PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `menilai grade --resume`"
+PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `{perintah}`"
+
+
+def perintah_lanjut(batch: dict, data_dir: Path | None = None) -> str:
+    """Perintah CLI persis untuk melanjutkan batch ini."""
+    folder = shlex.quote(batch["folder"]) if batch.get("folder") else "<FOLDER>"
+    cmd = f"menilai grade {folder} --modul {batch['modul']} --batch {batch['id']}"
+    if data_dir is not None:
+        cmd += f" --data-dir {shlex.quote(str(Path(data_dir).resolve()))}"
+    return cmd
 
 
 def _host_ok(host: str) -> bool:
@@ -89,7 +99,8 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
             return PlainTextResponse("Host tidak diizinkan", status_code=400)
         return await call_next(request)
 
-    store.tandai_terputus(PESAN_TERPUTUS)
+    data_dir = kerja.parent
+    store.tandai_terputus(lambda b: PESAN_TERPUTUS.format(perintah=perintah_lanjut(b, data_dir)))
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       autoescape=select_autoescape(["html"]))
@@ -106,15 +117,15 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         return render(request, "batch.html", batches=list(reversed(store.daftar_batch())),
                       rubrics=rubrics, model_default=MODEL_DEFAULT)
 
-    def _jalankan(bid: int, folder: Path, modul: int, model: str, jobs: int):
+    def _jalankan(bid: int, folder: Path, modul: int, model: str, jobs: int, paksa: bool = False):
         def cb(done: int, total: int):
             with kunci:
                 progres[bid].update(done=done, total=total)
         try:
             penilai = penilai_factory(model)
+            # grade_folder menulis status 'selesai' beserta ringkasan laporan bermasalah
             grade_folder(folder, modul, store, penilai, rubrics, kerja, model,
-                         jobs=jobs, progress=cb, batch_id=bid)
-            store.set_batch_status(bid, "selesai")
+                         jobs=jobs, progress=cb, batch_id=bid, paksa_modul=paksa)
             with kunci:
                 progres[bid]["state"] = "selesai"
         except Exception as e:
@@ -127,7 +138,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
 
     @app.post("/batch")
     def buat_batch(modul: int = Form(...), model: str = Form(MODEL_DEFAULT), jobs: int = Form(4),
-                   files: list[UploadFile] = File(default=[])):
+                   paksa_modul: str = Form(""), files: list[UploadFile] = File(default=[])):
         if modul not in rubrics:
             raise HTTPException(400, f"modul {modul} tidak dikenal")
         model = model.strip() or MODEL_DEFAULT
@@ -147,11 +158,11 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                 i += 1
             with open(tujuan, "wb") as out:
                 shutil.copyfileobj(f.file, out)
-        bid = store.buat_batch(modul, model)
+        bid = store.buat_batch(modul, model, folder=str(folder.resolve()))
         store.set_batch_status(bid, "berjalan")
         with kunci:
             progres[bid] = {"state": "berjalan", "done": 0, "total": 0, "pesan": ""}
-        threading.Thread(target=_jalankan, args=(bid, folder, modul, model, jobs),
+        threading.Thread(target=_jalankan, args=(bid, folder, modul, model, jobs, bool(paksa_modul)),
                          daemon=True).start()
         return RedirectResponse(f"/batch/{bid}", status_code=303)
 
@@ -192,7 +203,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         baris = []
         for lap in semua:
             butir = {b["butir_id"]: b for b in store.butir_laporan(lap["id"])}
-            sel, total, mirip = [], 0.0, False
+            sel, mirip = [], False
             for bt in rubrik.semua_butir():
                 r = butir.get(bt.id)
                 if r is None:
@@ -200,14 +211,13 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                     continue
                 kelas = "override" if r["skor_override"] is not None else r["status"]
                 mirip = mirip or "mirip-tinggi" in r["flag"]
-                if r["skor_akhir"] is not None:
-                    total += r["skor_akhir"]
                 sel.append({"id": bt.id, "kelas": kelas, "skor": r["skor_akhir"],
                             "flag": r["flag"], "disetujui": r["disetujui"]})
             masalah_lap = lap["status"] in STATUS_MASALAH or "nim-ganda" in lap["flag"]
-            lengkap = all(c["skor"] is not None and c["kelas"] != "menunggu" for c in sel)
-            baris.append({"lap": lap, "sel": sel, "total": total if butir else None,
-                          "lengkap": lengkap,
+            rk = ringkas_laporan(lap, butir, rubrik)
+            baris.append({"lap": lap, "sel": sel,
+                          "total": rk["total"] if rk["lengkap"] else rk["total_sementara"],
+                          "lengkap": rk["lengkap"],
                           "perlu": antre.get(lap["id"], 0), "mirip": mirip,
                           "masalah": masalah_lap})
         n_all = len(baris)
@@ -223,7 +233,8 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
             p = dict(progres.get(batch_id) or {})
         return render(request, "tabel.html", batch=batch, rubrik=rubrik, baris=baris,
                       filt={"perlu_dicek": perlu_dicek, "masalah": masalah, "urut": urut},
-                      ringkas=ringkas, progres=p if p.get("state") == "berjalan" else None)
+                      ringkas=ringkas, progres=p if p.get("state") == "berjalan" else None,
+                      perintah=perintah_lanjut(batch, data_dir))
 
     def _berkas(batch_id: int, ext: str):
         batch = store.get_batch(batch_id)
@@ -276,6 +287,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         ids = [x["id"] for x in store.laporan_batch(lap["batch_id"])]
         i = ids.index(laporan_id)
         return render(request, "detail.html", lap=lap, batch=batch, rubrik=rubrik, item=item,
+                      ringkas=ringkas_laporan(lap, butir, rubrik),
                       prev_id=ids[i - 1] if i > 0 else None,
                       next_id=ids[i + 1] if i + 1 < len(ids) else None,
                       galat=request.query_params.get("galat"))
@@ -300,6 +312,8 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                 raise HTTPException(400, "skor harus angka")
             if not 0 <= nilai <= bt.bobot:
                 raise HTTPException(400, f"skor harus 0..{bt.bobot:g}")
+        if disetujui and nilai is None and row["skor_akhir"] is None:
+            raise HTTPException(400, "butir belum bernilai; isi skor override untuk menyetujui")
         efektif = row["feedback_override"] if row["feedback_override"] is not None else row["feedback"]
         fb = feedback.replace("\r\n", "\n")
         fb_baru = fb if fb != (efektif or "") else None

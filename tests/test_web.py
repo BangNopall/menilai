@@ -396,7 +396,7 @@ def test_startup_menandai_berjalan_basi_terputus(ctx, rubrics):
     c = TestClient(create_app(st, rubrics, ctx["kerja"], lambda m: None), base_url="http://localhost")
     assert st.get_batch(b)["status"] == "terputus"
     t = c.get(f"/batch/{b}").text
-    assert "terputus" in t and "menilai grade --resume" in t
+    assert "terputus" in t and f"--modul 2 --batch {b}" in t and "menilai grade" in t
 
 
 def test_store_migrasi_kolom_batch_db_lama(tmp_path):
@@ -411,3 +411,79 @@ def test_store_migrasi_kolom_batch_db_lama(tmp_path):
     assert st.get_batch(1)["status"] is None
     st.set_batch_status(1, "gagal", "x")
     assert st.get_batch(1)["pesan"] == "x"
+
+
+# --- final fix wave ---------------------------------------------------------------
+
+def test_setujui_butir_tanpa_skor_ditolak_400(ctx):
+    c, le, b1 = ctx["client"], ctx["le"], ctx["b1"]
+    r = c.post(f"/laporan/{le}/butir/{b1}", data={"skor": "", "feedback": "", "disetujui": "on"},
+               follow_redirects=False)
+    assert r.status_code == 400
+    row = next(x for x in ctx["st"].butir_laporan(le) if x["butir_id"] == b1)
+    assert not row["disetujui"]
+    r = c.post(f"/laporan/{le}/butir/{b1}", data={"skor": "2", "feedback": "", "disetujui": "on"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    row = next(x for x in ctx["st"].butir_laporan(le) if x["butir_id"] == b1)
+    assert row["disetujui"] and row["skor_override"] == 2.0
+
+
+def test_tabel_dan_detail_tidak_terpetakan_belum_lengkap_sampai_diselesaikan(ctx):
+    st, bid = ctx["st"], ctx["bid"]
+    ids = [b.id for b in ctx["rubrics"][2].semua_butir()]
+    lap = st.simpan_laporan(bid, "999", "Tak Terpetakan", "tt.pdf", "dinilai")
+    for i in ids:
+        _butir(st, lap, i, 1.0)
+    _butir(st, lap, ids[-1], 0.0, status="perlu_dicek", flag=["tidak-terpetakan"])
+    t = ctx["client"].get(f"/batch/{bid}").text
+    baris = t[t.index("Tak Terpetakan"):].split("</tr>")[0]
+    assert "belum lengkap" in baris and f"sementara: {len(ids) - 1:.1f}" in baris
+    d = ctx["client"].get(f"/laporan/{lap}").text
+    assert "belum lengkap" in d and f"{len(ids) - 1:.1f}" in d
+    st.set_override(lap, ids[-1], None, None, True)  # asisten menyetujui skor 0
+    t = ctx["client"].get(f"/batch/{bid}").text
+    baris = t[t.index("Tak Terpetakan"):].split("</tr>")[0]
+    assert "belum lengkap" not in baris and f'class="total">{len(ids) - 1:.1f}<' in baris
+    d = ctx["client"].get(f"/laporan/{lap}").text
+    assert "belum lengkap" not in d and f"Total: {len(ids) - 1:.2f}" in d
+
+
+def test_form_upload_punya_paksa_modul_dan_dipakai(ctx, rubrics):
+    assert 'name="paksa_modul"' in ctx["client"].get("/").text
+    fake = FakePenilai({b.id: HasilAgy([HasilKriteria(k.id, True, "") for k in b.kriteria], ["b"], 0.9, "f", 1)
+                        for b in rubrics[2].semua_butir()})
+    c = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: fake), base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1", "paksa_modul": "on"},
+               files=[("files", ("255150301111009_a.pdf", _pdf(5), "application/pdf"))],
+               follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    lap = ctx["st"].laporan_batch(bid)[0]
+    assert lap["status"] != "modul-berbeda" and "modul-dipaksa: terdeteksi 5, diminta 2" in lap["alasan"]
+
+
+def test_batch_selesai_menampilkan_pesan_laporan_bermasalah(ctx, rubrics):
+    c = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: FakePenilai({})),
+                   base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+               files=[("files", ("255150301111009_a.pdf", _pdf(5), "application/pdf"))],
+               follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    b = ctx["st"].get_batch(bid)
+    assert b["status"] == "selesai" and b["pesan"] == "1 laporan perlu perhatian: 1 modul-berbeda"
+    assert "1 laporan perlu perhatian: 1 modul-berbeda" in c.get(f"/batch/{bid}").text
+    assert b["folder"] and Path(b["folder"]).parent.name == "uploads"
+
+
+def test_terputus_menampilkan_perintah_lengkap_dengan_folder(ctx, rubrics):
+    st = ctx["st"]
+    b = st.buat_batch(2, "m", folder="/x/up")
+    st.set_batch_status(b, "berjalan")
+    c = TestClient(create_app(st, rubrics, ctx["kerja"], lambda m: None), base_url="http://localhost")
+    pesan = st.get_batch(b)["pesan"]
+    assert f"menilai grade /x/up --modul 2 --batch {b}" in pesan
+    assert f"menilai grade /x/up --modul 2 --batch {b}" in c.get(f"/batch/{b}").text
