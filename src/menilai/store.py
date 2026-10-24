@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS butir_nilai (
     disetujui INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (laporan_id, butir_id)
 );
+CREATE TABLE IF NOT EXISTS jawaban (
+    laporan_id INTEGER NOT NULL REFERENCES laporan(id),
+    butir_id TEXT NOT NULL,
+    teks TEXT NOT NULL DEFAULT '',
+    gambar TEXT NOT NULL DEFAULT '[]',
+    terpetakan INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (laporan_id, butir_id)
+);
 CREATE TABLE IF NOT EXISTS override_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     laporan_id INTEGER NOT NULL, butir_id TEXT NOT NULL,
@@ -151,6 +159,44 @@ class Store:
                       "feedback_baru, disetujui, waktu) VALUES (?,?,?,?,?,?,?,?)",
                       (laporan_id, butir_id, r["skor_override"], baru_s, r["feedback_override"],
                        baru_f, int(disetujui), _now()))
+
+    def hapus_override(self, laporan_id: int, butir_id: str) -> None:
+        """Kembalikan butir ke nilai otomatis: hapus override skor/feedback dan persetujuan."""
+        with self._tx() as c:
+            r = c.execute("SELECT skor_override, feedback_override FROM butir_nilai "
+                          "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
+            if r is None:
+                raise KeyError((laporan_id, butir_id))
+            c.execute("UPDATE butir_nilai SET skor_override=NULL, feedback_override=NULL, disetujui=0 "
+                      "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id))
+            c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
+                      "feedback_baru, disetujui, waktu) VALUES (?,?,?,?,?,?,?,?)",
+                      (laporan_id, butir_id, r["skor_override"], None, r["feedback_override"],
+                       None, 0, _now()))
+
+    def simpan_jawaban(self, laporan_id: int, butir_id: str, teks: str, gambar: list[str],
+                       terpetakan: bool) -> None:
+        """Teks jawaban dan path gambar (relatif terhadap folder kerja) untuk halaman review."""
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO jawaban(laporan_id, butir_id, teks, gambar, terpetakan) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(laporan_id, butir_id) DO UPDATE SET teks=excluded.teks, "
+                "gambar=excluded.gambar, terpetakan=excluded.terpetakan",
+                (laporan_id, butir_id, teks, json.dumps(gambar), int(terpetakan)))
+
+    def jawaban_laporan(self, laporan_id: int) -> dict[str, dict]:
+        with self._read() as c:
+            rows = c.execute("SELECT * FROM jawaban WHERE laporan_id=?", (laporan_id,)).fetchall()
+        return {r["butir_id"]: {"teks": r["teks"], "gambar": json.loads(r["gambar"]),
+                                "terpetakan": bool(r["terpetakan"])} for r in rows}
+
+    def get_laporan(self, laporan_id: int) -> dict | None:
+        rows = self._all("SELECT * FROM laporan WHERE id=?", (laporan_id,))
+        return rows[0] if rows else None
+
+    def get_batch(self, batch_id: int) -> dict | None:
+        rows = self._all("SELECT * FROM batch WHERE id=?", (batch_id,))
+        return rows[0] if rows else None
 
     @contextmanager
     def _read(self):

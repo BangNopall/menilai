@@ -152,3 +152,31 @@ def test_antrean_exclude_disetujui_include_flag_status_otomatis(st):
     _butir(st, lap, "1.2", flag=["y"], status="otomatis")
     st.set_override(lap, "1.1", 2.0, None, True)
     assert [r["butir_id"] for r in st.antrean_review(b)] == ["1.2"]
+
+
+def test_hapus_override_mengembalikan_ke_otomatis_dan_dicatat(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    st.set_override(lap, "1.1", 9.0, "baru", True)
+    st.hapus_override(lap, "1.1")
+    r = st.butir_laporan(lap)[0]
+    assert r["skor_override"] is None and r["feedback_override"] is None
+    assert r["disetujui"] is False and r["skor_akhir"] == 5.0 and r["skor_otomatis"] == 5.0
+    with sqlite3.connect(st.path) as c:
+        rows = c.execute("select skor_lama, skor_baru, disetujui from override_log order by id").fetchall()
+    assert len(rows) == 2 and rows[1] == (9.0, None, 0)
+    with pytest.raises(KeyError):
+        st.hapus_override(lap, "tidak-ada")
+
+
+def test_jawaban_disimpan_dan_dibaca(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    st.simpan_jawaban(lap, "1.1", "teks <b>", ["x/h001-g00.png"], True)
+    st.simpan_jawaban(lap, "1.1", "teks2", [], True)  # upsert
+    st.simpan_jawaban(lap, "1.2", "", [], False)
+    j = st.jawaban_laporan(lap)
+    assert j["1.1"] == {"teks": "teks2", "gambar": [], "terpetakan": True}
+    assert j["1.2"]["terpetakan"] is False
+    assert st.get_laporan(lap)["nama"] == "A" and st.get_laporan(999) is None

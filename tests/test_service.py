@@ -365,3 +365,17 @@ def test_export_sel_formula_dan_karakter_kontrol_aman(tmp_path):
     assert ws["C2"].value == "ab"
     assert ws["F2"].value == "biasa" and ws["E2"].value.startswith("'-")
     assert ws["D2"].value == 5.0
+
+
+def test_grade_folder_menyimpan_jawaban_untuk_ui(rubrics, store, tmp_path):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    kerja = tmp_path / "kerja"
+    bid = grade_folder(d, 2, store, _fake(rubrics[2]), rubrics, kerja, "m", jobs=1)
+    lid = store.laporan_batch(bid)[0]["id"]
+    j = store.jawaban_laporan(lid)
+    assert set(j) == {b.id for b in rubrics[2].semua_butir()}
+    for v in j.values():
+        for g in v["gambar"]:
+            assert not Path(g).is_absolute() and (kerja / g).is_file()

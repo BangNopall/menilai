@@ -30,6 +30,14 @@ def _ingest(path: Path, kerja: Path) -> Dokumen:
     return ingest_pdf(path, kerja)
 
 
+def _rel(gambar: Path, kerja: Path) -> str:
+    """Path gambar relatif terhadap kerja (posix) bila di dalamnya, selain itu apa adanya."""
+    try:
+        return Path(gambar).resolve().relative_to(Path(kerja).resolve()).as_posix()
+    except ValueError:
+        return str(gambar)
+
+
 def _kemiripan_maks(jawaban: dict[str, dict[str, JawabanButir]], rubrik: Rubrik) -> dict[tuple[str, str], float]:
     """(nim, butir_id) -> kemiripan maksimum terhadap mahasiswa lain."""
     hasil: dict[tuple[str, str], float] = {}
@@ -113,6 +121,8 @@ def grade_folder(
         lid = store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "dinilai",
                                    "; ".join(catatan) or None)
         graded.append((lid, d, jawab))
+        for bid, jw in jawab.items():
+            store.simpan_jawaban(lid, bid, jw.teks, [_rel(g, kerja) for g in jw.gambar], jw.terpetakan)
         alasan_map[lid] = "; ".join(catatan) or None
         if seg_err:
             seg_err_map[lid] = seg_err[0]
