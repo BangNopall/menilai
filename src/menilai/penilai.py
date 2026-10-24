@@ -212,7 +212,7 @@ def kunci_cache(req: PermintaanNilai, rubrik_versi: str, tag: str = "") -> str:
 
 
 def kunci_segmentasi(dok, rubrik_versi: str, model: str, tag: str = "") -> str:
-    """sha256(byte berkas laporan + versi rubrik + VERSI_PROMPT_SEGMEN + model + tag)."""
+    """sha256(byte berkas laporan + daftar blok hasil ingest + versi rubrik + VERSI_PROMPT_SEGMEN + model + tag)."""
     h = hashlib.sha256()
     meta = {"prompt_segmen": VERSI_PROMPT_SEGMEN, "rubrik": rubrik_versi, "model": model, "tag": tag}
     h.update(json.dumps(meta, sort_keys=True, ensure_ascii=False).encode("utf-8"))
@@ -222,6 +222,8 @@ def kunci_segmentasi(dok, rubrik_versi: str, model: str, tag: str = "") -> str:
         raise FileNotFoundError(f"laporan tidak bisa dibaca: {dok.path}") from e
     h.update(len(data).to_bytes(8, "big"))
     h.update(data)
+    for i, b in enumerate(dok.blok):  # urutan/isi hasil ingest ikut menentukan indeks blok di peta
+        h.update(f"{i}|{b.jenis}|{hashlib.sha256((b.teks or '').encode('utf-8')).hexdigest()}\n".encode())
     return h.hexdigest()
 
 

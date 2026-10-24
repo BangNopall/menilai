@@ -372,3 +372,17 @@ def test_kunci_segmentasi_memuat_versi_prompt(rubrik, dok, monkeypatch):
     assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "u")
     monkeypatch.setattr(pn, "VERSI_PROMPT_SEGMEN", "lain")
     assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+
+
+def test_kunci_segmentasi_berubah_bila_daftar_blok_berubah(rubrik, dok):
+    import dataclasses
+    import menilai.penilai as pn
+    dok.path.write_bytes(b"%PDF")
+    a = pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+    asli = list(dok.blok)
+    dok.blok[0], dok.blok[2] = dok.blok[2], dok.blok[0]  # urutan berubah, jumlah sama
+    assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+    dok.blok[:] = asli
+    assert a == pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
+    dok.blok[0] = dataclasses.replace(asli[0], teks=(asli[0].teks or "") + "x")
+    assert a != pn.kunci_segmentasi(dok, rubrik.versi(), "m", "t")
