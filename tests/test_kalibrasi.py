@@ -84,14 +84,14 @@ def test_kolom_butir_tak_dikenal(tmp_path, store, rubrik):
 def test_nim_ganda_di_gold(tmp_path, store, rubrik):
     bid = _isi(store, {"1": {"a": (30, 0.9)}})
     g = _gold(tmp_path / "g.csv", ["nim", "a"], [["1", "30"], ["1", "31"]])
-    with pytest.raises(ValueError, match="1"):
+    with pytest.raises(ValueError, match="NIM ganda di gold: 1"):
         bandingkan(g, store, bid, rubrik)
 
 
 def test_sel_bukan_angka(tmp_path, store, rubrik):
     bid = _isi(store, {"1": {"a": (30, 0.9)}})
     g = _gold(tmp_path / "g.csv", ["nim", "a"], [["1", "abc"]])
-    with pytest.raises(ValueError, match="a"):
+    with pytest.raises(ValueError, match="kolom a"):
         bandingkan(g, store, bid, rubrik)
 
 
@@ -170,3 +170,158 @@ def test_cli_calibrate_cetak_tabel(tmp_path):
                                 "--data-dir", str(dd), "--rubrics", str(rd)])
     assert r.exit_code == 0, r.output
     assert "t1" in r.output and "30" in r.output and "bermasalah" in r.output.lower()
+
+
+def _mentah(path, teks):
+    path.write_bytes(teks.encode() if isinstance(teks, str) else teks)
+    return path
+
+
+def test_koma_desimal_tanpa_kutip_ditolak(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}, "2": {"a": (30, 0.9), "b": (5, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", "nim,a,b\n1,30,\n2,7,5,8\n")
+    with pytest.raises(ValueError, match="baris 3.*tanda kutip"):
+        bandingkan(g, store, bid, rubrik)
+
+
+def test_baris_pendek_ditolak(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", "nim,a,b\n1,30\n")
+    with pytest.raises(ValueError, match="baris 2"):
+        bandingkan(g, store, bid, rubrik)
+
+
+def test_titik_koma_dengan_koma_desimal(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9), "b": (50, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", "nim;a;b\n1;31,5;48,5\n")
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.mae_per_butir == {"a": 1.5, "b": 1.5}
+
+
+def test_koma_desimal_berkutip(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", 'nim,a\n1,"31,5"\n')
+    assert bandingkan(g, store, bid, rubrik).mae_per_butir == {"a": 1.5}
+
+
+def test_header_bukan_nim_menyebut_pemisah(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", "NIM|a\n1|3\n")
+    with pytest.raises(ValueError, match="pemisah"):
+        bandingkan(g, store, bid, rubrik)
+
+
+def test_bukan_utf8_ditolak_jelas(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", b"nim,a\n1,\xff\xfe\n")
+    with pytest.raises(ValueError, match="CSV UTF-8"):
+        bandingkan(g, store, bid, rubrik)
+
+
+def test_csv_error_dibungkus_valueerror(tmp_path, store, rubrik, monkeypatch):
+    import csv as _csv
+
+    def boom(*a, **k):
+        raise _csv.Error("rusak")
+    monkeypatch.setattr("menilai.kalibrasi.csv.reader", boom)
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", "nim,a\n1,3\n")
+    with pytest.raises(ValueError, match="CSV UTF-8"):
+        bandingkan(g, store, bid, rubrik)
+
+
+@pytest.mark.parametrize("nilai", ["nan", "inf", "-inf"])
+def test_skor_tak_berhingga_ditolak(tmp_path, store, rubrik, nilai):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", f"nim,a\n1,{nilai}\n")
+    with pytest.raises(ValueError, match="baris 2, kolom a"):
+        bandingkan(g, store, bid, rubrik)
+
+
+def test_butir_gold_tanpa_data_di_batch_dilaporkan(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "a", "b"], [["1", "30", "50"]])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.butir_tidak_ada == ["1:b"]
+
+
+def test_nim_tanpa_pasangan_dilaporkan(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9)}, "2": {"a": (None, None)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "a"], [["1", "30"], ["2", "20"]])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.nim_tanpa_pasangan == ["2"]
+
+
+def test_nim_ganda_di_batch_dikecualikan_dan_dilaporkan(tmp_path, store, rubrik):
+    bid = store.buat_batch(1, "m")
+    for f in ("x.pdf", "y.pdf"):
+        lid = store.simpan_laporan(bid, "1", "N", f, "dinilai")
+        store.simpan_butir(lid, "a", None, 30, 0.9, "f", [], [], "dinilai", [], 0)
+    lid = store.simpan_laporan(bid, "2", "N", "z.pdf", "dinilai")
+    store.simpan_butir(lid, "a", None, 20, 0.9, "f", [], [], "dinilai", [], 0)
+    g = _gold(tmp_path / "g.csv", ["nim", "a"], [["1", "0"], ["2", "20"]])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.nim_ganda_batch == ["1"]
+    assert lap.mae_per_butir == {"a": 0}
+    assert lap.nim_tidak_ada == []
+
+
+def test_saran_hanya_hitung_confidence_non_none(tmp_path, store, rubrik):
+    data = {str(i): {"a": (10, 0.9 if i == 0 else None)} for i in range(5)}
+    bid = _isi(store, data)
+    g = _gold(tmp_path / "g.csv", ["nim", "a"], [[str(i), "10"] for i in range(5)])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert len(lap.mae_per_butir) == 1 and lap.saran_ambang_confidence is None
+
+
+def test_saran_butuh_minimal_3_pasangan_terpilih(tmp_path, store, rubrik):
+    # galat 0 hanya pada conf 0.9 dan 0.8 (2 pasangan) -> tidak memenuhi min 3; t=0.3 gagal
+    pasangan = [(0.9, 0), (0.8, 0), (0.5, 30), (0.4, 30), (0.3, 30)]
+    bid = _isi(store, {str(i): {"a": (0, c)} for i, (c, _) in enumerate(pasangan)})
+    g = _gold(tmp_path / "g.csv", ["nim", "a"], [[str(i), str(e)] for i, (_, e) in enumerate(pasangan)])
+    assert bandingkan(g, store, bid, rubrik).saran_ambang_confidence is None
+
+
+def test_mae_total_none_jika_tak_ada_yang_dibandingkan(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (None, None)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "a"], [["1", "20"]])
+    assert bandingkan(g, store, bid, rubrik).mae_total is None
+
+
+def _siap_cli(tmp_path):
+    rd = tmp_path / "r"
+    rd.mkdir()
+    (rd / "modul01.yaml").write_text(_yaml())
+    dd = tmp_path / "d"
+    dd.mkdir()
+    return rd, dd, Store(dd / "menilai.db")
+
+
+def test_cli_mae_total_na(tmp_path):
+    rd, dd, st = _siap_cli(tmp_path)
+    _isi(st, {"1": {"t1": (None, None)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "t1"], [["1", "80"]])
+    r = runner.invoke(cli.app, ["calibrate", "--gold", str(g), "--modul", "1",
+                                "--data-dir", str(dd), "--rubrics", str(rd)])
+    assert r.exit_code == 0, r.output
+    assert "MAE total: n/a (tidak ada butir yang dibandingkan)" in r.output
+    assert "NIM gold tanpa pasangan skor: 1" in r.output
+
+
+def test_cli_batch_tak_ada_atau_modul_lain(tmp_path):
+    rd, dd, st = _siap_cli(tmp_path)
+    lain = _isi(st, {"1": {"t1": (50, 0.9)}}, modul=2)
+    g = _gold(tmp_path / "g.csv", ["nim", "t1"], [["1", "80"]])
+    for b in ("999", str(lain)):
+        r = runner.invoke(cli.app, ["calibrate", "--gold", str(g), "--modul", "1", "--batch", b,
+                                    "--data-dir", str(dd), "--rubrics", str(rd)])
+        assert r.exit_code == 1 and "tidak ditemukan untuk modul 1" in r.output
+
+
+def test_cli_gold_rusak_exit_1(tmp_path):
+    rd, dd, st = _siap_cli(tmp_path)
+    _isi(st, {"1": {"t1": (50, 0.9)}})
+    g = _mentah(tmp_path / "g.csv", b"nim,t1\n1,\xff\n")
+    r = runner.invoke(cli.app, ["calibrate", "--gold", str(g), "--modul", "1",
+                                "--data-dir", str(dd), "--rubrics", str(rd)])
+    assert r.exit_code == 1 and "CSV UTF-8" in r.output

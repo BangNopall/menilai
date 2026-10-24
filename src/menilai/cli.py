@@ -196,6 +196,10 @@ def calibrate(
     if bid is None:
         typer.echo("Belum ada batch", err=True)
         raise typer.Exit(1)
+    info = store.get_batch(bid)
+    if info is None or info["modul"] != modul:
+        typer.echo(f"Batch {bid} tidak ditemukan untuk modul {modul}", err=True)
+        raise typer.Exit(1)
     try:
         lap = bandingkan(gold, store, bid, semua[modul])
     except ValueError as e:
@@ -207,10 +211,19 @@ def calibrate(
     for b, m in lap.mae_per_butir.items():
         flag = "bermasalah" if b in lap.butir_bermasalah else ""
         typer.echo(f"{b:<12}{m:>8.2f}{bobot[b]:>8g}  {flag}".rstrip())
-    typer.echo(f"MAE total: {lap.mae_total:.2f}")
+    if lap.mae_total is None:
+        typer.echo("MAE total: n/a (tidak ada butir yang dibandingkan)")
+    else:
+        typer.echo(f"MAE total: {lap.mae_total:.2f}")
     typer.echo(f"(bermasalah = MAE > {RASIO_BERMASALAH:.0%} bobot butir)")
     if lap.nim_tidak_ada:
         typer.echo(f"NIM gold tidak ada di batch: {', '.join(lap.nim_tidak_ada)}")
+    if lap.butir_tidak_ada:
+        typer.echo(f"Butir gold tanpa data di batch: {', '.join(lap.butir_tidak_ada)}")
+    if lap.nim_tanpa_pasangan:
+        typer.echo(f"NIM gold tanpa pasangan skor: {', '.join(lap.nim_tanpa_pasangan)}")
+    if lap.nim_ganda_batch:
+        typer.echo(f"NIM ganda/kosong di batch (dikecualikan): {', '.join(lap.nim_ganda_batch)}")
     if lap.butir_menunggu:
         typer.echo(f"Butir menunggu (dikecualikan): {', '.join(lap.butir_menunggu)}")
     if lap.saran_ambang_confidence is None:
