@@ -182,7 +182,7 @@ def validasi_hasil(raw: dict, butir: Butir) -> HasilAgy:
 
 # --- cache ----------------------------------------------------------------
 
-def kunci_cache(req: PermintaanNilai, rubrik_versi: str) -> str:
+def kunci_cache(req: PermintaanNilai, rubrik_versi: str, tag: str = "") -> str:
     b = req.butir
     h = hashlib.sha256()
     meta = {
@@ -194,6 +194,8 @@ def kunci_cache(req: PermintaanNilai, rubrik_versi: str) -> str:
         "teks": req.teks,
         "n_gambar": len(req.gambar),
     }
+    if tag:
+        meta["tag"] = tag
     h.update(json.dumps(meta, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for g in req.gambar:
         p = Path(g)
@@ -221,7 +223,7 @@ class CachedPenilai:
         self.rubrik_versi = rubrik_versi
 
     def nilai(self, req: PermintaanNilai) -> HasilAgy:
-        path = self.cache_dir / f"{kunci_cache(req, self.rubrik_versi)}.json"
+        path = self.cache_dir / f"{kunci_cache(req, self.rubrik_versi, getattr(self.inner, "cache_tag", ""))}.json"
         try:
             return _dari_dict(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):

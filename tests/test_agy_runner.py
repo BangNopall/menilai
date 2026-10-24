@@ -276,3 +276,50 @@ def test_cek_agy_timeout_tidak_raise():
         raise subprocess.TimeoutExpired("agy", 1)
     r = cek_agy(run=run)
     assert r["terpasang"] is False and r["login_ok"] is None
+
+
+# --- cache_tag & pesan status ----------------------------------------------
+
+def test_cache_tag_berubah_dengan_effort_dan_arahan(monkeypatch):
+    import menilai.agy_runner as m
+    a, b = AgyPenilai(effort="low"), AgyPenilai(effort="high")
+    assert len(a.cache_tag) == 16 and a.cache_tag == AgyPenilai(effort="low").cache_tag
+    assert a.cache_tag != b.cache_tag
+    awal = a.cache_tag
+    monkeypatch.setattr(m, "_ARAHAN", "teks lain")
+    assert a.cache_tag != awal
+
+
+def test_kunci_cache_tag(butir):
+    from menilai.penilai import kunci_cache
+    r = _req(butir)
+    assert kunci_cache(r, "v") == kunci_cache(r, "v", "")
+    assert kunci_cache(r, "v", "a") != kunci_cache(r, "v", "b")
+    assert kunci_cache(r, "v", "a") != kunci_cache(r, "v")
+
+
+def test_cached_penilai_memakai_cache_tag(butir, tmp_path):
+    from menilai.penilai import CachedPenilai, HasilAgy, HasilKriteria
+
+    class Inner:
+        def __init__(self, tag):
+            self.cache_tag, self.n = tag, 0
+
+        def nilai(self, req):
+            self.n += 1
+            return HasilAgy([HasilKriteria("k1", True, ""), HasilKriteria("k2", True, "")], [], 0.5, "f")
+
+    def jalan(tag):
+        i = Inner(tag)
+        CachedPenilai(i, tmp_path, "v").nilai(_req(butir))
+        return i.n
+    assert jalan("a") == 1
+    assert jalan("a") == 0
+    assert jalan("b") == 1
+
+
+def test_status_gagal_memuat_pesan_envelope(butir):
+    e = json.dumps({"status": "ERROR", "error": "kuota habis " + "x" * 500})
+    with pytest.raises(AgyError) as ei:
+        _p(FakeRun(e), retries=0).nilai(_req(butir))
+    assert "kuota habis" in str(ei.value) and len(str(ei.value)) < 400

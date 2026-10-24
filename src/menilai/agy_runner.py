@@ -11,6 +11,7 @@ Fakta hasil uji manual (agy 1.4.x):
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 import shutil
@@ -83,6 +84,13 @@ class AgyPenilai:
         self.run = run
         self.sleep = sleep
 
+    @property
+    def cache_tag(self) -> str:
+        """Sidik instruksi tambahan + effort, agar perubahan keduanya membatalkan cache."""
+        h = hashlib.sha256(json.dumps([_ARAHAN, _ARAHAN_GAMBAR, self.effort],
+                                      ensure_ascii=False).encode("utf-8"))
+        return h.hexdigest()[:16]
+
     # --- inti pemanggilan ---------------------------------------------------
 
     def _satu_panggilan(self, prompt: str, skema_path: Path, model: str, kerja: Path) -> dict:
@@ -108,7 +116,10 @@ class AgyPenilai:
         if not isinstance(env, dict):
             raise SkemaTidakValid("envelope agy bukan objek")
         if env.get("status") != "SUCCESS":
-            raise _Transport(f"status {env.get('status')!r}")
+            pesan = env.get("error") or env.get("message") or ""
+            if not isinstance(pesan, str):
+                pesan = json.dumps(pesan, ensure_ascii=False, default=str)
+            raise _Transport(f"status {env.get('status')!r} {pesan[:200]}".strip())
         return env
 
     def _jalankan(self, prompt: str, skema: dict, model: str, kerja: Path,
