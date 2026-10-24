@@ -184,3 +184,6 @@ class Store:
         with self._read() as c:
             r = c.execute("SELECT MAX(id) FROM batch WHERE modul=?", (modul,)).fetchone()
             return r[0]
+
+    def daftar_batch(self) -> list[dict]:
+        return self._all("SELECT * FROM batch ORDER BY id", ())

@@ -1,0 +1,201 @@
+"""CLI Typer (spec 5.7)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+
+from menilai.agy_runner import AgyPenilai, cek_agy
+from menilai.export import export_rows, tulis_csv, tulis_xlsx
+from menilai.penilai import CachedPenilai
+from menilai.rubrik import RubrikTidakValid, muat_semua
+from menilai.service import grade_folder
+from menilai.store import Store
+
+app = typer.Typer(help="MENILAI: auto-penilaian laporan praktikum PSO", no_args_is_help=True)
+rubric_app = typer.Typer(help="Perintah rubrik")
+app.add_typer(rubric_app, name="rubric")
+
+DataDir = typer.Option(Path("data"), "--data-dir", envvar="MENILAI_DATA", help="Folder data")
+RubricsDir = typer.Option(Path("rubrics"), "--rubrics", envvar="MENILAI_RUBRICS", help="Folder rubrik")
+
+
+def _muat(rubrics: Path) -> dict:
+    try:
+        return muat_semua(rubrics)
+    except RubrikTidakValid as e:
+        typer.echo(f"Rubrik tidak valid: {e}", err=True)
+        raise typer.Exit(1)
+
+
+def _store(data_dir: Path) -> Store:
+    return Store(data_dir / "menilai.db")
+
+
+@rubric_app.command("check")
+def rubric_check(modul: int = typer.Argument(None), rubrics: Path = RubricsDir):
+    """Validasi rubrik dan tampilkan bobot beserta sumbernya."""
+    semua = _muat(rubrics)
+    if modul is not None:
+        if modul not in semua:
+            typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
+            raise typer.Exit(1)
+        semua = {modul: semua[modul]}
+    for m, r in sorted(semua.items()):
+        typer.echo(f"Modul {m}: {r.judul} (sumber bobot: {r.sumber_bobot})")
+        if r.sumber_bobot == "default":
+            typer.echo("  [!] Bobot default, belum disahkan rapat asisten")
+        for bag in r.bagian:
+            typer.echo(f"  {bag.judul}: {bag.bobot:g}")
+            for b in bag.butir:
+                typer.echo(f"    {b.id} {b.judul}: {b.bobot:g}")
+        typer.echo(f"  Total: {sum(b.bobot for b in r.bagian):g}")
+
+
+@app.command()
+def grade(
+    folder: Path = typer.Argument(..., exists=True, file_okay=False),
+    modul: int = typer.Option(..., "--modul"),
+    model: str = typer.Option("gemini-3.8-flash-medium", "--model"),
+    jobs: int = typer.Option(4, "--jobs"),
+    resume: bool = typer.Option(False, "--resume", help="Lanjutkan batch terakhir modul ini"),
+    data_dir: Path = DataDir,
+    rubrics: Path = RubricsDir,
+):
+    """Ingest, nilai, simpan ke DB (idempoten)."""
+    semua = _muat(rubrics)
+    if modul not in semua:
+        typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
+        raise typer.Exit(1)
+    store = _store(data_dir)
+    batch_id = store.batch_terakhir(modul) if resume else None
+    if resume and batch_id is None:
+        typer.echo("Belum ada batch untuk dilanjutkan; membuat batch baru")
+    penilai = CachedPenilai(AgyPenilai(model=model), data_dir / "cache", semua[modul].versi())
+
+    def prog(done: int, total: int):
+        typer.echo(f"\r{done}/{total} butir", nl=False)
+
+    bid = grade_folder(folder, modul, store, penilai, semua, data_dir / "kerja", model,
+                       jobs=jobs, progress=prog, batch_id=batch_id)
+    typer.echo(f"\nBatch {bid} selesai")
+
+
+@app.command()
+def status(data_dir: Path = DataDir):
+    """Ringkasan batch dan antrean perlu dicek."""
+    store = _store(data_dir)
+    batches = store.daftar_batch()
+    if not batches:
+        typer.echo("Belum ada batch")
+        return
+    for b in batches:
+        lap = store.laporan_batch(b["id"])
+        antre = store.antrean_review(b["id"])
+        typer.echo(f"Batch {b['id']} modul {b['modul']} model {b['model']} ({b['dibuat']}): "
+                   f"{len(lap)} laporan, {len(antre)} butir perlu dicek")
+        for r in lap:
+            if r["status"] not in ("dinilai",) or r["alasan"] or r["flag"]:
+                typer.echo(f"  {r['file']} [{r['status']}] {r['alasan'] or ''} {' '.join(r['flag'])}".rstrip())
+
+
+@app.command()
+def review(
+    modul: int = typer.Option(..., "--modul"),
+    data_dir: Path = DataDir,
+    rubrics: Path = RubricsDir,
+):
+    """Review dan override di terminal."""
+    semua = _muat(rubrics)
+    if modul not in semua:
+        typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
+        raise typer.Exit(1)
+    store = _store(data_dir)
+    bid = store.batch_terakhir(modul)
+    if bid is None:
+        typer.echo("Belum ada batch")
+        raise typer.Exit(1)
+    bobot = {b.id: b.bobot for b in semua[modul].semua_butir()}
+    antre = store.antrean_review(bid)
+    typer.echo(f"{len(antre)} butir perlu ditinjau")
+    for i, r in enumerate(antre, 1):
+        typer.echo(f"\n[{i}/{len(antre)}] {r['nim']} {r['nama']} butir {r['butir_id']} "
+                   f"(maks {bobot.get(r['butir_id'])})")
+        typer.echo(f"  skor otomatis: {r['skor_otomatis']}  confidence: {r['confidence']}  status: {r['status']}")
+        typer.echo(f"  flag: {', '.join(r['flag']) or '-'}")
+        for bk in r["bukti"]:
+            typer.echo(f"  bukti: {bk}")
+        typer.echo(f"  feedback: {r['feedback']}")
+        while True:
+            jawab = typer.prompt("Enter=terima, angka=override, s=lewati, q=keluar", default="",
+                                 show_default=False).strip().lower()
+            if jawab == "q":
+                return
+            if jawab == "s":
+                break
+            if jawab == "":
+                if r["skor_akhir"] is None:
+                    typer.echo("  Butir belum bernilai; masukkan angka atau s")
+                    continue
+                store.set_override(r["laporan_id"], r["butir_id"], None, None, True)
+                break
+            try:
+                v = float(jawab.replace(",", "."))
+            except ValueError:
+                typer.echo("  Masukan tidak dikenali")
+                continue
+            if not 0 <= v <= bobot.get(r["butir_id"], 0):
+                typer.echo(f"  Skor harus 0..{bobot.get(r['butir_id'])}")
+                continue
+            store.set_override(r["laporan_id"], r["butir_id"], v, None, True)
+            break
+
+
+@app.command()
+def export(
+    modul: int = typer.Option(..., "--modul"),
+    format: str = typer.Option("csv", "--format"),
+    out: Path = typer.Option(None, "--out"),
+    data_dir: Path = DataDir,
+    rubrics: Path = RubricsDir,
+):
+    """Ekspor nilai akhir dan feedback."""
+    if format not in ("csv", "xlsx"):
+        typer.echo("Format harus csv atau xlsx", err=True)
+        raise typer.Exit(2)
+    semua = _muat(rubrics)
+    if modul not in semua:
+        typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
+        raise typer.Exit(1)
+    rows = export_rows(_store(data_dir), modul, semua[modul])
+    if not rows:
+        typer.echo("Belum ada data untuk modul ini", err=True)
+        raise typer.Exit(1)
+    out = out or data_dir / "export" / f"modul{modul}.{format}"
+    (tulis_csv if format == "csv" else tulis_xlsx)(rows, out)
+    typer.echo(f"Ditulis: {out} ({len(rows)} baris)")
+
+
+@app.command()
+def serve(port: int = typer.Option(8000, "--port")):
+    """Jalankan Web UI (belum tersedia)."""
+    typer.echo("Web UI belum tersedia")
+    raise typer.Exit(2)
+
+
+@app.command()
+def doctor():
+    """Cek agy terpasang/login, model, PyMuPDF."""
+    import pymupdf
+
+    info = cek_agy()
+    typer.echo(f"PyMuPDF: {pymupdf.VersionBind}")
+    typer.echo(f"agy terpasang: {info['terpasang']} (versi {info['versi']})")
+    typer.echo(f"login: {info['login_ok']}")
+    typer.echo(f"model: {', '.join(info['model']) or '-'}")
+    if not info["terpasang"] or not info["login_ok"]:
+        raise typer.Exit(1)
+
+
+if __name__ == "__main__":
+    app()
