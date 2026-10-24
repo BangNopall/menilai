@@ -16,16 +16,40 @@ app = typer.Typer(help="MENILAI: auto-penilaian laporan praktikum PSO", no_args_
 rubric_app = typer.Typer(help="Perintah rubrik")
 app.add_typer(rubric_app, name="rubric")
 
-DataDir = typer.Option(Path("data"), "--data-dir", envvar="MENILAI_DATA", help="Folder data")
-RubricsDir = typer.Option(Path("rubrics"), "--rubrics", envvar="MENILAI_RUBRICS", help="Folder rubrik")
+DataDir = typer.Option(Path("data"), "--data-dir", envvar="MENILAI_DATA",
+                       help="Folder data (default ./data relatif terhadap folder kerja)")
+RubricsDir = typer.Option(None, "--rubrics", envvar="MENILAI_RUBRICS",
+                          help="Folder rubrik (default: ./rubrics, lalu rubrics/ di repo MENILAI)")
+# rubrics/ di samping kode sumber (src/menilai/cli.py -> <repo>/rubrics) untuk instalasi editable.
+REPO_RUBRICS = Path(__file__).resolve().parents[2] / "rubrics"
 
 
-def _muat(rubrics: Path) -> dict:
+def _cari_rubrics(rubrics: Path | None) -> Path:
+    if rubrics is not None:
+        if not Path(rubrics).is_dir():
+            typer.echo(f"Folder rubrik tidak ditemukan: {rubrics}", err=True)
+            raise typer.Exit(1)
+        return Path(rubrics)
+    calon = [Path.cwd() / "rubrics", REPO_RUBRICS]
+    for c in calon:
+        if c.is_dir():
+            return c
+    typer.echo("Folder rubrik tidak ditemukan. Dicari: --rubrics / MENILAI_RUBRICS (tidak diisi), "
+               + ", ".join(str(c) for c in calon), err=True)
+    raise typer.Exit(1)
+
+
+def _muat(rubrics: Path | None) -> dict:
+    folder = _cari_rubrics(rubrics)
     try:
-        return muat_semua(rubrics)
+        semua = muat_semua(folder)
     except RubrikTidakValid as e:
         typer.echo(f"Rubrik tidak valid: {e}", err=True)
         raise typer.Exit(1)
+    if not semua:
+        typer.echo(f"Tidak ada rubrik modulNN.yaml di {folder}", err=True)
+        raise typer.Exit(1)
+    return semua
 
 
 def _store(data_dir: Path) -> Store:
@@ -54,11 +78,15 @@ def rubric_check(modul: int = typer.Argument(None), rubrics: Path = RubricsDir):
 
 @app.command()
 def grade(
-    folder: Path = typer.Argument(..., exists=True, file_okay=False),
+    folder: Path = typer.Argument(None, exists=True, file_okay=False,
+                                  help="Folder laporan (boleh dihilangkan bila --batch menyimpan folder)"),
     modul: int = typer.Option(..., "--modul"),
     model: str = typer.Option("gemini-3.8-flash-medium", "--model"),
     jobs: int = typer.Option(4, "--jobs"),
     resume: bool = typer.Option(False, "--resume", help="Lanjutkan batch terakhir modul ini"),
+    batch: int = typer.Option(None, "--batch", help="Lanjutkan batch ID ini (menyiratkan --resume)"),
+    paksa_modul: bool = typer.Option(False, "--paksa-modul",
+                                     help="Nilai dengan rubrik --modul walau modul di sampul berbeda"),
     data_dir: Path = DataDir,
     rubrics: Path = RubricsDir,
 ):
@@ -67,18 +95,43 @@ def grade(
     if modul not in semua:
         typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
         raise typer.Exit(1)
+    typer.echo(f"Data: {data_dir.resolve()}")
     store = _store(data_dir)
-    batch_id = store.batch_terakhir(modul) if resume else None
-    if resume and batch_id is None:
-        typer.echo("Belum ada batch untuk dilanjutkan; membuat batch baru")
+    if batch is not None:
+        info = store.get_batch(batch)
+        if info is None:
+            typer.echo(f"Batch {batch} tidak ditemukan", err=True)
+            raise typer.Exit(1)
+        if info["modul"] != modul:
+            typer.echo(f"Batch {batch} milik modul {info['modul']}, bukan modul {modul}", err=True)
+            raise typer.Exit(1)
+        if folder is None:
+            if not info.get("folder"):
+                typer.echo(f"Batch {batch} tidak menyimpan folder sumber; berikan FOLDER", err=True)
+                raise typer.Exit(1)
+            folder = Path(info["folder"])
+            if not folder.is_dir():
+                typer.echo(f"Folder batch {batch} tidak ada lagi: {folder}", err=True)
+                raise typer.Exit(1)
+        batch_id = batch
+    else:
+        batch_id = store.batch_terakhir(modul) if resume else None
+        if resume and batch_id is None:
+            typer.echo("Belum ada batch untuk dilanjutkan; membuat batch baru")
+    if folder is None:
+        typer.echo("FOLDER wajib diisi (atau gunakan --batch ID dari batch yang menyimpan folder)", err=True)
+        raise typer.Exit(2)
     penilai = CachedPenilai(AgyPenilai(model=model), data_dir / "cache", semua[modul].versi())
 
     def prog(done: int, total: int):
         typer.echo(f"\r{done}/{total} butir", nl=False)
 
     bid = grade_folder(folder, modul, store, penilai, semua, data_dir / "kerja", model,
-                       jobs=jobs, progress=prog, batch_id=batch_id)
+                       jobs=jobs, progress=prog, batch_id=batch_id, paksa_modul=paksa_modul)
     typer.echo(f"\nBatch {bid} selesai")
+    pesan = (store.get_batch(bid) or {}).get("pesan")
+    if pesan:
+        typer.echo(pesan)
 
 
 @app.command()
@@ -253,6 +306,7 @@ def serve(
         return CachedPenilai(AgyPenilai(model=model), data_dir / "cache", versi)
 
     web = create_app(store, semua, data_dir / "kerja", factory)
+    typer.echo(f"Data: {data_dir.resolve()}")
     typer.echo(f"MENILAI: http://127.0.0.1:{port}")
     uvicorn.run(web, **uvicorn_args(port))
 

@@ -146,3 +146,147 @@ def test_cli_doctor_gagal_bila_agy_tidak_terpasang(monkeypatch):
     monkeypatch.setattr(cli, "cek_agy", lambda: {"terpasang": False, "versi": None, "model": [], "login_ok": None})
     r = runner.invoke(cli.app, ["doctor"])
     assert r.exit_code == 1
+
+
+# --- final fix wave: --paksa-modul, --batch, lokasi rubrik/data -------------------
+
+def _pdf_cli(path: Path, modul: int):
+    import pymupdf
+    doc = pymupdf.open()
+    pg = doc.new_page()
+    pg.insert_text((72, 100), f"Laporan Praktikum Modul {modul}")
+    pg.insert_text((72, 130), "255150301111001")
+    pg.insert_text((72, 150), "Ani")
+    doc.save(path)
+
+
+class _AgyPalsu(FakePenilai):
+    gagal: set = set()
+
+    def __init__(self, model="m", **kw):
+        super().__init__({})
+        self.model = model
+
+    def nilai(self, req):
+        self.panggilan.append(req)
+        if req.butir.id in self.gagal:
+            from menilai.penilai import AgyError
+            raise AgyError("kuota")
+        return HasilAgy([HasilKriteria(k.id, True, "") for k in req.butir.kriteria], [], 0.9, "f")
+
+
+@pytest.fixture
+def r2dir(tmp_path):
+    d = tmp_path / "r2"
+    d.mkdir()
+    shutil.copy(ROOT / "rubrics" / "modul02.yaml", d)
+    return d
+
+
+def test_cli_grade_paksa_modul(tmp_path, r2dir, monkeypatch):
+    monkeypatch.setattr(cli, "AgyPenilai", _AgyPalsu)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    _pdf_cli(inp / "255150301111001_a.pdf", 5)
+    data = tmp_path / "data"
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--paksa-modul",
+                                "--rubrics", str(r2dir), "--data-dir", str(data)])
+    assert r.exit_code == 0, r.output
+    lap = Store(data / "menilai.db").laporan_batch(1)[0]
+    assert lap["status"] != "modul-berbeda" and "modul-dipaksa: terdeteksi 5, diminta 2" in lap["alasan"]
+    # tanpa flag: tetap modul-berbeda
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2",
+                                "--rubrics", str(r2dir), "--data-dir", str(data)])
+    assert Store(data / "menilai.db").laporan_batch(2)[0]["status"] == "modul-berbeda"
+
+
+def test_cli_grade_batch_melanjutkan_batch_tertentu_dengan_folder_tersimpan(tmp_path, r2dir, monkeypatch):
+    monkeypatch.setattr(cli, "AgyPenilai", _AgyPalsu)
+    monkeypatch.setattr(_AgyPalsu, "gagal", {"t1"})
+    inp = tmp_path / "in"
+    inp.mkdir()
+    from sintetis import pdf_modul2
+    pdf_modul2(inp / "255150301111001_a.pdf")
+    data = tmp_path / "data"
+    args = ["--rubrics", str(r2dir), "--data-dir", str(data)]
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2"] + args)
+    assert r.exit_code == 0, r.output
+    st = Store(data / "menilai.db")
+    lid = st.laporan_batch(1)[0]["id"]
+    t1 = next(b for b in st.butir_laporan(lid) if b["butir_id"] == "t1")
+    assert t1["status"] == "menunggu" and st.get_batch(1)["folder"] == str(inp.resolve())
+    runner.invoke(cli.app, ["grade", str(inp), "--modul", "2"] + args)  # batch 2 (lebih baru)
+    monkeypatch.setattr(_AgyPalsu, "gagal", set())
+    r = runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "1"] + args)
+    assert r.exit_code == 0, r.output
+    assert "Batch 1 selesai" in r.output and len(st.daftar_batch()) == 2
+    t1 = next(b for b in st.butir_laporan(lid) if b["butir_id"] == "t1")
+    assert t1["status"] != "menunggu"
+
+
+def test_cli_grade_batch_tidak_ada_atau_modul_lain_gagal(tmp_path, r2dir, monkeypatch):
+    monkeypatch.setattr(cli, "AgyPenilai", _AgyPalsu)
+    data = tmp_path / "data"
+    st = Store(data / "menilai.db")
+    st.buat_batch(5, "m", folder=str(tmp_path))
+    args = ["--rubrics", str(r2dir), "--data-dir", str(data)]
+    r = runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "9"] + args)
+    assert r.exit_code == 1 and "Batch 9 tidak ditemukan" in r.output
+    r = runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "1"] + args)
+    assert r.exit_code == 1 and "modul 5" in r.output
+    st.buat_batch(2, "m")  # batch lama tanpa folder
+    r = runner.invoke(cli.app, ["grade", "--modul", "2", "--batch", "2"] + args)
+    assert r.exit_code == 1 and "FOLDER" in r.output
+    r = runner.invoke(cli.app, ["grade", "--modul", "2"] + args)
+    assert r.exit_code != 0
+
+
+def test_cli_rubrik_default_dari_repo_bila_cwd_lain(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MENILAI_RUBRICS", raising=False)
+    r = runner.invoke(cli.app, ["rubric", "check", "2"])
+    assert r.exit_code == 0, r.output
+    assert "Modul 2: Shell Scripting" in r.output
+
+
+def test_cli_rubrik_cwd_dan_env_diutamakan(tmp_path, monkeypatch, rdir):
+    monkeypatch.delenv("MENILAI_RUBRICS", raising=False)
+    kerja = tmp_path / "kerja"
+    (kerja / "rubrics").mkdir(parents=True)
+    (kerja / "rubrics" / "modul01.yaml").write_text(_yaml(1, "default").replace("Uji", "Lokal"))
+    monkeypatch.chdir(kerja)
+    r = runner.invoke(cli.app, ["rubric", "check"])
+    assert r.exit_code == 0 and "Modul 1: Lokal" in r.output and "Modul 2" not in r.output
+    monkeypatch.setenv("MENILAI_RUBRICS", str(rdir))
+    r = runner.invoke(cli.app, ["rubric", "check"])
+    assert r.exit_code == 0 and "Modul 1: Uji" in r.output
+
+
+def test_cli_rubrik_tidak_ditemukan_exit_1(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MENILAI_RUBRICS", raising=False)
+    monkeypatch.setattr(cli, "REPO_RUBRICS", tmp_path / "tidak-ada")
+    r = runner.invoke(cli.app, ["rubric", "check"])
+    assert r.exit_code == 1
+    assert "rubrik tidak ditemukan" in r.output.lower()
+    assert str(tmp_path / "rubrics") in r.output and str(tmp_path / "tidak-ada") in r.output
+    kosong = tmp_path / "kosong"
+    kosong.mkdir()
+    r = runner.invoke(cli.app, ["rubric", "check", "--rubrics", str(kosong)])
+    assert r.exit_code == 1 and "modul" in r.output.lower()
+
+
+def test_cli_grade_dan_serve_mencetak_lokasi_data(tmp_path, r2dir, monkeypatch):
+    import uvicorn
+    monkeypatch.setattr(cli, "AgyPenilai", _AgyPalsu)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MENILAI_DATA", raising=False)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--rubrics", str(r2dir)])
+    assert r.exit_code == 0, r.output
+    assert f"Data: {(tmp_path / 'data').resolve()}" in r.output
+    r = runner.invoke(cli.app, ["serve", "--rubrics", str(r2dir)])
+    assert r.exit_code == 0, r.output
+    assert f"Data: {(tmp_path / 'data').resolve()}" in r.output
