@@ -175,7 +175,7 @@ def test_rasio_clamp_bobot_kriteria_lebih_dari_satu():
         Kriteria(id="b", deskripsi="b", bobot=0.8),
         Kriteria(id="c", deskripsi="c", bobot=0.0)]})
     h = _hasil(("a", "b"))
-    r = _g(b, hasil=h)
+    r = _g(b, hasil=h, rub=_rub())  # validator blocks this butir in a rubrik; rubrik only supplies thresholds
     assert r.rasio_mentah == 1.0
 
 
