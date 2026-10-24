@@ -28,6 +28,21 @@ def r2():
 
 
 @pytest.fixture
+def r3():
+    return muat_rubrik(ROOT / "rubrics" / "modul03.yaml")
+
+
+@pytest.fixture
+def r4():
+    return muat_rubrik(ROOT / "rubrics" / "modul04.yaml")
+
+
+@pytest.fixture
+def r6():
+    return muat_rubrik(ROOT / "rubrics" / "modul06.yaml")
+
+
+@pytest.fixture
 def r5():
     return muat_rubrik(ROOT / "rubrics" / "modul05.yaml")
 
@@ -82,13 +97,112 @@ def test_fallback_dipakai_jika_batas_tak_jelas(r2):
     assert h["t2"].terpetakan is False  # sisanya tetap lengkap & tak terpetakan
 
 
-def test_fallback_tidak_dipanggil_jika_cukup_terpetakan(r2):
+def test_fallback_tidak_dipanggil_bila_semua_terpetakan(r2):
     blok = [T("Tugas Praktikum")]
-    for i in range(1, 7):
+    for i in range(1, 9):
         blok += [T(f"Soal {i}"), T("Jawab:"), T("x")]
+    blok += [T("Soal Latihan"), T("1. a"), T("2. b"), T("3. c")]
     called = []
     h = segment(dok(*blok), r2, fallback=lambda *a: called.append(1) or {})
-    assert not called and h["t6"].terpetakan
+    assert not called and all(j.terpetakan for j in h.values())
+    assert all(j.sumber == "heading" for j in h.values())
+
+
+def test_fallback_dipanggil_bila_satu_butir_tak_terpetakan_dan_digabung_per_butir(r2):
+    blok = [T("Tugas Praktikum")]
+    for i in range(1, 7):
+        blok += [T(f"Soal {i}"), T("Jawab:"), T(f"heading {i}")]
+    blok += [T("Soal Latihan"), T("1. a"), T("2. b"), T("3. c")]
+    called = []
+
+    def fb(dk, rb):
+        called.append(1)
+        return {"t1": JawabanButir("t1", "versi fallback", [], True),
+                "t7": JawabanButir("t7", "tujuh dari agy", [Path("g.png")], True),
+                "t8": JawabanButir("t8", "", [], False)}
+
+    h = segment(dok(*blok), r2, fallback=fb)
+    assert called
+    assert h["t1"].teks == "heading 1" and h["t1"].sumber == "heading"  # heading dipertahankan
+    assert h["t7"].terpetakan and h["t7"].teks == "tujuh dari agy" and h["t7"].sumber == "agy"
+    assert h["t8"].terpetakan is False
+    assert h["l2"].teks == "2. b" and h["l2"].sumber == "heading"
+
+
+def test_fallback_modul4_mengisi_latihan_tanpa_mengganti_soal(r4):
+    d = dok(T("Latihan Praktikum"), T("4.4.1 Mutex"), T("Jawab:"), T("1. hasil mutex"), G("a.png"),
+            T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("t1 jawab"), G("t1.png"),
+            T("Soal 2"), T("Jawab:"), T("t2 jawab"), T("Soal 3"), T("Jawab:"), T("t3 jawab"))
+
+    def fb(dk, rb):
+        return {"l_mutex": JawabanButir("l_mutex", "mutex", [], True),
+                "t1": JawabanButir("t1", "salah", [], True)}
+
+    h = segment(d, r4, fallback=fb)
+    assert h["l_mutex"].terpetakan and h["l_mutex"].sumber == "agy"
+    assert h["t1"].teks == "t1 jawab" and h["t1"].sumber == "heading"
+    assert h["l_join"].terpetakan is False and h["l_condvar"].terpetakan is False
+
+
+def test_latihan_praktikum_tidak_masuk_soal_latihan_modul3(r3):
+    # Modul 3: bagian 'latihan' adalah Soal Latihan; tidak ada bagian Latihan Praktik.
+    d = dok(T("Latihan Praktikum"), T("Jawab:"), T("1. langkah satu fork"), G("lp.png"),
+            T("2. langkah dua"), T("Tugas Praktikum"), T("Process"), T("a.) soal a"), T("Jawab:"),
+            T("jawab a"), G("a.png"), T("Jawab:Soal Latihan"), T("1. fork exec jawaban"),
+            T("2. jawaban dua"))
+    h = segment(d, r3)
+    assert h["l1"].teks == "1. fork exec jawaban" and h["l1"].gambar == []
+    assert h["l2"].teks == "2. jawaban dua"
+    assert "langkah" not in h["l1"].teks + h["l2"].teks
+
+
+def test_heading_tanpa_bagian_dibuang(r3):
+    d = dok(T("Latihan Praktikum"), T("Jawab:"), T("1. langkah"), G("lp.png"), T("2. dua"))
+    h = segment(d, r3)
+    assert not any(j.terpetakan for j in h.values())
+
+
+def test_soal_latihan_modul6_ke_bagian_soal(r6):
+    d = dok(T("Latihan Praktik"), T("Jawab:"), T("4. kompilasi"), G("k.png"), T("5. jalankan"), G("j.png"),
+            T("Soal Latihan"), T("1. jawaban s1"), T("2. jawaban s2"))
+    h = segment(d, r6)
+    assert h["l4"].terpetakan and h["l5"].terpetakan
+    assert h["s1"].teks == "1. jawaban s1" and h["s2"].teks == "2. jawaban s2"
+
+
+def test_heading_di_baris_kedua_blok_tetap_dikenali(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("isi satu"),
+            T("Soal Latihan\n1. jawaban latihan satu"), T("2. jawaban dua"))
+    h = segment(d, r2)
+    assert h["t1"].teks == "isi satu"
+    assert h["l1"].terpetakan and "jawaban latihan satu" in h["l1"].teks
+    assert h["l2"].teks == "2. jawaban dua"
+
+
+def test_heading_setelah_baris_jawaban_dalam_satu_blok(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"), T("isi satu\nSoal Latihan"),
+            T("1. jawaban latihan"))
+    h = segment(d, r2)
+    assert h["t1"].teks == "isi satu"
+    assert h["l1"].teks == "1. jawaban latihan"
+
+
+def test_kalimat_panjang_berawalan_tugas_praktikum_di_tengah_blok_bukan_heading(r2):
+    d = dok(T("Tugas Praktikum"), T("Soal 1"), T("Jawab:"),
+            T("baris awal\nTugas praktikum ini menunjukkan bahwa skrip berjalan dengan benar sekali"))
+    h = segment(d, r2)
+    assert "menunjukkan" in h["t1"].teks
+
+
+def test_sampel_modul3_kevin_soal_latihan(r3, tmp_path):
+    p = Path("/Users/noxval/Kuliah/ASPRAK_PSO/PROGRAM-MENILAI/data-contoh-jawaban/"
+             "255150307111058_KEVIN IBRAHIM_BAB III.pdf")
+    if not p.exists():
+        pytest.skip("sampel Modul 3 tidak ada")
+    h = segment(ingest_pdf(p, tmp_path), r3)
+    for i in range(1, 6):
+        assert h[f"l{i}"].terpetakan and h[f"l{i}"].teks, f"l{i}"
+    assert "fork" in h["l1"].teks
 
 
 def test_header_footer_diabaikan(r2):

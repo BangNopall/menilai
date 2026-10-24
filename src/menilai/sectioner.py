@@ -1,8 +1,14 @@
 """Sectioner: memetakan blok dokumen ke butir rubrik.
 
 Strategi (spec 5.2):
-- Heading bagian: "Tugas Praktikum", "Latihan Praktikum", "Soal Latihan" menentukan
-  awalan id butir (huruf pertama id bagian rubrik, mis. t / l).
+- Heading bagian: "Tugas Praktik(um)", "Latihan Praktik(um)", "Soal Latihan" menentukan
+  awalan id butir (huruf pertama id bagian rubrik, mis. t / l). Heading dicocokkan ke
+  bagian rubrik lewat ``judul`` bagian ("Latihan Praktik" hanya ke bagian berjudul
+  "Latihan Praktik...", dst.). Heading tanpa bagian yang cocok -> isi seksinya dibuang
+  (tidak pernah dilekatkan ke bagian lain).
+- Semua baris blok diperiksa: heading di tengah blok (mis. "Jawab:Soal Latihan" atau
+  "isi\nSoal Latihan") memecah blok. Di luar baris pertama, hanya baris pendek yang
+  dianggap heading.
 - Heading "Soal N" -> butir ``<awalan>N`` bila ada di rubrik (gaya Modul 2).
 - Tanpa itu, baris bernomor "N." setelah "Jawab:" -> butir ``<awalan>N`` (gaya
   Modul 5). Nomor yang tidak ada di rubrik (langkah pendukung) tidak jadi butir;
@@ -17,11 +23,13 @@ Strategi (spec 5.2):
 - Gambar masuk ke butir yang heading-nya mendahului posisinya (urutan halaman, y0).
 - Butir yang tidak ditemukan -> ``terpetakan=False`` dengan teks/gambar kosong
   (tidak pernah diam-diam bernilai nol).
+- Fallback (segmentasi agy) dipanggil bila ADA butir tak terpetakan; hasilnya hanya mengisi
+  butir yang tak terpetakan (butir hasil heading dipertahankan) dengan ``sumber="agy"``.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -36,6 +44,7 @@ _RE_JAWAB = re.compile(r"^Jawab\b\s*:?", re.I)
 _RE_HEADER = re.compile(r"^Laporan\s+Praktikum\s+Modul\b", re.I)
 _RE_HALAMAN = re.compile(r"^\d{1,3}$")
 _PITA = 0.08
+_MAKS_HEADING_DALAM = 40   # panjang maks baris heading di luar baris pertama blok
 
 
 @dataclass
@@ -44,21 +53,75 @@ class JawabanButir:
     teks: str
     gambar: list[Path] = field(default_factory=list)
     terpetakan: bool = True
+    sumber: str = "heading"   # "heading" | "agy" (dipetakan oleh fallback segmentasi agy)
 
 
 def _kosong(rubrik: Rubrik) -> dict[str, JawabanButir]:
     return {b.id: JawabanButir(b.id, "", [], False) for b in rubrik.semua_butir()}
 
 
-def _awalan(rubrik: Rubrik) -> dict[str, str]:
-    """kata kunci bagian ('latihan'/'tugas') -> awalan id butir."""
-    hasil: dict[str, str] = {}
+def _awalan_bagian(rubrik: Rubrik, judul_cari: str) -> str | None:
+    """Awalan id butir dari bagian yang judulnya memuat ``judul_cari`` (tanpa beda huruf)."""
     for bag in rubrik.bagian:
-        for kunci in ("latihan", "tugas"):
-            if kunci in bag.id.lower() or kunci in bag.judul.lower():
-                if bag.butir:
-                    hasil.setdefault(kunci, re.match(r"[A-Za-z]+", bag.butir[0].id).group(0))
-    return hasil
+        if judul_cari in bag.judul.lower() and bag.butir:
+            return re.match(r"[A-Za-z]+", bag.butir[0].id).group(0)
+    return None
+
+
+def _awalan(rubrik: Rubrik) -> dict[str, str | None]:
+    """jenis heading -> awalan id butir (None bila rubrik tak punya bagian itu)."""
+    return {
+        "soal latihan": _awalan_bagian(rubrik, "soal latihan"),
+        "latihan": _awalan_bagian(rubrik, "latihan praktik"),
+        "tugas": _awalan_bagian(rubrik, "tugas praktik"),
+    }
+
+
+def _heading(baris: str, pertama: bool) -> bool:
+    s = baris.strip()
+    if not (_RE_SOAL_LATIHAN.match(s) or _RE_BAGIAN.match(s) or _RE_SOAL.match(s)):
+        return False
+    return pertama or len(s) <= _MAKS_HEADING_DALAM
+
+
+def _seksi(baris: str) -> bool:
+    return bool(_RE_SOAL_LATIHAN.match(baris) or _RE_BAGIAN.match(baris))
+
+
+def _pecah(teks: str) -> list[str]:
+    """Pecah teks blok di setiap baris heading (juga "Jawab:<heading>").
+
+    Heading seksi (Soal Latihan / Latihan / Tugas Praktik) selalu menjadi potongan
+    tersendiri sehingga baris sesudahnya tetap diproses. Heading "Soal N" di tengah blok
+    memulai potongan baru (baris sesudahnya ikut potongan itu, seperti baris pertama).
+    """
+    hasil: list[str] = []
+    cur: list[str] = []
+
+    def flush():
+        nonlocal cur
+        if cur:
+            hasil.append("\n".join(cur))
+        cur = []
+
+    for i, ln in enumerate(teks.splitlines()):
+        s = ln.strip()
+        m = _RE_JAWAB.match(s)
+        inti = s[m.end():].strip() if m else s
+        if m and inti and _heading(inti, False):
+            flush()
+            hasil.append(s[:m.end()].strip())
+            s = inti
+        elif not _heading(s, i == 0):
+            cur.append(ln)
+            continue
+        flush()
+        if _seksi(s):
+            hasil.append(s)
+        else:
+            cur = [s]
+    flush()
+    return [h for h in (x.strip() for x in hasil) if h]
 
 
 def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
@@ -104,34 +167,24 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
             gambar[k].extend(tertunda)
             tertunda = []
 
-    for b in dok.blok:
-        if b.jenis == "gambar":
-            if prefix is None or b.gambar is None:
-                continue
-            if kunci is not None:
-                gambar[kunci].append(b.gambar)
-            else:
-                tertunda.append(b.gambar)
-            continue
-        t = (b.teks or "").strip()
-        if not t or _RE_HEADER.match(t) or nomor_halaman(b):
-            continue
+    def proses(t: str):
+        nonlocal prefix, kunci, dari_soal, wilayah_jawab, terakhir
         baris = t.splitlines()
         pertama = baris[0].strip()
 
         if _RE_SOAL_LATIHAN.match(pertama):
             tutup()
             terakhir = None
-            prefix, kunci, dari_soal, wilayah_jawab = awalan.get("latihan"), None, False, True
-            continue
+            prefix, kunci, dari_soal, wilayah_jawab = awalan["soal latihan"], None, False, True
+            return
         m = _RE_BAGIAN.match(pertama)
         if m:
             tutup()
             terakhir = None
-            prefix, kunci, dari_soal, wilayah_jawab = awalan.get(m.group(1).lower()), None, False, False
-            continue
+            prefix, kunci, dari_soal, wilayah_jawab = awalan[m.group(1).lower()], None, False, False
+            return
         if prefix is None:
-            continue
+            return
         m = _RE_SOAL.match(pertama)
         if m:
             k = f"{prefix}{int(m.group(1))}"
@@ -139,7 +192,7 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
             kunci, dari_soal, wilayah_jawab = (k if k in ada else None), k in ada, False
             if kunci:
                 mulai(kunci)
-            continue
+            return
         if _RE_JAWAB.match(pertama):
             wilayah_jawab = True
             sisa = "\n".join([pertama[_RE_JAWAB.match(pertama).end():].strip()] + baris[1:]).strip()
@@ -149,7 +202,7 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
                 ada_jawab.add(kunci)
                 if sisa:
                     teks[kunci].append(sisa)
-            continue
+            return
         m = _RE_NOMOR.match(pertama)
         if m and wilayah_jawab and not dari_soal:
             k = f"{prefix}{int(m.group(1))}"
@@ -157,11 +210,26 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
             if kunci:
                 mulai(kunci)
                 teks[kunci].append(t)
-            continue
+            return
         if kunci and wilayah_jawab:
             teks[kunci].append(t)
         elif kunci and dari_soal:
             pra[kunci].append(t)
+
+    for b in dok.blok:
+        if b.jenis == "gambar":
+            if prefix is None or b.gambar is None:
+                continue
+            if kunci is not None:
+                gambar[kunci].append(b.gambar)
+            else:
+                tertunda.append(b.gambar)
+            continue
+        t0 = (b.teks or "").strip()
+        if not t0 or _RE_HEADER.match(t0) or nomor_halaman(b):
+            continue
+        for t in _pecah(t0):
+            proses(t)
     tutup()
 
     for k, ts in teks.items():
@@ -178,13 +246,13 @@ def segment(
     rubrik: Rubrik,
     fallback: Callable[[Dokumen, Rubrik], dict[str, JawabanButir]] | None = None,
 ) -> dict[str, JawabanButir]:
+    """Segmentasi heading; bila ada butir tak terpetakan dan ``fallback`` diberikan,
+    fallback dipanggil dan HANYA mengisi butir yang tak terpetakan (sumber="agy")."""
     hasil = _segment_heading(dok, rubrik)
-    n_ok = sum(1 for j in hasil.values() if j.terpetakan)
-    if fallback is not None and n_ok * 2 < len(hasil):
-        alt = fallback(dok, rubrik)
-        gabung = _kosong(rubrik)
-        for k, j in alt.items():
-            if k in gabung:
-                gabung[k] = j
-        return gabung
+    if fallback is None or all(j.terpetakan for j in hasil.values()):
+        return hasil
+    alt = fallback(dok, rubrik) or {}
+    for k, j in alt.items():
+        if k in hasil and not hasil[k].terpetakan and j.terpetakan:
+            hasil[k] = replace(j, butir_id=k, sumber="agy")
     return hasil
