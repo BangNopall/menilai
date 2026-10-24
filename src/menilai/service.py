@@ -1,0 +1,175 @@
+"""Service layer: ingest -> sectioning -> penilaian paralel -> gabung -> simpan."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict
+from pathlib import Path
+from typing import Callable
+
+from menilai.heuristik import hitung_sinyal, kemiripan
+from menilai.ingest import Dokumen, GagalIngest, ingest_docx, ingest_pdf
+from menilai.merger import SkorButir, gabung
+from menilai.penilai import AgyError, HasilAgy, Penilai, PermintaanNilai
+from menilai.rubrik import Rubrik
+from menilai.sectioner import JawabanButir, segment
+from menilai.store import Store
+
+SELESAI = ("otomatis", "perlu_dicek")
+
+
+def _fallback_segmentasi(penilai) -> Callable | None:
+    fn = getattr(penilai, "segmentasi", None)
+    if fn is None:
+        fn = getattr(getattr(penilai, "inner", None), "segmentasi", None)
+    return fn
+
+
+def _ingest(path: Path, kerja: Path) -> Dokumen:
+    if path.suffix.lower() == ".docx":
+        return ingest_docx(path, kerja)
+    return ingest_pdf(path, kerja)
+
+
+def _kemiripan_maks(jawaban: dict[str, dict[str, JawabanButir]], rubrik: Rubrik) -> dict[tuple[str, str], float]:
+    """(nim, butir_id) -> kemiripan maksimum terhadap mahasiswa lain."""
+    hasil: dict[tuple[str, str], float] = {}
+    for b in rubrik.semua_butir():
+        teks = {nim: j[b.id].teks for nim, j in jawaban.items()
+                if b.id in j and j[b.id].terpetakan and j[b.id].teks.strip()}
+        for (a, c), v in kemiripan(teks).items():
+            for x in (a, c):
+                hasil[(x, b.id)] = max(hasil.get((x, b.id), 0.0), v)
+    return hasil
+
+
+def grade_folder(
+    folder: Path,
+    modul: int | None,
+    store: Store,
+    penilai: Penilai,
+    rubrics: dict[int, Rubrik],
+    kerja: Path,
+    model: str,
+    jobs: int = 4,
+    progress: Callable[[int, int], None] | None = None,
+    batch_id: int | None = None,
+) -> int:
+    folder, kerja = Path(folder), Path(kerja)
+    files = sorted(p for p in folder.iterdir()
+                   if p.is_file() and p.suffix.lower() in (".pdf", ".docx"))
+    model_efektif = getattr(penilai, "model", model)
+    fallback = _fallback_segmentasi(penilai)
+
+    # 1. ingest
+    hasil_ingest: list[tuple[Path, Dokumen | None, str | None]] = []
+    for p in files:
+        try:
+            hasil_ingest.append((p, _ingest(p, kerja), None))
+        except GagalIngest as e:
+            hasil_ingest.append((p, None, e.alasan))
+        except Exception as e:  # jaring pengaman: satu file tidak boleh menghentikan batch
+            hasil_ingest.append((p, None, f"ingest gagal: {e}"))
+
+    if modul is None:
+        modul = next((d.modul for _, d, _ in hasil_ingest if d is not None and d.modul), None)
+        if modul is None:
+            raise ValueError("modul tidak dapat dideteksi; gunakan --modul")
+    if modul not in rubrics:
+        raise ValueError(f"rubrik modul {modul} tidak ada")
+    rubrik = rubrics[modul]
+    if batch_id is None:
+        batch_id = store.buat_batch(modul, model_efektif)
+
+    # 2. simpan laporan, segmentasi
+    graded: list[tuple[int, Dokumen, dict[str, JawabanButir]]] = []
+    alasan_map: dict[int, str | None] = {}
+    for p, d, alasan in hasil_ingest:
+        if d is None:
+            store.simpan_laporan(batch_id, None, None, p.name, "gagal-ingest", alasan)
+            continue
+        catatan = list(d.peringatan)
+        if d.modul is not None and d.modul != modul:
+            catatan.insert(0, f"modul-berbeda: terdeteksi {d.modul}, diminta {modul}")
+            store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "modul-berbeda", "; ".join(catatan))
+            continue
+        fb = None
+        if fallback is not None:
+            def fb(dok, rb, _f=fallback, _c=catatan):
+                try:
+                    return _f(dok, rb)
+                except AgyError as e:
+                    _c.append(f"segmentasi agy gagal: {str(e)[:100]}")
+                    return segment(dok, rb)
+        jawab = segment(d, rubrik, fallback=fb)
+        lid = store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "dinilai",
+                                   "; ".join(catatan) or None)
+        graded.append((lid, d, jawab))
+        alasan_map[lid] = "; ".join(catatan) or None
+
+    # 3. kemiripan antar mahasiswa
+    per_nim = {d.nim: j for _, d, j in graded if d.nim}
+    mirip = _kemiripan_maks(per_nim, rubrik)
+
+    # 4. tugas
+    tugas: list[tuple[int, Dokumen, str, JawabanButir]] = []
+    sinyal_map: dict[tuple[int, str], object] = {}
+    selesai_ada: dict[int, dict[str, str]] = {}
+    for lid, d, jawab in graded:
+        selesai_ada[lid] = {r["butir_id"]: r["status"] for r in store.butir_laporan(lid)}
+    butir_by = {b.id: b for b in rubrik.semua_butir()}
+
+    def simpan(lid, d, b, jw, hasil: HasilAgy | None, err: str | None):
+        sinyal = sinyal_map[(lid, b.id)]
+        sb: SkorButir = gabung(b, jw, sinyal, hasil, rubrik,
+                               kemiripan_maks=mirip.get((d.nim, b.id), 0.0) if d.nim else 0.0)
+        store.simpan_butir(
+            lid, b.id, sb.rasio_mentah,
+            None if sb.skor is None else round(sb.skor, 2),
+            hasil.confidence if hasil else None,
+            hasil.feedback if hasil else "",
+            hasil.bukti if hasil else ([f"error: {err[:200]}"] if err else []),
+            sb.flags, sb.status,
+            [asdict(k) for k in hasil.kriteria] if hasil else [],
+            hasil.tokens if hasil else 0,
+        )
+
+    for lid, d, jawab in graded:
+        for b in rubrik.semua_butir():
+            jw = jawab[b.id]
+            sinyal_map[(lid, b.id)] = hitung_sinyal(jw, b)
+            if selesai_ada[lid].get(b.id) in SELESAI:
+                continue
+            if not jw.terpetakan:
+                simpan(lid, d, b, jw, None, None)
+                continue
+            tugas.append((lid, d, b.id, jw))
+
+    total = len(tugas)
+    if progress:
+        progress(0, total)
+
+    def kerjakan(b, jw):
+        req = PermintaanNilai(butir=b, teks=jw.teks, gambar=list(jw.gambar), model=model_efektif)
+        try:
+            return penilai.nilai(req), None
+        except AgyError as e:
+            return None, str(e) or type(e).__name__
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        futs = {pool.submit(kerjakan, butir_by[bid], jw): (lid, d, bid, jw)
+                for lid, d, bid, jw in tugas}
+        for f in as_completed(futs):
+            lid, d, bid, jw = futs[f]
+            hasil, err = f.result()
+            simpan(lid, d, butir_by[bid], jw, hasil, err)
+            done += 1
+            if progress:
+                progress(done, total)
+
+    # 5. status laporan
+    for lid, d, _ in graded:
+        sisa = [r for r in store.butir_laporan(lid) if r["status"] == "menunggu"]
+        if sisa:
+            store.simpan_laporan(batch_id, d.nim, d.nama, d.path.name, "sebagian", alasan_map[lid])
+    return batch_id
