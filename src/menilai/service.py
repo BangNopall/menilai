@@ -83,6 +83,8 @@ def grade_folder(
     # 2. simpan laporan, segmentasi
     graded: list[tuple[int, Dokumen, dict[str, JawabanButir]]] = []
     alasan_map: dict[int, str | None] = {}
+    seg_err_map: dict[int, str] = {}
+    gagal_nilai: set[int] = set()
     for p, d, alasan in hasil_ingest:
         if d is None:
             store.simpan_laporan(batch_id, None, None, p.name, "gagal-ingest", alasan)
@@ -93,18 +95,27 @@ def grade_folder(
             store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "modul-berbeda", "; ".join(catatan))
             continue
         fb = None
+        seg_err: list[str] = []
         if fallback is not None:
-            def fb(dok, rb, _f=fallback, _c=catatan):
+            def fb(dok, rb, _f=fallback, _c=catatan, _e=seg_err):
                 try:
                     return _f(dok, rb)
                 except AgyError as e:
-                    _c.append(f"segmentasi agy gagal: {str(e)[:100]}")
+                    _e.append(str(e)[:150] or type(e).__name__)
+                    _c.append(f"segmentasi agy gagal: {_e[0][:100]}")
                     return segment(dok, rb)
-        jawab = segment(d, rubrik, fallback=fb)
+        try:
+            jawab = segment(d, rubrik, fallback=fb)
+        except Exception as e:
+            store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "gagal-nilai",
+                                 f"segmentasi gagal: {str(e)[:200]}")
+            continue
         lid = store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "dinilai",
                                    "; ".join(catatan) or None)
         graded.append((lid, d, jawab))
         alasan_map[lid] = "; ".join(catatan) or None
+        if seg_err:
+            seg_err_map[lid] = seg_err[0]
 
     # 3. kemiripan antar mahasiswa
     per_nim = {d.nim: j for _, d, j in graded if d.nim}
@@ -118,7 +129,25 @@ def grade_folder(
         selesai_ada[lid] = {r["butir_id"]: r["status"] for r in store.butir_laporan(lid)}
     butir_by = {b.id: b for b in rubrik.semua_butir()}
 
+    def tandai_gagal(lid, d, e: Exception):
+        gagal_nilai.add(lid)
+        store.simpan_laporan(batch_id, d.nim, d.nama, d.path.name, "gagal-nilai",
+                             f"penilaian gagal: {str(e)[:200]}")
+
     def simpan(lid, d, b, jw, hasil: HasilAgy | None, err: str | None):
+        if lid in gagal_nilai:
+            return
+        try:
+            _simpan(lid, d, b, jw, hasil, err)
+        except Exception as e:
+            tandai_gagal(lid, d, e)
+
+    def _simpan(lid, d, b, jw, hasil: HasilAgy | None, err: str | None):
+        if hasil is None and not jw.terpetakan and lid in seg_err_map:
+            store.simpan_butir(lid, b.id, None, None, None, "",
+                               [f"error: segmentasi {seg_err_map[lid]}"[:200]],
+                               ["agy-gagal"], "menunggu", [], 0)
+            return
         sinyal = sinyal_map[(lid, b.id)]
         sb: SkorButir = gabung(b, jw, sinyal, hasil, rubrik,
                                kemiripan_maks=mirip.get((d.nim, b.id), 0.0) if d.nim else 0.0)
@@ -134,9 +163,15 @@ def grade_folder(
         )
 
     for lid, d, jawab in graded:
+        try:
+            for b in rubrik.semua_butir():
+                jw = jawab[b.id]
+                sinyal_map[(lid, b.id)] = hitung_sinyal(jw, b)
+        except Exception as e:
+            tandai_gagal(lid, d, e)
+            continue
         for b in rubrik.semua_butir():
             jw = jawab[b.id]
-            sinyal_map[(lid, b.id)] = hitung_sinyal(jw, b)
             if selesai_ada[lid].get(b.id) in SELESAI:
                 continue
             if not jw.terpetakan:
@@ -152,7 +187,7 @@ def grade_folder(
         req = PermintaanNilai(butir=b, teks=jw.teks, gambar=list(jw.gambar), model=model_efektif)
         try:
             return penilai.nilai(req), None
-        except AgyError as e:
+        except Exception as e:  # kegagalan apa pun pada satu butir tidak boleh membatalkan batch
             return None, str(e) or type(e).__name__
 
     done = 0
@@ -169,7 +204,9 @@ def grade_folder(
 
     # 5. status laporan
     for lid, d, _ in graded:
-        sisa = [r for r in store.butir_laporan(lid) if r["status"] == "menunggu"]
-        if sisa:
+        if lid in gagal_nilai:
+            continue
+        ada = {r["butir_id"]: r["status"] for r in store.butir_laporan(lid)}
+        if any(ada.get(b.id, "menunggu") == "menunggu" for b in rubrik.semua_butir()):
             store.simpan_laporan(batch_id, d.nim, d.nama, d.path.name, "sebagian", alasan_map[lid])
     return batch_id

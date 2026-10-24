@@ -130,3 +130,9 @@ def test_cli_doctor(monkeypatch):
     monkeypatch.setattr(cli, "cek_agy", lambda: {"terpasang": True, "versi": "1", "model": ["m"], "login_ok": True})
     r = runner.invoke(cli.app, ["doctor"])
     assert r.exit_code == 0 and "m" in r.output
+
+
+def test_cli_doctor_gagal_bila_agy_tidak_terpasang(monkeypatch):
+    monkeypatch.setattr(cli, "cek_agy", lambda: {"terpasang": False, "versi": None, "model": [], "login_ok": None})
+    r = runner.invoke(cli.app, ["doctor"])
+    assert r.exit_code == 1
