@@ -155,6 +155,8 @@ async function renderBerikut() {
 
 async function renderHalaman(h) {
   const gen = generasi;
+  const versi = h.versi; // naik bila lepasJauh mengosongkan halaman ini selagi render menunggu
+  const basi = () => gen !== generasi || versi !== h.versi;
   const s = zoom * SKALA_CSS;
   const page = await pdf.getPage(h.nomor);
   if (gen !== generasi || !h.terlihat) return;
@@ -178,24 +180,24 @@ async function renderHalaman(h) {
   } finally {
     if (h.tugas === tugas) h.tugas = null;
   }
-  if (gen !== generasi) return;
+  if (basi()) return;
   h.kanvas.replaceWith(kanvas); // tukar setelah selesai: tidak ada kedipan putih
   h.kanvas = kanvas;
   h.terisi = true;
   // h.skala baru diisi setelah lapisan teks terpasang: setiap keluar lebih awal di bawah ini membuat
   // halaman tetap "belum selesai" sehingga renderBerikut mengulanginya (sorotan/cari butuh lapisan teks)
   const isi = await teksHalaman(h.nomor);
-  if (gen !== generasi) return;
+  if (basi()) return;
   const lapisan = document.createElement("div");
   lapisan.className = "textLayer";
   const tl = new pdfjs.TextLayer({ textContentSource: isi.konten, container: lapisan, viewport: vp });
   try {
     await tl.render();
   } catch (e) {
-    if (gen === generasi) h.skala = s; // lapisan teks opsional; kanvas sudah tampil, jangan diulang terus
+    if (!basi()) h.skala = s; // lapisan teks opsional; kanvas sudah tampil, jangan diulang terus
     return;
   }
-  if (gen !== generasi) return;
+  if (basi()) return; // setiap keluar di sini membiarkan h.skala kosong: renderBerikut mengulang
   h.skala = s;
   h.lapisan.replaceWith(lapisan);
   h.lapisan = lapisan;
@@ -221,6 +223,8 @@ function lepasJauh() {
     h.tl = null;
     h.skala = null;
     h.terisi = false;
+    h.versi++; // render yang masih menunggu untuk halaman ini menjadi basi
+    h.gagal = null; // galat sementara dicoba lagi saat halaman kembali terlihat
   });
 }
 
@@ -579,7 +583,7 @@ async function mulai() {
     el.append(kanvas, lapisan, no);
     lembaran.appendChild(el);
     // ukuran halaman lain diperkirakan sama dengan halaman 1, lalu dikoreksi tanpa menunggu render
-    hal.push({ el, kanvas, lapisan, nomor: i, w: vp1.width, h: vp1.height, skala: null, tugas: null, tl: null, terlihat: false });
+    hal.push({ el, kanvas, lapisan, nomor: i, w: vp1.width, h: vp1.height, skala: null, tugas: null, tl: null, terlihat: false, terisi: false, versi: 0, gagal: null });
   }
   pdf = dok;
   wadah.appendChild(lembaran);
@@ -590,7 +594,11 @@ async function mulai() {
   pasangAlat();
 
   const io = new IntersectionObserver((entri) => {
-    entri.forEach((en) => { hal[parseInt(en.target.dataset.nomor, 10) - 1].terlihat = en.isIntersecting; });
+    entri.forEach((en) => {
+      const h = hal[parseInt(en.target.dataset.nomor, 10) - 1];
+      if (en.isIntersecting && !h.terlihat) h.gagal = null; // masuk layar lagi: galat sementara dicoba ulang
+      h.terlihat = en.isIntersecting;
+    });
     lepasJauh();
     jadwalRender();
   }, { root: wadah, rootMargin: "60% 0px" });
