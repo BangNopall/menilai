@@ -240,3 +240,10 @@ def test_agy_gagal_dan_butir_gagal_dihitung_satu_error():
     pasangan = [{"level": "error", "jenis": "agy_gagal"}, {"level": "error", "jenis": "butir_gagal"}]
     assert ringkas_event(pasangan)["error"] == 1
     assert ringkas_event([{"level": "error", "jenis": "ingest_gagal"}])["error"] == 1
+
+
+def test_format_baris_konsol():
+    from menilai.jejak import format_baris
+    assert "perintah doctor" in format_baris({"level": "info", "jenis": "konsol_mulai", "perintah": "doctor"})
+    s = format_baris({"level": "info", "jenis": "konsol_keluaran", "pesan": "halo dunia"})
+    assert s.endswith("halo dunia") and "pesan=" not in s
