@@ -288,7 +288,10 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         if semua is None:
             raise HTTPException(404, "log batch tidak ada")
         event = [e for e in semua if e.get("level") == "error"] if errors else semua
-        return {"event": event[-tail:], "ringkasan": ringkas_event(semua)}
+        event = event[-tail:]
+        # `baris`: teks satu baris per event (format sama dengan panel log di server)
+        return {"event": event, "baris": [format_baris(e) for e in event],
+                "ringkasan": ringkas_event(semua)}
 
     @app.get("/batch/{batch_id}/progress")
     def progress(batch_id: int):
@@ -344,15 +347,15 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                           "lengkap": rk["lengkap"],
                           "perlu": antre.get(lap["id"], 0), "mirip": mirip,
                           "masalah": masalah_lap})
-        n_all = len(baris)
+        # angka strip ringkasan selalu untuk seluruh batch, sebelum filter
+        ringkas = {"laporan": len(baris), "perlu": sum(1 for b in baris if b["perlu"]),
+                   "masalah": sum(1 for b in baris if b["masalah"])}
         if perlu_dicek:
             baris = [b for b in baris if b["perlu"]]
         if masalah:
             baris = [b for b in baris if b["masalah"]]
         if urut == "kemiripan":
             baris.sort(key=lambda b: not b["mirip"])
-        ringkas = {"laporan": n_all, "perlu": sum(1 for b in baris if b["perlu"]),
-                   "masalah": sum(1 for b in baris if b["masalah"])}
         with kunci:
             p = dict(progres.get(batch_id) or {})
         log = None

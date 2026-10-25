@@ -289,3 +289,19 @@ def test_kegagalan_daftar_model_dicache_pendek_lalu_dicoba_lagi(tmp_path):
     waktu[0] += 2
     t = c.get("/").text
     assert len(n) == 2 and 'value="pulih-1"' in t and re.search(r'<select[^>]*name="model"', t)
+
+
+# ---- Task 9: hover baris tidak menghapus isian sel status ----
+def test_hover_baris_tidak_menghapus_isian_status_sel():
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+    hover = []
+    for sel, isi in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        for s in sel.split(","):
+            s = s.strip()
+            if ".nilai" in s and ":hover" in s and "background" in isi:
+                hover.append(s)
+    assert hover, "harus ada tint hover baris tabel nilai"
+    for s in hover:
+        # sel sasaran (bagian terakhir) wajib mengecualikan sel berkelas status st-*
+        target = s.split()[-1]
+        assert target.startswith("td") and ':not([class*="st-"])' in target, s

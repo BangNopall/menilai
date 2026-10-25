@@ -639,3 +639,111 @@ def test_unggahan_membuat_log_untuk_batch(ctx, rubrics):
     assert lp and Path(lp).parent == ctx["kerja"].parent / "log" and Path(lp).exists()
     d = c.get(f"/batch/{bid}/log").json()
     assert any(e["jenis"] == "batch_mulai" for e in d["event"])
+
+
+# ---- Task 9: halaman tabel batch ----
+import re  # noqa: E402
+
+APP_JS = ROOT / "src" / "menilai" / "web" / "static" / "app.js"
+STYLE = ROOT / "src" / "menilai" / "web" / "static" / "style.css"
+
+
+def _strip(t):
+    m = re.search(r'<section class="strip-ringkasan"[^>]*>(.*?)</section>', t, re.S)
+    assert m, "strip-ringkasan tidak ada"
+    return {k: v.strip() for k, v in re.findall(r'<dd data-angka="(\w+)"[^>]*>(.*?)</dd>', m.group(1), re.S)}
+
+
+def test_strip_ringkasan_menampilkan_jumlah_perlu_dicek_dan_bermasalah(ctx):
+    c, bid = ctx["client"], ctx["bid"]
+    s = _strip(c.get(f"/batch/{bid}").text)
+    assert s == {"laporan": "5", "perlu": "2", "masalah": "3", "error": "-"}
+    # angka strip selalu untuk seluruh batch, tidak ikut menyempit oleh filter
+    assert _strip(c.get(f"/batch/{bid}?masalah=1").text) == s
+    t = c.get(f"/batch/{bid}").text
+    for label in ("laporan", "perlu dicek", "bermasalah", "error agy"):
+        assert re.search(rf"<dt[^>]*>\s*{label}\s*</dt>", t), label
+    _tulis_log(ctx, EVENTS)
+    assert _strip(c.get(f"/batch/{bid}").text)["error"] == "1"
+
+
+def test_baris_tabel_membawa_data_cari_nim_dan_nama(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert re.search(r'<tr data-baris[^>]*data-cari="111 ani pertama ani\.pdf"', t)
+    assert re.search(r'<tr data-baris[^>]*data-cari="  rusak\.pdf"', t)
+    assert t.count("data-cari=") == 5
+    inp = re.search(r'<input[^>]*type="search"[^>]*>', t)
+    assert inp, "kotak cari tidak ada"
+    idm = re.search(r'id="([\w-]+)"', inp.group(0))
+    assert idm and re.search(rf'<label[^>]*for="{idm.group(1)}"', t)
+    assert re.search(r'<[^>]*data-hasil-cari[^>]*aria-live="polite"|<[^>]*aria-live="polite"[^>]*data-hasil-cari', t)
+
+
+def test_lencana_status_punya_teks_dan_ikon_aria_hidden(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    tbody = t[t.index("<tbody>"):t.index("</tbody>")]
+    lencana = re.findall(r'<span class="lencana ber-glif" data-status="(\w+)">'
+                         r'<span class="glif" aria-hidden="true">([^<]+)</span>([^<]+)</span>', tbody)
+    assert len(lencana) == tbody.count('class="lencana'), "semua lencana tabel memakai glif + teks"
+    teks = {(s, x.strip()) for s, _, x in lencana}
+    assert ("gagal", "gagal-ingest") in teks and ("gagal", "modul-berbeda") in teks
+    assert ("perlu_dicek", "sebagian") in teks and ("perlu_dicek", "1 perlu dicek") in teks
+    assert ("flag", "mirip-tinggi") in teks
+    leg = re.search(r'<ul class="legenda"[^>]*>(.*?)</ul>', t, re.S)
+    assert leg, "legenda tidak ada"
+    for kata in ("bergelombang", "putus", "arsir", "disetujui"):
+        assert kata in leg.group(1)
+
+
+def test_panel_log_ada_dan_terhubung_ke_rute_log(ctx):
+    c, bid = ctx["client"], ctx["bid"]
+    _tulis_log(ctx, EVENTS)
+    t = c.get(f"/batch/{bid}").text
+    panel = re.search(r'<details class="panel-log"[^>]*data-log-url="/batch/(\d+)/log"[^>]*>(.*?)</details>', t, re.S)
+    assert panel and int(panel.group(1)) == bid
+    isi = panel.group(2)
+    summ = re.search(r"<summary>(.*?)</summary>", isi, re.S).group(1)
+    assert "1 galat" in summ and "1 ulang" in summ and "1 panggilan" in summ
+    assert re.search(r'<li data-level="error">', isi) and re.search(r'<li data-level="warn">', isi)
+    assert re.search(r'<button type="button"[^>]*data-hanya-error[^>]*aria-pressed="false"[^>]*>\s*Hanya error', isi)
+    assert f'href="/batch/{bid}/log"' in isi and "Buka log lengkap" in isi
+    d = c.get(f"/batch/{bid}/log").json()
+    assert len(d["baris"]) == len(d["event"]) and "butir_gagal" in d["baris"][-1]
+    js = APP_JS.read_text(encoding="utf-8")
+    assert "data-hanya-error" in js and "innerHTML" not in js
+
+
+def test_tabel_dalam_wadah_gulir_dengan_kolom_sticky_kelas(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert re.search(r'<div class="gulir"[^>]*>\s*<table class="nilai"', t)
+    assert re.search(r'<th[^>]*class="[^"]*kol-nim', t) and re.search(r'<th[^>]*class="[^"]*kol-nama', t)
+    assert len(re.findall(r'<td class="[^"]*kol-nim', t)) == 5
+    assert len(re.findall(r'<td class="[^"]*kol-nama', t)) == 5
+    css = STYLE.read_text(encoding="utf-8")
+    for kol in ("kol-nim", "kol-nama"):
+        aturan = re.search(rf"\.nilai \.{kol}\s*\{{([^}}]*)\}}", css)
+        assert aturan, kol
+        assert "position: sticky" in aturan.group(1) and "left:" in aturan.group(1)
+    assert re.search(r"\.nilai thead\s*\{[^}]*position: sticky", css)
+    assert re.search(r"\.gulir\s*\{[^}]*overflow: auto", css)
+
+
+def test_batch_tanpa_laporan_menampilkan_keadaan_kosong_dengan_petunjuk(ctx):
+    c, st = ctx["client"], ctx["st"]
+    kosong = st.buat_batch(2, "m")
+    t = c.get(f"/batch/{kosong}").text
+    m = re.search(r'<td [^>]*class="kosong"[^>]*>(.*?)</td>', t, re.S)
+    assert m and "Batch ini belum punya laporan" in m.group(1) and 'href="/#unggah"' in m.group(1)
+    satu = st.buat_batch(2, "m")
+    st.simpan_laporan(satu, "1", "Ok", "ok.pdf", "dinilai")
+    t2 = c.get(f"/batch/{satu}?masalah=1").text
+    m2 = re.search(r'<td [^>]*class="kosong"[^>]*>(.*?)</td>', t2, re.S)
+    assert m2 and "Tidak ada laporan untuk filter ini" in m2.group(1)
+    assert f'href="/batch/{satu}"' in m2.group(1) and "Hapus filter" in m2.group(1)
+
+
+def test_nim_dan_nama_berbahaya_di_escape_di_tabel_dan_data_cari(ctx):
+    ctx["st"].simpan_laporan(ctx["bid"], "<script>n</script>", "<script>Nama</script>", "<b>.pdf", "dinilai")
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "<script>n" not in t and "<script>nama" not in t.lower() and "<b>.pdf" not in t
+    assert 'data-cari="&lt;script&gt;n&lt;/script&gt; &lt;script&gt;nama&lt;/script&gt; &lt;b&gt;.pdf"' in t

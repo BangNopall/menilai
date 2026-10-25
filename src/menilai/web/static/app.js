@@ -1,7 +1,81 @@
-// JS vanila tanpa dependensi: progres SSE dan konfirmasi tombol.
+// JS vanila tanpa dependensi: progres SSE, strip ringkasan + panel log, pencarian, konfirmasi.
+// Semua teks dari server/log dimasukkan lewat textContent (tidak pernah sebagai HTML).
 (function () {
+  var strip = document.querySelector(".strip-ringkasan");
+  var panel = document.querySelector(".panel-log[data-log-url]");
+
+  // ---- panel log: tombol "Hanya error" ----
+  var daftar = panel && panel.querySelector("[data-log-daftar]");
+  var tombolErr = panel && panel.querySelector("[data-hanya-error]");
+  var jumlah = panel && panel.querySelector("[data-log-jumlah]");
+  var teksJumlah = function () {
+    if (!daftar || !jumlah) return;
+    var semua = daftar.querySelectorAll("li").length;
+    var err = daftar.querySelectorAll('li[data-level="error"]').length;
+    if (!semua) jumlah.textContent = "Tidak ada peringatan atau galat.";
+    else if (daftar.classList.contains("hanya-error")) jumlah.textContent = err ? err + " galat terakhir" : "Tidak ada galat; hanya peringatan.";
+    else jumlah.textContent = semua + " peringatan/galat terakhir";
+  };
+  if (tombolErr && daftar) {
+    tombolErr.hidden = false;
+    tombolErr.addEventListener("click", function () {
+      var aktif = tombolErr.getAttribute("aria-pressed") !== "true";
+      tombolErr.setAttribute("aria-pressed", aktif ? "true" : "false");
+      daftar.classList.toggle("hanya-error", aktif);
+      teksJumlah();
+    });
+  }
+
+  // ---- penyegaran log selama batch berjalan ----
+  var perbaruiLog = function (d) {
+    if (!d || !d.ringkasan) return;
+    var r = d.ringkasan;
+    if (strip) {
+      var dd = strip.querySelector('[data-angka="error"]');
+      if (dd) {
+        dd.textContent = String(r.error);
+        dd.removeAttribute("title");
+        dd.parentNode.setAttribute("data-tindakan", String(r.error));
+      }
+    }
+    if (!panel) return;
+    var ringkas = panel.querySelector("[data-log-ringkas]");
+    if (ringkas) ringkas.textContent = r.panggilan + " panggilan, " + r.cache_hit + " dari cache, " + r.retry + " ulang, " + r.error + " galat";
+    Array.prototype.forEach.call(panel.querySelectorAll("[data-log-n]"), function (el) {
+      var k = el.getAttribute("data-log-n");
+      if (!(k in r)) return;
+      el.textContent = k === "durasi_ms" ? (r[k] / 1000).toFixed(1) + " d" : String(r[k]);
+    });
+    if (!daftar || !d.event || !d.baris) return;
+    var masalah = [];
+    d.event.forEach(function (e, i) {
+      if (e && (e.level === "warn" || e.level === "error")) masalah.push({ level: e.level, baris: d.baris[i] });
+    });
+    masalah = masalah.slice(-20);
+    daftar.textContent = "";
+    masalah.forEach(function (m) {
+      var li = document.createElement("li");
+      li.setAttribute("data-level", m.level);
+      var code = document.createElement("code");
+      code.textContent = String(m.baris);
+      li.appendChild(code);
+      daftar.appendChild(li);
+    });
+    teksJumlah();
+  };
+  var timerLog = null;
+  var muatLog = function () {
+    if (!strip || !strip.dataset.logUrl || !window.fetch) return;
+    fetch(strip.dataset.logUrl + "?tail=1000", { headers: { Accept: "application/json" } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(perbaruiLog)
+      .catch(function () { /* log belum ada atau jaringan putus: diam, coba lagi di putaran berikut */ });
+  };
+  var hentiLog = function () { if (timerLog) { clearInterval(timerLog); timerLog = null; } };
+
+  // ---- progres SSE: memperbarui strip tanpa memuat ulang sampai `selesai` ----
   var box = document.getElementById("progres");
-  if (box) {
+  if (box && box.dataset.url && window.EventSource) {
     var bar = document.getElementById("bar");
     var teks = document.getElementById("teks-progres");
     var es = new EventSource(box.dataset.url);
@@ -11,18 +85,52 @@
       teks.textContent = d.done + "/" + d.total + " butir";
     };
     es.onmessage = function (e) { set(JSON.parse(e.data)); };
-    es.addEventListener("selesai", function (e) { es.close(); set(JSON.parse(e.data)); location.reload(); });
+    es.addEventListener("selesai", function (e) { es.close(); hentiLog(); set(JSON.parse(e.data)); location.reload(); });
     es.addEventListener("gagal", function (e) {
       es.close();
+      hentiLog();
       var d = JSON.parse(e.data);
       teks.textContent = "Gagal: " + d.pesan;
       box.classList.add("gagal");
+      muatLog();
     });
+    timerLog = setInterval(muatLog, 5000);
   }
+
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-konfirmasi]");
     if (t && !window.confirm(t.dataset.konfirmasi)) e.preventDefault();
   });
+})();
+
+// Pencarian tabel batch: saring baris di sisi klien atas data-cari (nim + nama + berkas, huruf kecil).
+// Bekerja di atas hasil filter server (?perlu_dicek, ?masalah) karena hanya menyembunyikan baris yang ada.
+(function () {
+  var wadah = document.querySelector("[data-cari-wadah]");
+  if (!wadah) return;
+  var input = wadah.querySelector('input[type="search"]');
+  var hasil = wadah.querySelector("[data-hasil-cari]");
+  var baris = Array.prototype.slice.call(document.querySelectorAll("tr[data-cari]"));
+  var kosong = document.querySelector("[data-kosong-cari]");
+  if (!input || !baris.length) return;
+  wadah.hidden = false;
+  var saring = function () {
+    var kata = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    var n = 0;
+    baris.forEach(function (tr) {
+      var isi = tr.getAttribute("data-cari") || "";
+      var cocok = kata.every(function (k) { return isi.indexOf(k) !== -1; });
+      tr.hidden = !cocok;
+      if (cocok) n++;
+    });
+    if (kosong) kosong.hidden = n > 0;
+    if (hasil) hasil.textContent = kata.length ? n + " dari " + baris.length + " laporan cocok" : "";
+  };
+  var tunda = null;
+  input.addEventListener("input", function () { clearTimeout(tunda); tunda = setTimeout(saring, 120); });
+  var hapus = document.querySelector("[data-hapus-cari]");
+  if (hapus) hapus.addEventListener("click", function () { input.value = ""; saring(); input.focus(); });
+  if (input.value) saring(); // nilai dipulihkan peramban saat kembali ke halaman
 })();
 
 // Form unggah (peningkatan progresif): daftar berkas terpilih dan kolom "Model lain".
