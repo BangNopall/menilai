@@ -21,6 +21,9 @@ _MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\-]{0,79}$")
 HOST_OK = {"localhost", "127.0.0.1", "[::1]"}
 PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `{perintah}`"
 STATUS_PERLU_DICEK = ("perlu_dicek", "menunggu")
+# Menu yang halamannya belum dibuat: tampil nonaktif (tanpa href) sampai task-nya menyalakan flag ini.
+# Menu yang tidak tercantum dianggap aktif.
+FITUR_AKTIF: dict[str, bool] = {"tinjau": False, "kalibrasi": False, "sistem": False, "pengaturan": False}
 
 # Penjelasan berbahasa biasa untuk flag yang dikeluarkan pipeline (merger.gabung dan
 # Store.simpan_laporan untuk nim-ganda). Flag lain tampil apa adanya tanpa penjelasan.
