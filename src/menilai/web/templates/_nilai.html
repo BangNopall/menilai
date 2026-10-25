@@ -1,0 +1,28 @@
+{#- Potongan tampilan nilai butir yang dipakai bersama detail.html dan tinjau.html. -#}
+{% macro kriteria_bukti(krit, bukti, pdf_ada) -%}
+      <h3>Kriteria</h3>
+      {% if krit %}
+      <ul class="kriteria">
+        {% for k in krit %}
+        <li class="{{ 'ya' if k.terpenuhi else 'tidak' }}"><b>{{ k.id }}</b> {{ 'terpenuhi' if k.terpenuhi else 'tidak terpenuhi' }}
+          <div class="kecil">{{ k.deskripsi }}</div>
+          {% if k.catatan %}<div class="catatan">{{ k.catatan }}</div>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="redup">Tidak ada penilaian kriteria.</p>{% endif %}
+      {% if bukti %}<h3>Bukti</h3><ul class="bukti">{% for b in bukti %}<li data-kutipan="{{ b }}">
+        {%- if pdf_ada %}<button type="button" class="bukti-lompat" title="Sorot di PDF">{{ b }}</button>{% else %}{{ b }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{%- endmacro %}
+
+{% macro jawaban_mahasiswa(jawab, butir_id) -%}
+      {% if jawab and jawab.terpetakan %}
+        {% if jawab.teks %}<pre class="jawaban">{{ jawab.teks }}</pre>{% else %}<p class="redup">Tidak ada teks.</p>{% endif %}
+        <div class="galeri">
+        {% for g in jawab.gambar %}<a href="/gambar/{{ g|urlencode }}" target="_blank"><img loading="lazy" src="/gambar/{{ g|urlencode }}" alt="Screenshot {{ butir_id }}"></a>{% endfor %}
+        </div>
+      {% elif jawab %}
+        <p class="redup">Butir tidak ditemukan di laporan.</p>
+      {% else %}
+        <p class="redup">Dinilai sebelum penyimpanan jawaban; lanjutkan batch ini untuk mengisinya.</p>
+      {% endif %}
+{%- endmacro %}

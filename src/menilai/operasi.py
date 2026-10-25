@@ -99,6 +99,16 @@ def ringkas_status(store: Store) -> list[dict]:
     return hasil
 
 
+def antrean_tinjau(store: Store, rubrik: Rubrik, batch_id: int) -> list[dict]:
+    """Antrean tinjau batch (Store.antrean_review) diperkaya bobot, judul, dan bagian butir dari rubrik."""
+    info = {b.id: (b.bobot, b.judul, bag.judul) for bag in rubrik.bagian for b in bag.butir}
+    antre = []
+    for r in store.antrean_review(batch_id):
+        bobot, judul, bagian = info.get(r["butir_id"], (None, None, None))
+        antre.append({**r, "bobot": bobot, "judul": judul, "bagian": bagian})
+    return antre
+
+
 def ekspor_modul(store: Store, modul: int, rubrik: Rubrik, fmt: Literal["csv", "xlsx"],
                  out: Path | None, data_dir: Path) -> tuple[Path, int]:
     if fmt not in ("csv", "xlsx"):

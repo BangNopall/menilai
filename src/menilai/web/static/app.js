@@ -404,3 +404,35 @@ window.Menilai.kirim = function (url, opsi) {
     });
   });
 })();
+
+// Antrean tinjau (/tinjau/{batch}): Enter = terima, angka + Enter di kolom skor = override, s = lewati,
+// q = keluar ke tabel batch. Tidak aktif di kolom isian/tombol/tautan, kecuali Enter di kolom skor.
+(function () {
+  var form = document.querySelector("[data-antrean-form]");
+  if (!form) return;
+  var kolom = form.querySelector("[data-skor-tinjau]");
+  var kirim = function (aksi) {
+    var tombol = form.querySelector('button[data-aksi="' + aksi + '"]');
+    if (!tombol || form.hasAttribute("data-terkirim")) return;
+    form.setAttribute("data-terkirim", "");  // cegah kiriman ganda dari Enter yang ditahan
+    if (form.requestSubmit) form.requestSubmit(tombol);
+    else { tombol.click(); }
+  };
+  window.addEventListener("pageshow", function () { form.removeAttribute("data-terkirim"); });  // kembali lewat riwayat
+  form.addEventListener("keydown", function (e) {
+    if (e.target !== kolom || e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    kirim(kolom.value.trim() ? "override" : "terima");
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+    var t = e.target;
+    if (t && t.tagName && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(t.tagName))) return;
+    if (e.key === "Enter") { e.preventDefault(); kirim("terima"); }
+    else if (e.key === "s") { e.preventDefault(); kirim("lewati"); }
+    else if (e.key === "q") {
+      var keluar = document.querySelector("a[data-keluar]");
+      if (keluar) { e.preventDefault(); location.href = keluar.href; }
+    }
+  });
+})();
