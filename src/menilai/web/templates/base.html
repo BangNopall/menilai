@@ -1,17 +1,25 @@
+{#- Halaman anak menandai menu aktif dengan {% set aktif = "batch" %} atau "rubrik" di luar blok. -#}
+{%- set menu = [("batch", "/", "Batch"), ("rubrik", "/rubrik", "Rubrik")] -%}
 <!doctype html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>{% block title %}MENILAI{% endblock %} - MENILAI</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="atas">
+<a class="lompat" href="#isi">Lompat ke konten</a>
+<header class="bilah-atas">
   <a class="merek" href="/">MENILAI</a>
-  <nav><a href="/">Batch</a><a href="/rubrik">Rubrik</a></nav>
+  <nav aria-label="Menu utama">
+    {%- for kunci, href, label in menu %}
+    <a href="{{ href }}"{% if aktif is defined and aktif == kunci %} aria-current="page"{% endif %}>{{ label }}</a>
+    {%- endfor %}
+  </nav>
 </header>
-<main>{% block isi %}{% endblock %}</main>
+<main id="isi" class="halaman" tabindex="-1">{% block isi %}{% endblock %}</main>
 <script src="/static/app.js" defer></script>
 </body>
 </html>
