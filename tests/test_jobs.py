@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from menilai.jobs import JobBentrok, JobManager
+from menilai.jobs import JobBentrok, JobDibatalkan, JobManager
 from menilai.store import Store
 
 
@@ -69,7 +69,7 @@ def test_batalkan_menset_event_dan_status_dibatalkan(mgr, store):
     def fungsi(jejak, batal):
         mulai.set()
         batal.wait(5)
-        return "berhenti"
+        raise JobDibatalkan("berhenti")
 
     jid = mgr.mulai("grade", {}, fungsi)
     assert mulai.wait(5)
@@ -99,3 +99,76 @@ def test_tandai_job_terputus_saat_start(store, tmp_path):
     assert store.tandai_job_terputus() == 1
     assert store.get_job(jid)["status"] == "terputus"
     assert store.tandai_job_terputus() == 0
+
+
+def test_cancel_yang_tidak_menghentikan_apa_apa_tetap_selesai(mgr, store):
+    mulai, lepas = threading.Event(), threading.Event()
+
+    def fungsi(jejak, batal):
+        mulai.set()
+        lepas.wait(5)  # mengabaikan batal; semua pekerjaan tuntas
+        return "tuntas"
+
+    jid = mgr.mulai("grade", {}, fungsi)
+    assert mulai.wait(5)
+    assert mgr.batalkan(jid) is True
+    lepas.set()
+    j = _tunggu(store, jid, {"selesai", "dibatalkan", "gagal"})
+    assert j["status"] == "selesai" and j["pesan"] == "tuntas"
+
+
+@pytest.mark.parametrize("jenis", ["grade", "kalibrasi"])
+def test_log_path_diketahui_selagi_job_berjalan(mgr, store, jenis):
+    di_dalam, lepas = threading.Event(), threading.Event()
+
+    def fungsi(jejak, batal):
+        di_dalam.set()
+        lepas.wait(5)
+        return None
+
+    jid = mgr.mulai(jenis, {}, fungsi)
+    try:
+        assert di_dalam.wait(5)
+        p = mgr.log_path(jid)
+        assert p is not None and p.exists()
+    finally:
+        lepas.set()
+    _tunggu(store, jid, {"selesai"})
+    assert mgr.log_path(jid) == p
+
+
+def test_mulai_serentak_pada_batch_sama_hanya_satu_berhasil(mgr, store):
+    lepas = threading.Event()
+    gerbang = threading.Barrier(2)
+    hasil = []
+
+    def coba():
+        gerbang.wait(5)
+        try:
+            hasil.append(mgr.mulai("grade", {}, lambda j, b: lepas.wait(5) and None, batch_id=1))
+        except JobBentrok:
+            hasil.append("bentrok")
+
+    ts = [threading.Thread(target=coba) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(5)
+    lepas.set()
+    assert hasil.count("bentrok") == 1
+    assert len([h for h in hasil if h != "bentrok"]) == 1
+
+
+def test_gagal_menyimpan_status_akhir_diulang_sekali(mgr, store, monkeypatch):
+    asli = store.set_job
+    n = {"gagal": 0}
+
+    def goyah(job_id, status, pesan=None, log_path=None):
+        if status == "selesai" and n["gagal"] < 1:
+            n["gagal"] += 1
+            raise RuntimeError("db terkunci")
+        return asli(job_id, status, pesan, log_path)
+
+    monkeypatch.setattr(store, "set_job", goyah)
+    jid = mgr.mulai("kalibrasi", {}, lambda j, b: "ok")
+    assert _tunggu(store, jid, {"selesai"})["pesan"] == "ok"

@@ -84,6 +84,23 @@ class Jejak:
         self.path: Path | None = None
         self._hitung = _hitungan_baru()
 
+    def klaim_berkas_awal(self) -> Path | None:
+        """Klaim berkas log sekarang (bukan saat event pertama) agar path diketahui lebih awal.
+
+        Mengembalikan path, atau None bila tanpa log_dir / gagal."""
+        if self._nulo or self._log_dir is None:
+            return None
+        with self._kunci:
+            if self.path is None:
+                try:
+                    sekarang = self._jam()
+                    stempel = datetime.fromtimestamp(sekarang, timezone.utc).strftime("%Y%m%d-%H%M%S")
+                    self._log_dir.mkdir(parents=True, exist_ok=True)
+                    self.path = self._klaim_berkas(stempel)
+                except Exception:
+                    return None
+            return self.path
+
     def catat(self, jenis: str, level: str = "info", **kolom) -> None:
         """Catat satu event. Tidak pernah raise; thread-safe."""
         if self._nulo:
