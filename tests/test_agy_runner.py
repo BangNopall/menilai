@@ -146,9 +146,9 @@ def test_envelope_bukan_json(butir):
         _p(FakeRun("<<error>>")).nilai(_req(butir))
 
 
-def test_timeout_retry_dengan_backoff_lalu_agy_error(butir):
+def test_exit_nonzero_retry_dengan_backoff_lalu_agy_error(butir):
     jeda = []
-    run = FakeRun(subprocess.TimeoutExpired("agy", 1))
+    run = FakeRun((1, ""))
     with pytest.raises(AgyError) as ei:
         _p(run, sleep=jeda.append, retries=3).nilai(_req(butir))
     assert not isinstance(ei.value, SkemaTidakValid)
@@ -158,7 +158,7 @@ def test_timeout_retry_dengan_backoff_lalu_agy_error(butir):
 
 def test_backoff_dibatasi(butir):
     jeda = []
-    run = FakeRun(subprocess.TimeoutExpired("agy", 1))
+    run = FakeRun((1, ""))
     with pytest.raises(AgyError):
         _p(run, sleep=jeda.append, retries=8).nilai(_req(butir))
     assert max(jeda) <= 30 and jeda[:3] == [2, 4, 8]
@@ -727,3 +727,135 @@ def test_keluaran_tak_bisa_diproses_hanya_menyebut_tipe_galat(butir, monkeypatch
         _pj(FakeRun(_env(_hasil())), j, retries=0).nilai(_req(butir))
     _tanpa_penanda(j)
     assert PENANDA not in str(ei.value) and "ValueError" in str(ei.value)
+
+
+# --- batas waktu: dipotong sebelum selesai menjawab ---------------------------
+
+def _env_kosong(durasi):
+    """agy 'berhasil' tapi tanpa jawaban karena dipotong --print-timeout."""
+    return json.dumps({"status": "SUCCESS", "response": "", "duration_seconds": durasi,
+                       "usage": {"total_tokens": 13100}})
+
+
+def _print_timeout(argv):
+    return argv[argv.index("--print-timeout") + 1]
+
+
+def test_batas_waktu_bawaan_300_detik(butir):
+    run = FakeRun(_env(_hasil()))
+    _p(run).nilai(_req(butir))
+    assert _print_timeout(run.calls[0][0]) == "300s"
+    assert run.calls[0][1]["timeout"] == 315
+
+
+def test_balasan_kosong_mendekati_batas_dikenali_waktu_habis_dan_diulang_lebih_lama(butir):
+    jeda = []
+    run = FakeRun(_env_kosong(184.0), _env(_hasil()))
+    hasil = _p(run, sleep=jeda.append, timeout=180).nilai(_req(butir))
+    assert hasil.feedback == "bagus"
+    assert [_print_timeout(c[0]) for c in run.calls] == ["180s", "270s"]  # 180 x 1,5
+    assert [c[1]["timeout"] for c in run.calls] == [195, 285]
+    assert jeda == [2]
+
+
+def test_dua_kali_waktu_habis_menjadi_agy_waktu_habis_dengan_pesan_jelas(butir):
+    from menilai.penilai import AgyWaktuHabis
+    run = FakeRun(_env_kosong(184.0), _env_kosong(274.0))  # kedua kali terpotong di batasnya
+    with pytest.raises(AgyWaktuHabis) as ei:
+        _p(run, timeout=180).nilai(_req(butir))
+    assert len(run.calls) == 2  # hanya satu ulangan, bukan 4 percobaan
+    pesan = str(ei.value)
+    assert "180" in pesan and "270" in pesan and "batas waktu" in pesan
+    assert "-medium" in pesan and "--timeout" in pesan  # saran perbaikan
+    assert isinstance(ei.value, AgyError) and not isinstance(ei.value, SkemaTidakValid)
+
+
+def test_subprocess_timeout_diperlakukan_sama_satu_ulangan_lebih_lama(butir):
+    run = FakeRun(subprocess.TimeoutExpired("agy", 1), _env(_hasil()))
+    _p(run, timeout=100).nilai(_req(butir))
+    assert [_print_timeout(c[0]) for c in run.calls] == ["100s", "150s"]
+
+
+def test_dua_kali_subprocess_timeout_agy_waktu_habis(butir):
+    from menilai.penilai import AgyWaktuHabis
+    run = FakeRun(subprocess.TimeoutExpired("agy", 1))
+    with pytest.raises(AgyWaktuHabis):
+        _p(run, timeout=100).nilai(_req(butir))
+    assert len(run.calls) == 2
+
+
+def test_waktu_habis_tanpa_ulangan_bila_retries_nol(butir):
+    from menilai.penilai import AgyWaktuHabis
+    run = FakeRun(_env_kosong(300.0))
+    with pytest.raises(AgyWaktuHabis):
+        _p(run, retries=0).nilai(_req(butir))
+    assert len(run.calls) == 1
+
+
+def test_batas_waktu_ulangan_dibatasi_900_detik(butir):
+    run = FakeRun(_env_kosong(700.0), _env(_hasil()))
+    _p(run, timeout=700).nilai(_req(butir))
+    assert _print_timeout(run.calls[1][0]) == "900s"
+
+
+def test_balasan_kosong_yang_cepat_bukan_waktu_habis(butir):
+    """Kosong setelah 5 detik bukan karena batas waktu: tetap jalur 'respons kosong' (satu ulangan)."""
+    run = FakeRun(_env_kosong(5.0))
+    with pytest.raises(SkemaTidakValid, match="kosong"):
+        _p(run, timeout=180).nilai(_req(butir))
+    assert len(run.calls) == 2
+    assert [_print_timeout(c[0]) for c in run.calls] == ["180s", "180s"]  # batas waktu tidak dinaikkan
+
+
+def test_jawaban_valid_di_dekat_batas_tetap_diterima(butir):
+    """Lambat tapi selesai (jawaban ada) tidak boleh dianggap waktu habis."""
+    run = FakeRun(_env(_hasil()).replace('"usage"', '"duration_seconds": 179, "usage"'))
+    assert _p(run, timeout=180).nilai(_req(butir)).feedback == "bagus"
+    assert len(run.calls) == 1
+
+
+# agy sungguhan saat terpotong: stderr "[agy] print timeout after Ns with turn in progress;
+# returning partial output", envelope SUCCESS, response "" dan duration_seconds 0.
+PESAN_POTONG = "[agy] print timeout after 180s with turn in progress; returning partial output"
+
+
+class _RunBerurut:
+    def __init__(self, *hasil):
+        self.hasil, self.calls = list(hasil), []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        stdout, stderr = self.hasil.pop(0) if len(self.hasil) > 1 else self.hasil[0]
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr=stderr)
+
+
+def test_pesan_print_timeout_di_stderr_dikenali_walau_durasi_di_envelope_nol(butir):
+    potong = (_env_kosong(0), PESAN_POTONG)
+    run = _RunBerurut(potong, (_env(_hasil()), ""))
+    hasil = AgyPenilai(run=run, sleep=lambda s: None, timeout=180).nilai(_req(butir))
+    assert hasil.feedback == "bagus"
+    assert [_print_timeout(c[0]) for c in run.calls] == ["180s", "270s"]
+
+
+def test_pesan_print_timeout_dengan_jawaban_parsial_tidak_dipercaya(butir):
+    """Jawaban parsial (JSON terpotong) tidak boleh dinilai; ulangi dengan batas lebih panjang."""
+    parsial = json.dumps({"status": "SUCCESS", "response": '{"kriteria": [{"id": "k1", "terp',
+                          "duration_seconds": 0, "usage": {"total_tokens": 5}})
+    run = _RunBerurut((parsial, PESAN_POTONG), (_env(_hasil()), ""))
+    hasil = AgyPenilai(run=run, sleep=lambda s: None, timeout=180).nilai(_req(butir))
+    assert hasil.feedback == "bagus"
+    assert [_print_timeout(c[0]) for c in run.calls] == ["180s", "270s"]  # batas dinaikkan
+
+
+def test_pesan_print_timeout_dua_kali_agy_waktu_habis(butir):
+    from menilai.penilai import AgyWaktuHabis
+    run = _RunBerurut((_env_kosong(0), PESAN_POTONG))
+    with pytest.raises(AgyWaktuHabis):
+        AgyPenilai(run=run, sleep=lambda s: None, timeout=180).nilai(_req(butir))
+    assert len(run.calls) == 2
+
+
+def test_stderr_biasa_tanpa_pesan_potong_tidak_dianggap_waktu_habis(butir):
+    run = _RunBerurut((_env(_hasil()), "peringatan lain yang tidak berkaitan"))
+    assert AgyPenilai(run=run, sleep=lambda s: None).nilai(_req(butir)).feedback == "bagus"
+    assert len(run.calls) == 1

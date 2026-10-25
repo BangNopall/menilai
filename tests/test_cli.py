@@ -646,3 +646,38 @@ def test_grade_cli_mencatat_log_path_batch_dan_rute_web_menyajikannya(tmp_path, 
     app = create_app(st, muat_semua(r2dir), data / "kerja", lambda m, jejak=None: FakePenilai({}))
     resp = TestClient(app, base_url="http://localhost").get(f"/batch/{bid}/log")
     assert resp.status_code == 200 and any(e["jenis"] == "batch_mulai" for e in resp.json()["event"])
+
+
+def test_cli_grade_meneruskan_timeout_ke_agy(tmp_path, r2dir, monkeypatch):
+    dibuat = {}
+
+    class _Rekam(_AgyPalsu):
+        def __init__(self, model="m", **kw):
+            super().__init__(model)
+            dibuat.update(kw)
+
+    monkeypatch.setattr(cli, "AgyPenilai", _Rekam)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    _pdf_cli(inp / "255150301111001_a.pdf", 2)
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--timeout", "420",
+                                "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
+    assert r.exit_code == 0, r.output
+    assert dibuat["timeout"] == 420
+
+
+def test_cli_grade_timeout_bawaan_300(tmp_path, r2dir, monkeypatch):
+    dibuat = {}
+
+    class _Rekam(_AgyPalsu):
+        def __init__(self, model="m", **kw):
+            super().__init__(model)
+            dibuat.update(kw)
+
+    monkeypatch.setattr(cli, "AgyPenilai", _Rekam)
+    inp = tmp_path / "in"
+    inp.mkdir()
+    _pdf_cli(inp / "255150301111001_a.pdf", 2)
+    runner.invoke(cli.app, ["grade", str(inp), "--modul", "2",
+                            "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
+    assert dibuat["timeout"] == 300

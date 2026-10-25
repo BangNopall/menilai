@@ -57,6 +57,10 @@ class SkemaTidakValid(AgyError):
     """Keluaran penilai tidak sesuai skema."""
 
 
+class AgyWaktuHabis(AgyError):
+    """agy dipotong batas waktu sebelum selesai menjawab (juga setelah satu ulangan lebih lama)."""
+
+
 class AgyKonfigurasiError(AgyError):
     """agy menolak konfigurasi (mis. model/effort tidak cocok). Deterministik: jangan diulang."""
 

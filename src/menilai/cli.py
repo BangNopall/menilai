@@ -9,7 +9,7 @@ from pathlib import Path
 
 import typer
 
-from menilai.agy_runner import AgyPenilai, cek_agy
+from menilai.agy_runner import TIMEOUT_BAWAAN, AgyPenilai, cek_agy
 from menilai.export import export_rows, tulis_csv, tulis_xlsx
 from menilai.jejak import TAMPIL_LIVE, Jejak, baca_log, format_baris, ikuti_log, urai_baris
 from menilai.penilai import AgyError, CachedPenilai
@@ -173,6 +173,8 @@ def grade(
     modul: int = typer.Option(..., "--modul"),
     model: str = typer.Option(None, "--model", help="Model agy (default: model batch saat melanjutkan)"),
     jobs: int = typer.Option(4, "--jobs"),
+    timeout: float = typer.Option(TIMEOUT_BAWAAN, "--timeout",
+                                  help="Batas waktu agy per butir (detik); model -high bisa butuh >3 menit"),
     resume: bool = typer.Option(False, "--resume", help="Lanjutkan batch terakhir modul ini"),
     batch: int = typer.Option(None, "--batch", help="Lanjutkan batch ID ini (menyiratkan --resume)"),
     paksa_modul: bool = typer.Option(False, "--paksa-modul",
@@ -224,7 +226,7 @@ def grade(
     awal = time.monotonic()
     layar = _Layar(rinci=verbose, tty=_stderr_tty())
     jejak = Jejak(_siapkan_log_dir(log_dir or data_dir / "log"), tampil=layar.event if live else None)
-    penilai = CachedPenilai(AgyPenilai(model=model, jejak=jejak), data_dir / "cache",
+    penilai = CachedPenilai(AgyPenilai(model=model, jejak=jejak, timeout=timeout), data_dir / "cache",
                             semua[modul].versi(), jejak=jejak)
     # Periksa model/login dulu: kombinasi yang ditolak agy tidak boleh baru ketahuan setelah
     # ratusan butir gagal dan berstatus "menunggu".
@@ -495,6 +497,8 @@ def calibrate(
 @app.command()
 def serve(
     port: int = typer.Option(8000, "--port"),
+    timeout: float = typer.Option(TIMEOUT_BAWAAN, "--timeout",
+                                  help="Batas waktu agy per butir (detik); model -high bisa butuh >3 menit"),
     data_dir: Path = DataDir,
     rubrics: Path = RubricsDir,
 ):
@@ -511,8 +515,8 @@ def serve(
 
     def factory(model: str, jejak: Jejak | None = None):
         if jejak is None:
-            return CachedPenilai(AgyPenilai(model=model), data_dir / "cache", versi)
-        return CachedPenilai(AgyPenilai(model=model, jejak=jejak), data_dir / "cache", versi, jejak=jejak)
+            return CachedPenilai(AgyPenilai(model=model, timeout=timeout), data_dir / "cache", versi)
+        return CachedPenilai(AgyPenilai(model=model, jejak=jejak, timeout=timeout), data_dir / "cache", versi, jejak=jejak)
 
     web = create_app(store, semua, data_dir / "kerja", factory,
                      daftar_model=lambda: cek_agy()["model"])

@@ -26,6 +26,7 @@ from menilai.ingest import Dokumen
 from menilai.jejak import JEJAK_KOSONG, Jejak
 from menilai.penilai import (
     AgyKonfigurasiError,
+    AgyWaktuHabis,
     AgyError, HasilAgy, PermintaanNilai, SkemaTidakValid, bangun_prompt,
     skema_keluaran, validasi_hasil,
 )
@@ -36,6 +37,13 @@ from menilai.sectioner import JawabanButir, jawaban_dari_peta
 # effort; agy menolak kombinasi dengan --effort lain ("conflicts with --effort=...").
 _RE_LEVEL_DI_NAMA = re.compile(r"-(high|medium|low)$")
 _RE_KONFIG = re.compile(r"invalid model selection|conflicts with --|unknown model|invalid --", re.I)
+
+# Batas waktu satu panggilan agy. Model "thinking" (mis. gemini-3.8-flash-high) bisa berpikir
+# sampai ~3 menit untuk butir bergambar; bila dipotong, agy membalas "berhasil" tanpa jawaban.
+TIMEOUT_BAWAAN = 300.0
+_TIMEOUT_MAKS = 900.0
+_FAKTOR_TIMEOUT = 1.5      # ulangan setelah waktu habis memakai batas yang lebih panjang
+_TOLERANSI_TIMEOUT = 5.0   # balasan kosong dengan durasi >= batas - 5 detik dianggap waktu habis
 
 _BACKOFF_AWAL = 2.0
 _BACKOFF_MAKS = 30.0
@@ -50,6 +58,10 @@ _ARAHAN_GAMBAR = (
     "Untuk melihat gambar, gunakan HANYA alat baca/lihat berkas (view_file) pada berkas "
     "yang disebut di atas di direktori kerja saat ini, bukan perintah shell."
 )
+
+# Saat dipotong --print-timeout, agy mencetak ini ke stderr dan membalas SUCCESS dengan response
+# kosong atau parsial dan duration_seconds 0 (durasi di envelope tidak bisa dipercaya).
+_RE_POTONG = re.compile(r"print timeout after", re.I)
 
 _RE_PAGAR = re.compile(r"^\s*```[a-zA-Z]*\s*\n?(.*?)\n?\s*```\s*$", re.S)
 
@@ -92,6 +104,13 @@ def _ekstrak(envelope: dict) -> Any:
         raise SkemaTidakValid(f"respons agy bukan JSON ({len(teks)} karakter)") from e
 
 
+def _ada_jawaban(envelope: dict) -> bool:
+    if envelope.get("structured_output") is not None:
+        return True
+    resp = envelope.get("response")
+    return isinstance(resp, str) and bool(resp.strip())
+
+
 def _tokens(envelope: dict) -> int:
     u = envelope.get("usage")
     t = u.get("total_tokens") if isinstance(u, dict) else 0
@@ -100,7 +119,7 @@ def _tokens(envelope: dict) -> int:
 
 class AgyPenilai:
     def __init__(self, model: str = "gemini-3.8-flash-medium", effort: str | None = None,
-                 timeout: float = 180, retries: int = 3,
+                 timeout: float = TIMEOUT_BAWAAN, retries: int = 3,
                  run: Callable = subprocess.run, sleep: Callable = time.sleep,
                  jejak: Jejak = JEJAK_KOSONG, detak_s: float = 15.0):
         self.model = model
@@ -145,7 +164,8 @@ class AgyPenilai:
                              detik_berjalan=round(time.monotonic() - awal, 3))
 
     def _satu_panggilan(self, prompt: str, skema_path: Path | None, model: str,
-                        kerja: Path, percobaan: int = 1) -> dict:
+                        kerja: Path, percobaan: int = 1, timeout: float | None = None) -> dict:
+        batas = self.timeout if timeout is None else timeout
         argv = ["agy", "-p", prompt, "--output-format", "json"]
         if skema_path is not None:
             argv += ["--json-schema", str(skema_path)]
@@ -153,7 +173,7 @@ class AgyPenilai:
         effort = self._effort_untuk(model)
         if effort is not None:
             argv += ["--effort", effort]
-        argv += ["--mode", "plan", "--print-timeout", f"{max(1, int(self.timeout))}s"]
+        argv += ["--mode", "plan", "--print-timeout", f"{max(1, int(batas))}s"]
         konteks = self._konteks
         self._lokal.info_gagal = {}
         self.jejak.catat("agy_mulai", model=model, effort=effort, percobaan=percobaan,
@@ -165,9 +185,9 @@ class AgyPenilai:
         pengawas.start()
         try:
             r = self.run(argv, cwd=str(kerja), capture_output=True, text=True,
-                         timeout=self.timeout + 15)
+                         timeout=batas + 15)
         except subprocess.TimeoutExpired as e:
-            raise _Transport("timeout", alasan="timeout") from e
+            raise _Transport(f"waktu habis ({int(batas)} detik)", alasan="timeout") from e
         except (FileNotFoundError, PermissionError) as e:
             raise AgyError(f"agy tidak bisa dijalankan: {e}") from e
         except (UnicodeEncodeError, ValueError, OSError) as e:
@@ -200,8 +220,17 @@ class AgyPenilai:
                     f"agy menolak konfigurasi (model={model!r}, effort={effort!r}): {pesan[:600]}")
             raise _Transport(f"status {env.get('status')!r} {pesan[:400]}".strip(),
                              alasan="status", stderr_tail=pesan[-2000:])
-        self.jejak.catat("agy_selesai", model=model, durasi_ms=int((time.monotonic() - awal) * 1000),
+        durasi = time.monotonic() - awal
+        self.jejak.catat("agy_selesai", model=model, durasi_ms=int(durasi * 1000),
                          tokens=_tokens(env), percobaan=percobaan, konteks=konteks)
+        # agy yang dipotong --print-timeout membalas SUCCESS tetapi tanpa jawaban sama sekali.
+        dur_env = env.get("duration_seconds")
+        if isinstance(dur_env, (int, float)) and not isinstance(dur_env, bool):
+            durasi = max(durasi, float(dur_env))
+        dipotong = bool(_RE_POTONG.search(getattr(r, "stderr", "") or ""))
+        if dipotong or (not _ada_jawaban(env) and durasi >= batas - _TOLERANSI_TIMEOUT):
+            raise _Transport(f"waktu habis ({int(batas)} detik): agy dipotong sebelum selesai "
+                             f"menjawab", alasan="timeout")
         return env
 
     def _jalankan(self, prompt: str, skema: dict, model: str, kerja: Path,
@@ -221,10 +250,13 @@ class AgyPenilai:
                 parse: Callable[[Any], Any]) -> tuple[Any, int]:
         gagal_transport = 0
         gagal_skema = 0
+        gagal_waktu = 0
+        batas = self.timeout
         while True:
             try:
-                env = self._satu_panggilan(prompt, skema_path, model, kerja,
-                                           gagal_transport + gagal_skema + 1)
+                env = self._satu_panggilan(
+                    prompt, skema_path, model, kerja,
+                    gagal_transport + gagal_skema + gagal_waktu + 1, timeout=batas)
                 try:
                     return parse(_ekstrak(env)), _tokens(env)
                 except SkemaTidakValid:
@@ -237,15 +269,35 @@ class AgyPenilai:
                 if gagal_skema >= 2:
                     raise
                 self.jejak.catat("agy_retry", "warn", alasan="skema",
-                                 percobaan=gagal_transport + gagal_skema, tunggu_s=0.0,
+                                 percobaan=gagal_transport + gagal_skema + gagal_waktu, tunggu_s=0.0,
                                  pesan=str(e), stderr_tail="")
             except _Transport as e:
+                if e.alasan == "timeout":
+                    # Mengulang dengan batas yang sama pasti terpotong di detik yang sama:
+                    # ulangi sekali saja, dengan batas lebih panjang.
+                    baru = min(batas * _FAKTOR_TIMEOUT, _TIMEOUT_MAKS)
+                    if gagal_waktu >= min(1, self.retries) or baru <= batas:
+                        raise AgyWaktuHabis(
+                            f"agy melewati batas waktu ({int(self.timeout)} detik"
+                            + (f", lalu {int(batas)} detik" if batas != self.timeout else "")
+                            + "). Pakai model yang lebih cepat (gemini-3.8-flash-medium atau -low), "
+                              "kurangi --jobs, atau naikkan --timeout."
+                        ) from e
+                    tunggu = _BACKOFF_AWAL
+                    self.jejak.catat("agy_retry", "warn", alasan="timeout",
+                                     percobaan=gagal_transport + gagal_skema + gagal_waktu + 1,
+                                     tunggu_s=tunggu, timeout_baru_s=baru, pesan=str(e),
+                                     stderr_tail=e.stderr_tail)
+                    self.sleep(tunggu)
+                    gagal_waktu += 1
+                    batas = baru
+                    continue
                 if gagal_transport >= self.retries:
                     raise AgyError(f"agy gagal setelah {gagal_transport + 1} percobaan: {e}") from e
                 tunggu = min(_BACKOFF_AWAL * 2 ** gagal_transport, _BACKOFF_MAKS)
                 self.jejak.catat("agy_retry", "warn", alasan=e.alasan,
-                                 percobaan=gagal_transport + gagal_skema + 1, tunggu_s=tunggu,
-                                 pesan=str(e), stderr_tail=e.stderr_tail)
+                                 percobaan=gagal_transport + gagal_skema + gagal_waktu + 1,
+                                 tunggu_s=tunggu, pesan=str(e), stderr_tail=e.stderr_tail)
                 self.sleep(tunggu)
                 gagal_transport += 1
 
