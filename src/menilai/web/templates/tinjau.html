@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% set aktif = "tinjau" %}
+{% block title %}Tinjau{% endblock %}
+{#- Antrean tinjau: satu butir per layar. Panel PDF dan kontrak penampil sama dengan detail.html
+    (_panel_pdf.html, static/penampil.js); pintasan papan ketik ada di static/app.js ([data-antrean]). -#}
+{% block ruang_kerja %}
+{% from "_lencana.html" import lencana %}
+{% from "_flag.html" import daftar_flag with context %}
+{% from "_nilai.html" import kriteria_bukti, jawaban_mahasiswa %}
+{%- if sebagai == "selesai" %}
+<div class="halaman">
+<h1>Tinjau</h1>
+<p class="bt-beres tinjau-selesai" role="status">Semua butir sudah dicek</p>
+<p>{% if batch %}Tidak ada butir yang menunggu keputusan di batch {{ batch.id }}. {% else %}Tidak ada butir yang menunggu keputusan di batch mana pun. {% endif %}
+  {% if batch %}<a class="tombol" href="/batch/{{ batch.id }}">Tabel batch {{ batch.id }}</a> {% endif %}<a class="tombol" href="/">Semua batch</a></p>
+</div>
+{%- else %}
+{%- set bt_bobot = '%g' % r.bobot if r.bobot is not none else '?' %}
+{%- set kelas = 'override' if r.skor_override is not none else r.status %}
+<div class="tinjau{% if not pdf_ada %} tanpa-pdf{% endif %}" data-tinjau data-antrean data-batch="{{ batch.id }}">
+{%- if pdf_ada %}
+{% include "_panel_pdf.html" %}
+{%- endif %}
+<div class="panel-nilai halaman">
+{%- if not pdf_ada %}
+<p class="pdf-kosong" role="note"><b>PDF tidak bisa ditampilkan.</b> {{ pdf_alasan }}. Teks jawaban hasil ekstraksi ada di bawah.</p>
+{%- endif %}
+<div class="judul-baris">
+  <h1>Tinjau <span class="redup">batch {{ batch.id }}</span></h1>
+  <div class="aksi">
+    <p class="progres" aria-label="Butir {{ i }} dari {{ jumlah }}"><b>{{ i }}</b> dari {{ jumlah }}</p>
+    <a class="tombol" href="/batch/{{ batch.id }}">Tabel batch</a>
+    <details class="pintasan">
+      <summary>Pintasan papan ketik</summary>
+      <div class="pintasan-isi">
+      <dl>
+        <div><dt><kbd>Enter</kbd></dt><dd>terima skor otomatis</dd></div>
+        <div><dt>angka lalu <kbd>Enter</kbd></dt><dd>override skor</dd></div>
+        <div><dt><kbd>s</kbd></dt><dd>lewati</dd></div>
+        <div><dt><kbd>q</kbd></dt><dd>keluar ke tabel batch</dd></div>
+      </dl>
+      <p>Tidak aktif saat kursor ada di kolom isian, kecuali <kbd>Enter</kbd> di kolom skor.</p>
+      </div>
+    </details>
+  </div>
+</div>
+{% if galat %}<p class="alasan besar galat-tinjau" role="alert">{{ galat }}</p>{% endif %}
+<p class="meta-laporan"><b>{{ lap.nim or 'NIM tidak terbaca' }}</b> {{ lap.nama or lap.file }}
+  <a class="kecil" href="/laporan/{{ lap.id }}#b-{{ r.butir_id }}">buka laporan lengkap</a></p>
+<section class="butir" id="b-{{ r.butir_id }}" tabindex="-1" data-butir{% if jawab and jawab.halaman %} data-halaman="{{ jawab.halaman }}"{% endif %} data-skor="{{ ('%.2f'|format(r.skor_akhir)).rstrip('0').rstrip('.') if r.skor_akhir is not none else '' }}" data-bobot="{{ bt_bobot }}" data-kelas="{{ kelas }}" aria-labelledby="j-{{ r.butir_id }}">
+  <h2 id="j-{{ r.butir_id }}"><span class="sel st-{{ kelas }} id">{{ r.butir_id }}</span> {{ r.judul or r.butir_id }}
+    <span class="redup kecil">{{ r.bagian or '' }} - maks {{ bt_bobot }}</span>
+    {%- if pdf_ada and jawab and jawab.halaman %} <button type="button" class="ke-halaman" data-ke-halaman="{{ jawab.halaman }}" aria-label="Tampilkan halaman {{ jawab.halaman }} di PDF">hal. {{ jawab.halaman }}</button>{% endif %}</h2>
+  <p class="status-butir">{{ lencana(kelas, kelas if kelas == 'override' else r.status) }}</p>
+  {% if r.flag %}{{ daftar_flag(r.flag) }}{% endif %}
+  <dl class="skor">
+    <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
+    <div><dt>Confidence</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>
+    <div><dt>Skor akhir</dt><dd>{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</dd></div>
+  </dl>
+  {{ kriteria_bukti(krit, r.bukti, pdf_ada) }}
+  <h3>Feedback</h3>
+  <p class="feedback-tinjau">{{ (r.feedback_override if r.feedback_override is not none else r.feedback) or '-' }}</p>
+  <details class="teks-jawaban"{% if not pdf_ada %} open{% endif %}>
+    <summary><h3>Jawaban mahasiswa</h3> <span class="redup kecil">teks hasil ekstraksi</span></summary>
+    {{ jawaban_mahasiswa(jawab, r.butir_id) }}
+  </details>
+</section>
+
+<nav class="bilah-tinjau" aria-label="Keputusan butir">
+  <p class="bt-total progres-ringkas" aria-hidden="true">{{ i }}/{{ jumlah }}</p>
+  <form class="aksi-tinjau" method="post" action="/tinjau/{{ batch.id }}/{{ lap.id }}/{{ r.butir_id }}" data-antrean-form>
+    <input type="hidden" name="i" value="{{ i }}">
+    <button class="utama" type="submit" name="aksi" value="terima" data-aksi="terima">Terima{% if r.skor_akhir is not none %} {{ '%.2f'|format(r.skor_akhir) }}{% endif %} <kbd aria-hidden="true">Enter</kbd></button>
+    <label class="skor-tinjau">Skor override (0 sampai {{ bt_bobot }})
+      <input name="skor" inputmode="decimal" autocomplete="off" data-skor-tinjau></label>
+    <button class="sekunder" type="submit" name="aksi" value="override" data-aksi="override">Override</button>
+    <button class="sekunder" type="submit" name="aksi" value="lewati" data-aksi="lewati" formnovalidate>Lewati <kbd aria-hidden="true">s</kbd></button>
+    <a class="tombol" href="/batch/{{ batch.id }}" data-keluar>Keluar <kbd aria-hidden="true">q</kbd></a>
+  </form>
+</nav>
+</div>
+</div>
+{%- endif %}
+{% endblock %}
+{% block skrip_vendor %}{% if sebagai == "butir" and pdf_ada %}
+<script type="module" src="/static/penampil.js"></script>{% endif %}{% endblock %}

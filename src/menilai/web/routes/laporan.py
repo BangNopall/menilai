@@ -70,6 +70,17 @@ def _skor_tampil(r) -> str:
     return f"{r['skor_akhir']:.2f}".rstrip("0").rstrip(".")
 
 
+def validasi_skor(skor: str, bobot: float) -> float:
+    """Skor override dari form: angka (koma desimal boleh) dalam 0..bobot, selain itu 400. Dipakai juga antrean tinjau."""
+    try:
+        nilai = _bisa_float(skor)
+    except ValueError:
+        raise HTTPException(400, "skor harus angka")
+    if not 0 <= nilai <= bobot:
+        raise HTTPException(400, f"skor harus 0..{bobot:g}")
+    return nilai
+
+
 def _butir_ada(s, laporan_id: int, butir_id: str):
     lap, batch, rubrik = _lap_rubrik(s, laporan_id)
     bt = next((b for b in rubrik.semua_butir() if b.id == butir_id), None)
@@ -84,14 +95,7 @@ def override(request: Request, laporan_id: int, butir_id: str, skor: str = Form(
              feedback: str = Form(""), disetujui: str = Form("")):
     s = request.app.state
     bt, row = _butir_ada(s, laporan_id, butir_id)
-    nilai = None
-    if skor.strip():
-        try:
-            nilai = _bisa_float(skor)
-        except ValueError:
-            raise HTTPException(400, "skor harus angka")
-        if not 0 <= nilai <= bt.bobot:
-            raise HTTPException(400, f"skor harus 0..{bt.bobot:g}")
+    nilai = validasi_skor(skor, bt.bobot) if skor.strip() else None
     if disetujui and nilai is None and row["skor_akhir"] is None:
         raise HTTPException(400, "butir belum bernilai; isi skor override untuk menyetujui")
     efektif = row["feedback_override"] if row["feedback_override"] is not None else row["feedback"]

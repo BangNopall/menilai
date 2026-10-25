@@ -1,0 +1,9 @@
+{#- Daftar flag dengan penjelasan (konteks: penjelasan_flag). Impor dengan `with context`. -#}
+{% from "_lencana.html" import lencana %}
+{%- macro daftar_flag(flag) -%}
+<ul class="daftar-flag">
+  {%- for f in flag %}{% set jelas = penjelasan_flag.get(f) %}
+  <li>{{ lencana('flag', f, jelas) }}{% if jelas %} <span class="penjelasan-flag">{{ jelas }}</span>{% endif %}</li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}

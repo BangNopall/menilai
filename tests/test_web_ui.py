@@ -382,7 +382,7 @@ def test_nav_memuat_enam_menu(client):
         assert m, f"menu {label} tidak ada"
         posisi.append(m.start())
         atribut = m.group(2)
-        if label in ("Batch", "Rubrik", "Kalibrasi", "Sistem"):  # halaman sudah ada: tautan biasa
+        if label in ("Batch", "Tinjau", "Rubrik", "Kalibrasi", "Sistem"):  # halaman sudah ada: tautan biasa
             assert m.group(1) == "a" and f'href="{href}"' in atribut, label
         else:  # belum ada halamannya: tidak bisa diklik ke 404, tetapi rutenya tercatat
             assert "href=" not in atribut and 'aria-disabled="true"' in atribut, label

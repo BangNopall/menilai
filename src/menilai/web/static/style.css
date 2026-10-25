@@ -771,3 +771,15 @@ ul.bukti li { margin: .15rem 0; }
   .pdf-alat { gap: .3rem .6rem; padding: .35rem .5rem; }
   .pdf-lebar { display: none; }
 }
+
+/* ---------- antrean tinjau (Task 15): satu butir per layar ---------- */
+.progres { margin: 0; font-variant-numeric: tabular-nums lining-nums; color: var(--tinta-redup); }
+.progres b { color: var(--tinta); font-size: var(--t1); }
+.aksi-tinjau { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .75rem; margin-left: auto; }
+.skor-tinjau { display: flex; flex-direction: column; gap: .15rem; font-size: var(--t-1); }
+.skor-tinjau input { width: 6rem; }
+.progres-ringkas { color: var(--tinta-redup); }
+.tinjau-selesai { font-size: var(--t1); }
+.feedback-tinjau { white-space: pre-wrap; margin: 0 0 1rem; }
+.aksi-tinjau kbd { margin-left: .25rem; }
+@media (max-width: 600px) { .aksi-tinjau { margin-left: 0; } }

@@ -353,12 +353,11 @@ def review(
     if bid is None:
         typer.echo("Belum ada batch")
         raise typer.Exit(1)
-    bobot = {b.id: b.bobot for b in semua[modul].semua_butir()}
-    antre = store.antrean_review(bid)
+    antre = operasi.antrean_tinjau(store, semua[modul], bid)
     typer.echo(f"{len(antre)} butir perlu ditinjau")
     for i, r in enumerate(antre, 1):
         typer.echo(f"\n[{i}/{len(antre)}] {r['nim']} {r['nama']} butir {r['butir_id']} "
-                   f"(maks {bobot.get(r['butir_id'])})")
+                   f"(maks {r['bobot']})")
         typer.echo(f"  skor otomatis: {r['skor_otomatis']}  confidence: {r['confidence']}  status: {r['status']}")
         typer.echo(f"  flag: {', '.join(r['flag']) or '-'}")
         for bk in r["bukti"]:
@@ -382,8 +381,8 @@ def review(
             except ValueError:
                 typer.echo("  Masukan tidak dikenali")
                 continue
-            if not 0 <= v <= bobot.get(r["butir_id"], 0):
-                typer.echo(f"  Skor harus 0..{bobot.get(r['butir_id'])}")
+            if not 0 <= v <= (r["bobot"] or 0):
+                typer.echo(f"  Skor harus 0..{r['bobot']}")
                 continue
             store.set_override(r["laporan_id"], r["butir_id"], v, None, True)
             break

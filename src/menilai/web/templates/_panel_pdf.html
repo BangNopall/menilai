@@ -1,0 +1,34 @@
+{#- Panel PDF + pembagi, dipakai detail.html dan tinjau.html. Konteks: pdf_url, halaman_awal, tanpa_halaman,
+    ada_halaman, batch, perintah. Dimuat bersama static/penampil.js. -#}
+<div class="panel-pdf" id="panel-pdf" role="region" aria-label="PDF laporan">
+  <div class="pdf-alat" data-pdf-alat hidden>
+    <div class="pdf-kelompok" role="group" aria-label="Halaman PDF">
+      <button type="button" class="pdf-tombol" data-pdf-sebelum aria-label="Halaman sebelumnya">&lsaquo;</button>
+      <label class="pdf-hal"><span class="visually-hidden">Nomor halaman</span>
+        <input type="number" inputmode="numeric" min="1" value="{{ halaman_awal }}" data-pdf-halaman></label>
+      <span class="pdf-total" data-pdf-total>/ ?</span>
+      <button type="button" class="pdf-tombol" data-pdf-berikut aria-label="Halaman berikutnya">&rsaquo;</button>
+    </div>
+    <div class="pdf-kelompok" role="group" aria-label="Perbesaran">
+      <button type="button" class="pdf-tombol" data-pdf-zoom-keluar aria-label="Perkecil">&minus;</button>
+      <output class="pdf-zoom" data-pdf-zoom aria-live="polite">100%</output>
+      <button type="button" class="pdf-tombol" data-pdf-zoom-masuk aria-label="Perbesar">+</button>
+      <button type="button" class="pdf-tombol pdf-lebar" data-pdf-lebar aria-pressed="true">Lebar halaman</button>
+    </div>
+    <form class="pdf-cari" role="search" data-pdf-cari-form>
+      <label class="visually-hidden" for="pdf-cari">Cari teks di PDF</label>
+      <input id="pdf-cari" type="search" placeholder="Cari di PDF" autocomplete="off" data-pdf-cari>
+      <button type="submit" class="pdf-tombol">Cari</button>
+      <span class="pdf-hasil" data-pdf-hasil role="status"></span>
+    </form>
+  </div>
+  {%- if tanpa_halaman %}
+  <div class="catatan-halaman" role="note"><p>{% if ada_halaman %}Sebagian butir dinilai sebelum tautan halaman disimpan, jadi butir itu belum bisa melompat ke jawabannya.{% else %}Laporan ini dinilai sebelum tautan halaman disimpan, jadi PDF dibuka di halaman 1 dan butir belum bisa melompat ke jawabannya.{% endif %} Untuk mengisi tautan halaman tanpa mengubah nilai, lanjutkan <a href="/batch/{{ batch.id }}">batch {{ batch.id }}</a> dengan tombol <b>Lanjutkan</b>, atau dengan perintah terminal di bawah bila tombol itu tidak ada (batch sudah selesai).</p>
+    <details><summary>Perintah terminal</summary><code>{{ perintah }}</code></details></div>
+  {%- endif %}
+  <div id="penampil-pdf" class="penampil-pdf" data-src="{{ pdf_url }}" data-halaman-awal="{{ halaman_awal }}" tabindex="0" aria-label="Halaman PDF laporan">
+    <p class="pdf-status" data-pdf-status role="status">Memuat PDF...</p>
+  </div>
+</div>
+<div class="pembagi" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panel-pdf"
+     aria-label="Lebar panel PDF" aria-valuemin="25" aria-valuemax="75" aria-valuenow="55" data-pembagi></div>
