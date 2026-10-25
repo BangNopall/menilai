@@ -1,0 +1,90 @@
+"""Pabrik aplikasi FastAPI: middleware, state bersama, dan pemasangan router."""
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from menilai.jobs import JobManager
+from menilai.penilai import Penilai
+from menilai.rubrik import Rubrik
+from menilai.store import Store
+from menilai.web.keamanan import _cek_origin, _host_ok
+from menilai.web.routes import batch, laporan, rubrik
+from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, HERE, _MODEL_OK,
+                              PESAN_TERPUTUS, perintah_lanjut)
+
+
+def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
+               penilai_factory: Callable[..., Penilai], log_dir: Path | None = None,
+               daftar_model: Callable[[], list[str]] | None = None,
+               jam: Callable[[], float] = time.monotonic,
+               jobs: JobManager | None = None) -> FastAPI:
+    kerja = Path(kerja)
+    log_dir = Path(log_dir) if log_dir is not None else kerja.parent / "log"
+    app = FastAPI(title="MENILAI", docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(_cek_origin)])
+
+    @app.middleware("http")
+    async def _host_allowlist(request: Request, call_next):
+        if not _host_ok(request.headers.get("host", "")):
+            return PlainTextResponse("Host tidak diizinkan", status_code=400)
+        return await call_next(request)
+
+    data_dir = kerja.parent
+    store.tandai_terputus(lambda b: PESAN_TERPUTUS.format(perintah=perintah_lanjut(b, data_dir)))
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    env = Environment(loader=FileSystemLoader(HERE / "templates"),
+                      autoescape=select_autoescape(["html"]))
+    templates = Jinja2Templates(env=env)
+
+    # Daftar model agy di-cache sebentar supaya halaman tidak memanggil agy tiap dimuat.
+    cache_model: dict = {"sampai": None, "isi": [], "menyegarkan": False}
+    kunci_model = threading.Lock()
+
+    def model_tersedia() -> list[str]:
+        """Kunci hanya menjaga entri cache; daftar_model() (bisa puluhan detik) dipanggil di luar kunci.
+        Satu pemanggil menyegarkan, yang lain langsung memakai nilai lama (atau kosong = fallback)."""
+        if daftar_model is None:
+            return []
+        with kunci_model:
+            if cache_model["sampai"] is not None and jam() < cache_model["sampai"]:
+                return cache_model["isi"]
+            if cache_model["menyegarkan"]:
+                return cache_model["isi"]
+            cache_model["menyegarkan"] = True
+        try:
+            try:
+                isi = [m for m in daftar_model() if isinstance(m, str) and _MODEL_OK.match(m)]
+            except Exception:
+                isi = []
+        finally:
+            with kunci_model:
+                cache_model["menyegarkan"] = False
+        with kunci_model:
+            # sukses 60 s; gagal/kosong hanya 10 s agar cepat pulih
+            cache_model.update(sampai=jam() + (CACHE_MODEL_DETIK if isi else CACHE_MODEL_GAGAL_DETIK), isi=isi)
+        return isi
+
+    def render(request: Request, name: str, status_code: int = 200, **ctx):
+        return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+    s = app.state
+    s.store, s.rubrics, s.kerja = store, rubrics, kerja
+    s.data_dir, s.log_dir = data_dir, log_dir
+    s.penilai_factory = penilai_factory
+    s.jobs = jobs if jobs is not None else JobManager(store, log_dir)
+    s.progres, s.kunci = {}, threading.Lock()
+    s.render, s.model_tersedia = render, model_tersedia
+
+    app.include_router(batch.router)
+    app.include_router(laporan.router)
+    app.include_router(rubrik.router)
+    return app
