@@ -715,7 +715,7 @@ def test_panel_log_ada_dan_terhubung_ke_rute_log(ctx):
 
 def test_tabel_dalam_wadah_gulir_dengan_kolom_sticky_kelas(ctx):
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
-    assert re.search(r'<div class="gulir"[^>]*>\s*<table class="nilai"', t)
+    assert re.search(r'<div class="gulir gulir-tabel"[^>]*>\s*<table class="nilai"', t)
     assert re.search(r'<th[^>]*class="[^"]*kol-nim', t) and re.search(r'<th[^>]*class="[^"]*kol-nama', t)
     assert len(re.findall(r'<td class="[^"]*kol-nim', t)) == 5
     assert len(re.findall(r'<td class="[^"]*kol-nama', t)) == 5
@@ -725,7 +725,7 @@ def test_tabel_dalam_wadah_gulir_dengan_kolom_sticky_kelas(ctx):
         assert aturan, kol
         assert "position: sticky" in aturan.group(1) and "left:" in aturan.group(1)
     assert re.search(r"\.nilai thead\s*\{[^}]*position: sticky", css)
-    assert re.search(r"\.gulir\s*\{[^}]*overflow: auto", css)
+    assert re.search(r"\.gulir-tabel\s*\{[^}]*overflow: auto", css)
 
 
 def test_batch_tanpa_laporan_menampilkan_keadaan_kosong_dengan_petunjuk(ctx):

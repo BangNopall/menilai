@@ -305,3 +305,19 @@ def test_hover_baris_tidak_menghapus_isian_status_sel():
         # sel sasaran (bagian terakhir) wajib mengecualikan sel berkelas status st-*
         target = s.split()[-1]
         assert target.startswith("td") and ':not([class*="st-"])' in target, s
+
+
+def test_gulir_riwayat_batch_tidak_memakai_tinggi_maksimum(tmp_path):
+    """max-height/overflow:auto untuk header sticky hanya untuk tabel nilai (.gulir-tabel),
+    bukan .gulir polos yang juga dipakai daftar riwayat batch."""
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+    tinggi = [sel for sel, isi in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if "max-height" in isi]
+    for sel in tinggi:
+        for s in sel.split(","):
+            assert not re.search(r"\.gulir(?![\w-])", s.strip()), f"max-height mengenai .gulir polos: {s.strip()}"
+    assert any(".gulir-tabel" in sel for sel in tinggi), ".gulir-tabel harus punya max-height"
+    c, st = _c(tmp_path)
+    st.set_batch_status(st.buat_batch(2, "m"), "selesai")
+    t = c.get("/").text
+    wadah = re.search(r'<div class="(gulir[^"]*)"', t)
+    assert wadah and wadah.group(1) == "gulir", wadah and wadah.group(1)

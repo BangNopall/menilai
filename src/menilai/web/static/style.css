@@ -264,10 +264,10 @@ table { border-collapse: collapse; }
 .polos thead th { font-size: var(--t-1); color: var(--tinta-redup); font-weight: 600; border-bottom: 2px solid var(--garis-kuat); }
 .angka { text-align: right !important; font-variant-numeric: tabular-nums; }
 .bag-baris th { background: var(--kertas); color: var(--tinta); font-weight: 650; }
-.gulir {
-  overflow: auto; max-height: max(24rem, calc(100dvh - 9rem)); overscroll-behavior-x: contain;
-  border: 1px solid var(--garis); border-radius: var(--r-lembar); background: var(--lembar);
-}
+.gulir { overflow-x: auto; border: 1px solid var(--garis); border-radius: var(--r-lembar); background: var(--lembar); }
+/* tabel nilai: wadah menggulir dua arah dengan tinggi maksimum supaya thead sticky bekerja di dalamnya;
+ * .gulir polos (riwayat batch) tetap seperti semula */
+.gulir-tabel { overflow: auto; max-height: max(24rem, calc(100dvh - 9rem)); overscroll-behavior-x: contain; }
 /* separate + spacing 0: border sel ikut bergerak bersama sel sticky (collapse tidak) */
 .nilai { width: 100%; font-size: .9rem; border-collapse: separate; border-spacing: 0; --lebar-nim: 10rem; }
 .nilai th, .nilai td { padding: .3rem .5rem; border-bottom: 1px solid var(--garis); text-align: center; vertical-align: top; }
