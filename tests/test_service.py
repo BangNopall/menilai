@@ -1,4 +1,5 @@
 import shutil
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -385,13 +386,31 @@ def test_grade_folder_menyimpan_jawaban_untuk_ui(rubrics, store, tmp_path):
 def test_service_meneruskan_halaman_ke_store(rubrics, store, tmp_path):
     d = tmp_path / "in"
     d.mkdir()
-    _modul2(d)
+    pdf_modul2(d / f"{NIM}_a.pdf")  # builder sintetis: halaman deterministik
     bid = grade_folder(d, 2, store, _fake(rubrics[2]), rubrics, tmp_path / "kerja", "m", jobs=1)
     lid = store.laporan_batch(bid)[0]["id"]
     j = store.jawaban_laporan(lid)
     hal = [v["halaman"] for k, v in sorted(j.items()) if v["terpetakan"]]
     assert hal and all(isinstance(h, int) and h >= 1 for h in hal)
-    assert len(set(hal)) > 1  # jawaban tersebar di beberapa halaman
+    # sampul hal. 1; t1..t8 masing-masing satu halaman (2..9); soal latihan l1..l3 di hal. 10
+    assert {k: v["halaman"] for k, v in j.items() if k.startswith("t")} == {f"t{i}": i + 1 for i in range(1, 9)}
+
+
+def test_resume_mengisi_halaman_null_tanpa_mengubah_teks_dan_skor(rubrics, store, tmp_path):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    fake = _fake(rubrics[2])
+    bid = _run(d, tmp_path, store, rubrics, fake)
+    lid = store.laporan_batch(bid)[0]["id"]
+    sebelum = store.jawaban_laporan(lid)
+    skor = [(r["butir_id"], r["skor_otomatis"]) for r in store.butir_laporan(lid)]
+    with sqlite3.connect(store.path) as c:
+        c.execute("UPDATE jawaban SET halaman=NULL")
+    _run(d, tmp_path, store, rubrics, fake, batch_id=bid)
+    assert store.jawaban_laporan(lid) == sebelum
+    assert [(r["butir_id"], r["skor_otomatis"]) for r in store.butir_laporan(lid)] == skor
+    assert any(v["halaman"] for v in sebelum.values())
 
 
 # --- final fix wave: C1/I1 lengkap & total_sementara, I2/I3/I4/I7, M-sel -------------

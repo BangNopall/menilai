@@ -322,6 +322,14 @@ class Store:
                 "gambar=excluded.gambar, terpetakan=excluded.terpetakan, halaman=excluded.halaman",
                 (laporan_id, butir_id, teks, json.dumps(gambar), int(terpetakan), halaman))
 
+    def isi_halaman_jawaban(self, laporan_id: int, butir_id: str, halaman: int | None) -> None:
+        """Backfill halaman untuk jawaban lama (NULL); tidak pernah menimpa nilai yang sudah ada."""
+        if halaman is None:
+            return
+        with self._tx() as c:
+            c.execute("UPDATE jawaban SET halaman=? WHERE laporan_id=? AND butir_id=? AND halaman IS NULL",
+                      (halaman, laporan_id, butir_id))
+
     def jawaban_laporan(self, laporan_id: int) -> dict[str, dict]:
         with self._read() as c:
             rows = c.execute("SELECT * FROM jawaban WHERE laporan_id=?", (laporan_id,)).fetchall()

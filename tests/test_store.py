@@ -194,6 +194,21 @@ def test_jawaban_menyimpan_halaman(st):
     assert st.jawaban_laporan(lap)["1.1"]["halaman"] == 5
 
 
+def test_isi_halaman_jawaban_hanya_mengisi_null(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    st.simpan_jawaban(lap, "1.1", "t1", ["g.png"], True)
+    st.simpan_jawaban(lap, "1.2", "t2", [], True, halaman=4)
+    st.simpan_jawaban(lap, "1.3", "t3", [], False)
+    st.isi_halaman_jawaban(lap, "1.1", 3)
+    st.isi_halaman_jawaban(lap, "1.2", 9)      # tidak menimpa
+    st.isi_halaman_jawaban(lap, "1.3", None)   # no-op
+    st.isi_halaman_jawaban(lap, "zzz", 2)      # baris tak ada: tanpa error
+    j = st.jawaban_laporan(lap)
+    assert j["1.1"] == {"teks": "t1", "gambar": ["g.png"], "terpetakan": True, "halaman": 3}
+    assert j["1.2"]["halaman"] == 4 and j["1.3"]["halaman"] is None and "zzz" not in j
+
+
 def test_migrasi_menambah_kolom_halaman_pada_db_lama(tmp_path):
     p = tmp_path / "lama.db"
     with sqlite3.connect(p) as c:
