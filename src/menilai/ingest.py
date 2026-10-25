@@ -75,6 +75,12 @@ def _dir_unik(path: Path) -> str:
     return f"{_slug(path.name)}-{h}"
 
 
+def pdf_konversi(path: Path, kerja: Path) -> Path:
+    """Lokasi PDF hasil konversi DOCX (dipakai ingest_docx dan penyaji dokumen web)."""
+    path = Path(path)
+    return Path(kerja) / ("docx-" + _dir_unik(path)) / f"{_slug(path.stem)}.pdf"
+
+
 def _nama_dari_cover(teks_cover: str) -> tuple[str | None, str | None]:
     baris = [b.strip() for b in teks_cover.splitlines()]
     for i, b in enumerate(baris):
@@ -165,9 +171,9 @@ def ingest_docx(path: Path, kerja: Path) -> Dokumen:
         if r.returncode != 0 or not hasil:
             raise GagalIngest("Konversi DOCX ke PDF gagal; ekspor ke PDF secara manual")
         kerja_p = Path(kerja)
-        konv = kerja_p / ("docx-" + _dir_unik(path))
+        pdf = pdf_konversi(path, kerja_p)
+        konv = pdf.parent
         konv.mkdir(parents=True, exist_ok=True)
-        pdf = konv / f"{_slug(path.stem)}.pdf"
         shutil.copy(hasil[0], pdf)
     d = ingest_pdf(pdf, konv)
     d.path = path
