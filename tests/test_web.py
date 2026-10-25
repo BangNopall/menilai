@@ -385,7 +385,9 @@ def test_detail_jawaban_belum_tersimpan_vs_tidak_terpetakan(ctx):
     _butir(st, lap, ids[1], 1.0)
     st.simpan_jawaban(lap, ids[1], "", [], False)
     t = ctx["client"].get(f"/laporan/{lap}").text
-    assert "Dinilai sebelum penyimpanan jawaban; nilai ulang batch ini." in t
+    # melanjutkan batch menyisipkan baris jawaban yang hilang (service), jadi sarannya "lanjutkan"
+    assert "Dinilai sebelum penyimpanan jawaban; lanjutkan batch ini untuk mengisinya." in t
+    assert "nilai ulang batch ini" not in t
     assert "Butir tidak ditemukan di laporan." in t
     assert t.count("Butir tidak ditemukan di laporan.") == 1
     assert t.count("Dinilai sebelum penyimpanan jawaban") == len(ids) - 1
@@ -966,3 +968,15 @@ def test_bukti_memuat_data_kutipan_ter_escape(ctx, rubrics):
     li = re.search(r'<li [^>]*data-kutipan="([^"]*)"[^>]*>', _bagian(t, ids[0]))
     assert li and li.group(1) == esc
     assert re.search(r'<li [^>]*data-kutipan="[^"]*"[^>]*>\s*<button type="button"', _bagian(t, ids[0]))
+
+
+def test_catatan_halaman_sebagian_tidak_mengklaim_halaman_1(ctx, rubrics):
+    lid, _ = _ctx_pdf(ctx, rubrics, halaman=(3, None))
+    t = ctx["client"].get(f"/laporan/{lid}").text
+    assert 'data-halaman-awal="3"' in t
+    assert "tautan halaman" in t and "Sebagian butir" in t
+    assert "dibuka di halaman 1" not in t
+    lid, _ = _ctx_pdf(ctx, rubrics, halaman=(None, None))
+    t = ctx["client"].get(f"/laporan/{lid}").text
+    assert "dibuka di halaman 1" in t and "Sebagian butir" not in t
+    assert "aria-keyshortcuts=\"Page" not in t

@@ -670,6 +670,9 @@ def test_penampil_js_kontrak():
     for kunci in ('"ArrowLeft"', '"ArrowRight"', "aria-valuenow"):
         assert kunci in js, kunci
     assert "prefers-reduced-motion" in js
+    # fix round 1: skala tak berubah tidak membatalkan render; sorot terbaru menang; galat render ditandai
+    assert "Math.abs(baru - zoom) > 1e-4" in js and "tokenSorot" in js and "h.gagal !== s" in js
+    assert "details.teks-jawaban" in js and "perlu dicek" in js
 
 
 def test_css_ruang_tinjau_dan_coretan_margin():

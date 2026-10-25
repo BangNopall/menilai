@@ -19,11 +19,11 @@
 <div class="panel-pdf" id="panel-pdf" role="region" aria-label="PDF laporan">
   <div class="pdf-alat" data-pdf-alat hidden>
     <div class="pdf-kelompok" role="group" aria-label="Halaman PDF">
-      <button type="button" class="pdf-tombol" data-pdf-sebelum aria-label="Halaman sebelumnya" aria-keyshortcuts="PageUp">&lsaquo;</button>
+      <button type="button" class="pdf-tombol" data-pdf-sebelum aria-label="Halaman sebelumnya">&lsaquo;</button>
       <label class="pdf-hal"><span class="visually-hidden">Nomor halaman</span>
         <input type="number" inputmode="numeric" min="1" value="{{ halaman_awal }}" data-pdf-halaman></label>
       <span class="pdf-total" data-pdf-total>/ ?</span>
-      <button type="button" class="pdf-tombol" data-pdf-berikut aria-label="Halaman berikutnya" aria-keyshortcuts="PageDown">&rsaquo;</button>
+      <button type="button" class="pdf-tombol" data-pdf-berikut aria-label="Halaman berikutnya">&rsaquo;</button>
     </div>
     <div class="pdf-kelompok" role="group" aria-label="Perbesaran">
       <button type="button" class="pdf-tombol" data-pdf-zoom-keluar aria-label="Perkecil">&minus;</button>
@@ -39,7 +39,7 @@
     </form>
   </div>
   {%- if tanpa_halaman %}
-  <div class="catatan-halaman" role="note"><p>Laporan ini dinilai sebelum tautan halaman disimpan, jadi PDF dibuka di halaman 1 dan butir belum bisa melompat ke jawabannya. Untuk mengisi tautan halaman tanpa mengubah nilai, lanjutkan <a href="/batch/{{ batch.id }}">batch {{ batch.id }}</a> dengan tombol <b>Lanjutkan</b>, atau dengan perintah terminal di bawah bila tombol itu tidak ada (batch sudah selesai).</p>
+  <div class="catatan-halaman" role="note"><p>{% if ada_halaman %}Sebagian butir dinilai sebelum tautan halaman disimpan, jadi butir itu belum bisa melompat ke jawabannya.{% else %}Laporan ini dinilai sebelum tautan halaman disimpan, jadi PDF dibuka di halaman 1 dan butir belum bisa melompat ke jawabannya.{% endif %} Untuk mengisi tautan halaman tanpa mengubah nilai, lanjutkan <a href="/batch/{{ batch.id }}">batch {{ batch.id }}</a> dengan tombol <b>Lanjutkan</b>, atau dengan perintah terminal di bawah bila tombol itu tidak ada (batch sudah selesai).</p>
     <details><summary>Perintah terminal</summary><code>{{ perintah }}</code></details></div>
   {%- endif %}
   <div id="penampil-pdf" class="penampil-pdf" data-src="{{ pdf_url }}" data-halaman-awal="{{ halaman_awal }}" tabindex="0" aria-label="Halaman PDF laporan">
@@ -97,7 +97,7 @@
       {% elif x.jawab %}
         <p class="redup">Butir tidak ditemukan di laporan.</p>
       {% else %}
-        <p class="redup">Dinilai sebelum penyimpanan jawaban; nilai ulang batch ini.</p>
+        <p class="redup">Dinilai sebelum penyimpanan jawaban; lanjutkan batch ini untuk mengisinya.</p>
       {% endif %}
     </details>
     <div class="kanan-pane">

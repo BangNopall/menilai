@@ -168,7 +168,11 @@ def grade_folder(
         sudah = {r["butir_id"] for r in store.butir_laporan(lid) if r["status"] in SELESAI}
         for bid, jw in jawab.items():
             if bid in sudah:
-                store.isi_halaman_jawaban(lid, bid, jw.halaman)  # backfill laporan lama; teks/skor tetap
+                # backfill laporan lama: baris jawaban yang hilang disisipkan, halaman NULL diisi;
+                # teks yang sudah ada dan skor tidak pernah ditimpa
+                store.sisip_jawaban_bila_tiada(lid, bid, jw.teks, [_rel(g, kerja) for g in jw.gambar],
+                                               jw.terpetakan, halaman=jw.halaman)
+                store.isi_halaman_jawaban(lid, bid, jw.halaman)
                 continue  # resume: jawaban yang sudah dinilai tidak ditimpa
             store.simpan_jawaban(lid, bid, jw.teks, [_rel(g, kerja) for g in jw.gambar], jw.terpetakan,
                                  halaman=jw.halaman)
