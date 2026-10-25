@@ -337,6 +337,8 @@ class Store:
                                 "terpetakan": bool(r["terpetakan"]), "halaman": r["halaman"]} for r in rows}
 
     def get_laporan(self, laporan_id: int) -> dict | None:
+        if not -(2**63) <= laporan_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada
+            return None
         rows = self._all("SELECT * FROM laporan WHERE id=?", (laporan_id,))
         return rows[0] if rows else None
 

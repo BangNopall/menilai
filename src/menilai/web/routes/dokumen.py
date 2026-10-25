@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from menilai.dokumen import cari_pdf
+from menilai.dokumen import ALASAN_HILANG, cari_pdf
 
 router = APIRouter()
 
@@ -24,7 +26,11 @@ def sajikan(request: Request, laporan_id: int):
     path, alasan = cari_pdf(lap, batch, s.kerja)
     if path is None:
         return _tolak(alasan)
+    try:
+        st = os.stat(path)  # berkas bisa hilang sejak pengecekan: jawab 404, bukan 500
+    except OSError:
+        return _tolak(ALASAN_HILANG)
     # FileResponse menangani Range (206) sendiri; tanpa cache agar PDF yang diganti langsung terlihat.
-    return FileResponse(path, media_type="application/pdf",
+    return FileResponse(path, stat_result=st, media_type="application/pdf",
                         headers={"Accept-Ranges": "bytes", "Content-Disposition": "inline",
                                  "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
