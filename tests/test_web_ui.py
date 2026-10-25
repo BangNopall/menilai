@@ -608,3 +608,72 @@ def test_waktu_job_ditampilkan_lokal():
     utc = datetime(2026, 10, 25, 17, 44, tzinfo=timezone.utc)
     assert waktu_lokal(utc.isoformat()) == utc.astimezone().strftime("%d/%m/%Y %H.%M")
     assert waktu_lokal(None) == "" and waktu_lokal("bukan-waktu") == "bukan-waktu"
+
+
+# ---- Task 14 (web terpusat): penampil PDF ----
+PDFJS = WEB / "static" / "vendor" / "pdfjs"
+PENAMPIL_JS = WEB / "static" / "penampil.js"
+
+
+def test_vendor_pdfjs_terlayani_dengan_tipe_javascript(client):
+    for nama in ("pdf.min.mjs", "pdf.worker.min.mjs"):
+        r = client.get(f"/static/vendor/pdfjs/{nama}")
+        assert r.status_code == 200, nama
+        assert r.headers["content-type"].split(";")[0] == "text/javascript", nama
+    lisensi = (PDFJS / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "Apache License" in lisensi and "Version 2.0" in lisensi
+    assert re.search(r"pdfjs-dist@\d+\.\d+\.\d+", lisensi)
+    for nama in ("pdf.min.mjs", "pdf.worker.min.mjs"):
+        assert re.search(r"\b[0-9a-f]{64}\s+" + re.escape(nama), lisensi), f"sha256 {nama}"
+
+
+def test_mjs_dilayani_sebagai_javascript_walau_mimetypes_sistem_tidak_mengenalnya(tmp_path, monkeypatch):
+    import mimetypes
+    db = mimetypes.MimeTypes()
+    db.types_map[True].pop(".mjs", None)  # mis. Windows/Linux lama dengan registri tanpa .mjs
+    monkeypatch.setattr(mimetypes, "_db", db)
+    assert mimetypes.guess_type("a.mjs")[0] is None
+    rubrics = muat_semua(ROOT / "rubrics")
+    st = Store(tmp_path / "m.db")
+    (tmp_path / "kerja").mkdir()
+    c = TestClient(create_app(st, rubrics, tmp_path / "kerja", lambda m: FakePenilai({})), base_url="http://localhost")
+    r = c.get("/static/vendor/pdfjs/pdf.min.mjs")
+    assert r.headers["content-type"].split(";")[0] == "text/javascript"
+
+
+def test_vendor_pdfjs_tidak_memuat_aset_luar():
+    # pdf.js hanya memakai URL sebagai basis parser URL, namespace XML/XFA, dan teks lisensi; tidak ada unduhan
+    boleh = {"http://example.com", "https://foo.bar", "http://${t}", "http://${e}",
+             "http://www.apache.org/licenses/LICENSE-2.0", "http://www.w3.org/2000/svg",
+             "http://www.w3.org/1999/xhtml", "http://www.w3.org/1999/XSL/Transform",
+             "http://www.w3.org/2000/09/xmldsig#", "http://ns.adobe.com/xdp/", "http://ns.adobe.com/xdp/pdf/",
+             "http://ns.adobe.com/xfdf/", "http://ns.adobe.com/xmpmeta/"}
+    boleh |= {f"http://www.xfa.org/schema/{s}/" for s in (
+        "xci", "xdc", "xfa-connection-set", "xfa-data", "xfa-data/1.0", "xfa-form", "xfa-locale-set",
+        "xfa-source-set", "xfa-template")}
+    berkas = sorted(p.name for p in PDFJS.iterdir())
+    assert berkas == ["LICENSE.txt", "pdf.min.mjs", "pdf.worker.min.mjs"], berkas
+    for nama in ("pdf.min.mjs", "pdf.worker.min.mjs"):
+        url = set(re.findall(r"https?://[^\s\"'`)]+", (PDFJS / nama).read_text(encoding="utf-8")))
+        assert url <= boleh, (nama, url - boleh)
+
+
+def test_penampil_js_kontrak():
+    js = PENAMPIL_JS.read_text(encoding="utf-8")
+    assert 'workerSrc = "/static/vendor/pdfjs/pdf.worker.min.mjs"' in js
+    assert 'import("/static/vendor/pdfjs/pdf.min.mjs")' in js  # dinamis: gagal muat -> pesan, bukan modul mati
+    assert "window.Penampil" in js and "lompat" in js and "sorot" in js
+    assert "IntersectionObserver" in js and ".cancel()" in js  # render malas, tugas basi dibatalkan
+    assert "TextLayer" in js
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "outerHTML" not in js
+    assert re.search(r"try\s*\{[^}]*localStorage", js), "localStorage harus di dalam try"
+    for kunci in ('"ArrowLeft"', '"ArrowRight"', "aria-valuenow"):
+        assert kunci in js, kunci
+    assert "prefers-reduced-motion" in js
+
+
+def test_css_ruang_tinjau_dan_coretan_margin():
+    css = CSS.read_text(encoding="utf-8")
+    for sel in (".tinjau", ".panel-pdf", ".pembagi", ".coretan", ".textLayer", ".sorot"):
+        assert sel in css, sel
+    assert re.search(r"\.pembagi:focus-visible", css)

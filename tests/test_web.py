@@ -886,3 +886,83 @@ def test_form_override_meng_escape_input_dan_menolak_skor_di_luar_rentang(ctx, s
     t = c.get(f"/laporan/{la}").text
     assert '<script>alert("x")' not in t and "</textarea><script>" not in t
     assert "&lt;/textarea&gt;&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in t
+
+
+# ---- Task 14 (web terpusat): ruang kerja tinjau dengan penampil PDF ----
+def _ctx_pdf(ctx, rubrics, halaman=(3, None), bukti=("bukti-satu",), buat_pdf=True):
+    """Batch berfolder dengan satu laporan PDF nyata; butir b1/b2 memakai `halaman`."""
+    from tests.sintetis import pdf_modul2
+    st, ids = ctx["st"], [b.id for b in rubrics[2].semua_butir()]
+    folder = ctx["tmp"] / "laporan"
+    folder.mkdir(exist_ok=True)
+    if buat_pdf:
+        pdf_modul2(folder / "p.pdf")
+    bid = st.buat_batch(2, "model-x", folder=str(folder))
+    lid = st.simpan_laporan(bid, "777", "Pdf", "p.pdf", "dinilai")
+    for bt_id, hal in zip(ids[:2], halaman):
+        _butir(st, lid, bt_id, 4.0, bukti=list(bukti))
+        st.simpan_jawaban(lid, bt_id, "isi", [], True, halaman=hal)
+    return lid, ids
+
+
+def test_detail_memuat_penampil_dengan_src_dokumen(ctx, rubrics):
+    lid, _ = _ctx_pdf(ctx, rubrics)
+    t = ctx["client"].get(f"/laporan/{lid}").text
+    m = re.search(r'<div [^>]*id="penampil-pdf"[^>]*>', t)
+    assert m, "penampil tidak ada"
+    assert f'data-src="/dokumen/{lid}.pdf"' in m.group(0)
+    assert re.search(r'data-halaman-awal="\d+"', m.group(0))
+    assert '<script type="module" src="/static/penampil.js"></script>' in t
+    sep = re.search(r'<div [^>]*role="separator"[^>]*>', t)
+    assert sep and 'aria-orientation="vertical"' in sep.group(0) and "aria-valuenow=" in sep.group(0)
+    assert 'tabindex="0"' in sep.group(0)
+    for kontrol in ("data-pdf-zoom-masuk", "data-pdf-zoom-keluar", "data-pdf-lebar", "data-pdf-halaman",
+                    "data-pdf-sebelum", "data-pdf-berikut", "data-pdf-cari"):
+        assert kontrol in t, kontrol
+
+
+def test_butir_membawa_data_halaman(ctx, rubrics):
+    lid, ids = _ctx_pdf(ctx, rubrics, halaman=(3, 5))
+    t = ctx["client"].get(f"/laporan/{lid}").text
+    assert re.search(r'<section class="butir" id="b-' + ids[0] + r'"[^>]*data-halaman="3"', t)
+    assert re.search(r'<section class="butir" id="b-' + ids[1] + r'"[^>]*data-halaman="5"', t)
+    # halaman awal penampil = halaman butir pertama yang diketahui
+    assert 'data-halaman-awal="3"' in t
+    # skor untuk coretan margin dibawa section
+    assert re.search(r'id="b-' + ids[0] + r'"[^>]*data-skor="4"', t)
+    assert "tautan halaman" not in t  # semua butir terpetakan punya halaman: tanpa catatan
+
+
+def test_laporan_lama_tanpa_halaman_tidak_500_dan_ada_catatan(ctx, rubrics):
+    lid, ids = _ctx_pdf(ctx, rubrics, halaman=(None, None))
+    r = ctx["client"].get(f"/laporan/{lid}")
+    assert r.status_code == 200
+    t = r.text
+    assert 'data-halaman-awal="1"' in t
+    assert not re.search(r'id="b-' + ids[0] + r'"[^>]*data-halaman=', t)
+    assert "tautan halaman" in t and "Lanjutkan" in t
+    # laporan sangat lama tanpa baris jawaban sama sekali juga tidak 500
+    assert ctx["client"].get(f"/laporan/{ctx['lb']}").status_code == 200
+
+
+def test_pdf_hilang_menampilkan_pesan_bukan_penampil_kosong(ctx, rubrics):
+    lid, _ = _ctx_pdf(ctx, rubrics, buat_pdf=False)
+    t = ctx["client"].get(f"/laporan/{lid}").text
+    assert 'id="penampil-pdf"' not in t and "/static/penampil.js" not in t
+    assert "PDF tidak bisa ditampilkan" in t and "PDF sumber tidak ditemukan" in t
+    assert 'role="separator"' not in t
+    assert "Simpan" in t and 'name="skor"' in t  # panel nilai tetap utuh
+    # batch tanpa folder (fixture lama) juga memberi pesan, bukan penampil kosong
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert 'id="penampil-pdf"' not in t and "PDF tidak bisa ditampilkan" in t
+
+
+def test_bukti_memuat_data_kutipan_ter_escape(ctx, rubrics):
+    jahat = 'ssh user@host "<script>alert(5)</script>"'
+    lid, ids = _ctx_pdf(ctx, rubrics, bukti=(jahat,))
+    t = ctx["client"].get(f"/laporan/{lid}").text
+    assert "<script>alert(5)" not in t
+    esc = "ssh user@host &#34;&lt;script&gt;alert(5)&lt;/script&gt;&#34;"
+    li = re.search(r'<li [^>]*data-kutipan="([^"]*)"[^>]*>', _bagian(t, ids[0]))
+    assert li and li.group(1) == esc
+    assert re.search(r'<li [^>]*data-kutipan="[^"]*"[^>]*>\s*<button type="button"', _bagian(t, ids[0]))
