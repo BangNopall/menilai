@@ -18,7 +18,7 @@ from menilai.rubrik import Rubrik
 from menilai.store import Store
 from menilai.web.keamanan import _cek_origin, _host_ok
 from menilai.web.routes import batch, laporan, rubrik
-from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, HERE, _MODEL_OK,
+from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, FITUR_AKTIF, HERE, _MODEL_OK,
                               PESAN_TERPUTUS, perintah_lanjut)
 
 
@@ -43,6 +43,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       autoescape=select_autoescape(["html"]))
+    env.globals["fitur_aktif"] = dict(FITUR_AKTIF)  # salinan per app: tes bisa menyalakan menu
     templates = Jinja2Templates(env=env)
 
     # Daftar model agy di-cache sebentar supaya halaman tidak memanggil agy tiap dimuat.
@@ -83,6 +84,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     s.jobs = jobs if jobs is not None else JobManager(store, log_dir)
     s.progres, s.kunci = {}, threading.Lock()
     s.render, s.model_tersedia = render, model_tersedia
+    s.templates = templates
 
     app.include_router(batch.router)
     app.include_router(laporan.router)

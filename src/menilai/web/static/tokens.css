@@ -1,0 +1,105 @@
+/* MENILAI: token desain "meja koreksi".
+ *
+ * Subjek: meja asisten praktikum yang membandingkan jawaban dengan bukti berjam-jam.
+ * Kertas abu kehijauan dingin, tinta biru-hitam, dan tiga warna kerja yang masing-masing
+ * punya satu arti: pensil biru = aksi, koreksi ambar = perlu dicek, galat merah = gagal.
+ * Lulus hijau hanya untuk tanda selesai. Status tidak pernah dibawa warna saja.
+ *
+ * Kontras WCAG (dicek tests/test_web_ui.py) di --kertas / --lembar / --rel:
+ *   terang: tinta 13.96/15.03/12.95, tinta-redup 6.43/6.92/5.96, pensil 6.51/7.01/6.04,
+ *           koreksi 4.98/5.36/4.62, galat 5.91/6.36/5.48, lulus 5.21/5.61/4.83
+ *   gelap:  tinta 13.90/12.54/14.63, tinta-redup 7.38/6.66/7.77, pensil 7.73/6.98/8.14,
+ *           koreksi 8.26/7.45/8.69, galat 7.35/6.63/7.74, lulus 9.41/8.49/9.90
+ *   pasangan --status-*-teks/-latar >= 6.0 (terang) dan >= 7.3 (gelap).
+ * Koreksi ambar rencana (#A96A12) hanya 3.99:1 di kertas, jadi digelapkan seperlunya ke
+ * #935D0E (hue sama); lulus #1E7A4C sedikit digelapkan ke #1C7448 agar juga lolos di --rel.
+ */
+
+/* Huruf vendor (subset latin, OFL 1.1; lihat vendor/fonts/LICENSE.txt). */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next-latin-400-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("vendor/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("vendor/fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: light;
+  --kertas: #F1F4F3;      /* latar meja */
+  --lembar: #FBFCFC;      /* permukaan tabel dan isian */
+  --rel: #E7ECEB;         /* bilah menu kiri */
+  --tinta: #16272B;
+  --tinta-redup: #4A5B5F;
+  --garis: #C9D3D1;
+  --garis-kuat: #7A8987;  /* batas kendali: >= 3:1 di kertas */
+  --pensil: #2B4FB8;      /* aksi, tautan, fokus */
+  --koreksi: #935D0E;     /* perlu dicek */
+  --galat: #B02A2A;       /* gagal */
+  --galat-latar: #F8E4E2;
+  --galat-teks: #8E1F1F;
+  --lulus: #1C7448;       /* selesai */
+
+  --status-otomatis-teks: #17603C;    --status-otomatis-latar: #DDEFE4;
+  --status-perlu_dicek-teks: #7A4A08; --status-perlu_dicek-latar: #F8EBD3;
+  --status-override-teks: #24429A;    --status-override-latar: #E1E7F7;
+  --status-menunggu-teks: #47585C;    --status-menunggu-latar: #E3E8E7;
+  --status-gagal-teks: #FFFFFF;       --status-gagal-latar: #B02A2A;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --kertas: #10191B;
+    --lembar: #172326;
+    --rel: #0B1315;
+    --tinta: #DCE5E3;
+    --tinta-redup: #9AAAA8;
+    --garis: #2A3A3D;
+    --garis-kuat: #5B6E71;
+    --pensil: #8FA9F0;
+    --koreksi: #E2A54B;
+    --galat: #F08A80;
+    --galat-latar: #3A1614;
+    --galat-teks: #F4A79E;
+    --lulus: #6FCF9B;
+
+    --status-otomatis-teks: #8FE0B3;    --status-otomatis-latar: #143224;
+    --status-perlu_dicek-teks: #F2C07A; --status-perlu_dicek-latar: #3D2A0C;
+    --status-override-teks: #B6C8F7;    --status-override-latar: #1D2B50;
+    --status-menunggu-teks: #B5C2C0;    --status-menunggu-latar: #243134;
+    --status-gagal-teks: #2A0806;       --status-gagal-latar: #F08A80;
+  }
+}
+
+:root {
+  --huruf: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --huruf-kode: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* skala 13/15/17/22/30 px dari 1rem = 15px */
+  --t-1: .8667rem; --t0: 1rem; --t1: 1.1333rem; --t2: 1.4667rem; --t3: 2rem;
+  --r-lembar: 2px; --r-kendali: 4px; --r-cap: 3px;
+  --jarak: 1rem;
+  --lebar-rel: 11rem;
+}

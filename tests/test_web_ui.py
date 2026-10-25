@@ -13,6 +13,7 @@ from menilai.web import create_app
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "src" / "menilai" / "web"
 CSS = WEB / "static" / "style.css"
+STYLE_UI = CSS
 
 STATUS_WAJIB = {"otomatis", "perlu_dicek", "override", "menunggu", "gagal"}
 
@@ -43,10 +44,10 @@ def test_kontras_rumus_wcag():
 
 
 def _token_mode() -> dict[str, dict[str, str]]:
-    css = CSS.read_text(encoding="utf-8")
+    css = (WEB / "static" / "tokens.css").read_text(encoding="utf-8")  # token warna pindah ke tokens.css
     gelap = re.search(r"@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{\s*:root\s*\{([^}]*)\}", css)
     terang = re.search(r":root\s*\{([^}]*)\}", css)
-    assert terang and gelap, "style.css harus punya :root dan :root di dalam prefers-color-scheme: dark"
+    assert terang and gelap, "tokens.css harus punya :root dan :root di dalam prefers-color-scheme: dark"
     assert terang.start() < gelap.start(), ":root terang harus berdiri sendiri sebelum blok gelap"
 
     def ambil(isi: str) -> dict[str, str]:
@@ -67,7 +68,7 @@ def test_token_status_memenuhi_kontras_4_5_mode_terang_dan_gelap():
 
 def test_token_teks_dasar_memenuhi_kontras_4_5():
     for mode, tok in _token_mode().items():
-        for depan in ("tinta", "tinta-redup", "koreksi", "sah", "biru-pena"):
+        for depan in ("tinta", "tinta-redup", "koreksi", "galat", "lulus", "pensil"):
             for latar in ("kertas", "lembar"):
                 r = kontras(tok[depan], tok[latar])
                 assert r >= 4.5, f"{mode}: --{depan} di --{latar} = {r:.2f}"
@@ -117,7 +118,7 @@ def test_reduced_motion_dihormati():
 
 def test_kelas_komponen_dasar_tersedia():
     css = CSS.read_text(encoding="utf-8")
-    for sel in (".bilah-atas", ".halaman", ".kartu", ".lencana[data-status", ".strip-ringkasan",
+    for sel in (".bilah-kiri", ".halaman", ".kartu", ".lencana[data-status", ".strip-ringkasan",
                 ".tombol", ".tombol-utama", ".visually-hidden"):
         assert sel in css, f"{sel} tidak ada di style.css"
 
@@ -354,3 +355,106 @@ def test_bilah_tinjau_tidak_menutupi_fokus():
 def test_base_html_punya_ikon_data_uri_agar_tak_ada_404_favicon():
     base = (ROOT / "src" / "menilai" / "web" / "templates" / "base.html").read_text(encoding="utf-8")
     assert '<link rel="icon" href="data:,">' in base
+
+
+# ---- Task 5 (web terpusat): shell dan token desain ----
+TOKENS = WEB / "static" / "tokens.css"
+BASE = WEB / "templates" / "base.html"
+FONTS = WEB / "static" / "vendor" / "fonts"
+MENU = [("Batch", "/"), ("Tinjau", "/tinjau"), ("Rubrik", "/rubrik"),
+        ("Kalibrasi", "/kalibrasi"), ("Sistem", "/sistem"), ("Pengaturan", "/pengaturan")]
+
+
+def _nav(t: str) -> str:
+    m = re.search(r'<nav [^>]*aria-label="Menu utama"[^>]*>(.*?)</nav>', t, re.S)
+    assert m, 'landmark <nav aria-label="Menu utama"> tidak ada'
+    return m.group(1)
+
+
+def test_nav_memuat_enam_menu(client):
+    nav = _nav(client.get("/").text)
+    posisi = []
+    for label, href in MENU:
+        m = re.search(rf"<(a|span)\b([^>]*)>\s*{label}\b", nav)
+        assert m, f"menu {label} tidak ada"
+        posisi.append(m.start())
+        atribut = m.group(2)
+        if label in ("Batch", "Rubrik"):  # halaman sudah ada: tautan biasa
+            assert m.group(1) == "a" and f'href="{href}"' in atribut, label
+        else:  # belum ada halamannya: tidak bisa diklik ke 404, tetapi rutenya tercatat
+            assert "href=" not in atribut and 'aria-disabled="true"' in atribut, label
+            assert f'data-rute="{href}"' in atribut, label
+    assert posisi == sorted(posisi), "urutan menu harus Batch, Tinjau, Rubrik, Kalibrasi, Sistem, Pengaturan"
+
+
+def test_menu_menjadi_tautan_saat_fitur_aktif(tmp_path):
+    app, _ = _app(tmp_path)
+    app.state.templates.env.globals["fitur_aktif"]["kalibrasi"] = True
+    nav = _nav(TestClient(app, base_url="http://localhost").get("/").text)
+    assert re.search(r'<a [^>]*href="/kalibrasi"[^>]*>\s*Kalibrasi', nav)
+    assert re.search(r'<span [^>]*aria-disabled="true"[^>]*data-rute="/sistem"', nav)
+
+
+@pytest.mark.parametrize("path,aktif", [("/", "Batch"), ("/rubrik", "Rubrik")])
+def test_menu_aktif_ditandai(client, path, aktif):
+    nav = _nav(client.get(path).text)
+    terkini = re.findall(r'<a [^>]*aria-current="page"[^>]*>\s*([^<]+?)\s*<', nav)
+    assert terkini == [aktif]
+
+
+def test_shell_memuat_slot_laci_konsol_dan_blok_ruang_kerja(client):
+    t = client.get("/").text
+    assert re.search(r'<aside [^>]*id="laci-konsol"[^>]*\bhidden\b', t)
+    assert "{% block ruang_kerja %}" in BASE.read_text(encoding="utf-8")
+    assert t.index('id="isi"') < t.index('id="laci-konsol"')
+
+
+def test_tokens_css_terlayani(client):
+    r = client.get("/static/tokens.css")
+    assert r.status_code == 200 and "--pensil" in r.text
+    for tok in ("--kertas", "--tinta", "--garis", "--pensil", "--koreksi", "--galat", "--lulus"):
+        assert re.search(rf"{tok}\s*:", r.text), tok
+    assert re.search(r"@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)", r.text)
+    t = client.get("/").text
+    assert t.index("/static/tokens.css") < t.index("/static/style.css")
+
+
+def test_font_vendor_terlayani(client):
+    berkas = sorted(FONTS.glob("*.woff2"))
+    assert berkas, "tidak ada woff2 di static/vendor/fonts"
+    r = client.get(f"/static/vendor/fonts/{berkas[0].name}")
+    assert r.status_code == 200 and r.content[:4] == b"wOF2"
+    assert sum(p.stat().st_size for p in berkas) < 400_000
+    lisensi = (FONTS / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "Open Font License" in lisensi
+    assert re.search(r"@fontsource/atkinson-hyperlegible-next@\d+\.\d+\.\d+", lisensi)
+    assert re.search(r"@fontsource/jetbrains-mono@\d+\.\d+\.\d+", lisensi)
+
+
+def test_font_face_swap_dan_menunjuk_berkas_yang_ada():
+    css = TOKENS.read_text(encoding="utf-8") + STYLE_UI.read_text(encoding="utf-8")
+    wajah = re.findall(r"@font-face\s*\{([^}]*)\}", css)
+    assert wajah, "tidak ada @font-face"
+    keluarga = set()
+    for isi in wajah:
+        assert re.search(r"font-display\s*:\s*swap", isi), isi
+        keluarga.add(re.search(r"font-family\s*:\s*['\"]([^'\"]+)", isi).group(1))
+        for url in re.findall(r"url\(\s*['\"]?([^'\")]+)", isi):
+            assert (WEB / "static" / url).is_file(), url
+    assert {"Atkinson Hyperlegible Next", "JetBrains Mono"} <= keluarga
+
+
+def test_tidak_ada_url_eksternal():
+    for p in (BASE, STYLE_UI, TOKENS):
+        teks = p.read_text(encoding="utf-8")
+        # komentar lisensi boleh menyebut alamat; selebihnya tidak boleh ada URL luar
+        teks = re.sub(r"/\*.*?\*/", lambda m: "" if re.search(r"(?i)lisensi|license|OFL", m.group(0))
+                      else m.group(0), teks, flags=re.S)
+        assert "http://" not in teks and "https://" not in teks, p.name
+
+
+def test_package_data_memuat_static_bersarang():
+    import tomllib
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pola = data["tool"]["setuptools"]["package-data"]["menilai"]
+    assert "web/static/**/*" in pola

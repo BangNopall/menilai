@@ -1,5 +1,10 @@
-{#- Halaman anak menandai menu aktif dengan {% set aktif = "batch" %} atau "rubrik" di luar blok. -#}
-{%- set menu = [("batch", "/", "Batch"), ("rubrik", "/rubrik", "Rubrik")] -%}
+{#- Halaman anak menandai menu aktif dengan {% set aktif = "batch" %} (atau kunci menu lain) di luar blok.
+    Menu yang halamannya belum ada dimatikan lewat global fitur_aktif (umum.FITUR_AKTIF) sampai task-nya selesai.
+    Halaman biasa mengisi {% block isi %}; halaman kerja penuh (mis. PDF berdampingan) menimpa
+    {% block ruang_kerja %} agar lepas dari padding/lebar maksimum .halaman. -#}
+{%- set menu = [("batch", "/", "Batch"), ("tinjau", "/tinjau", "Tinjau"), ("rubrik", "/rubrik", "Rubrik"),
+                ("kalibrasi", "/kalibrasi", "Kalibrasi"), ("sistem", "/sistem", "Sistem"),
+                ("pengaturan", "/pengaturan", "Pengaturan")] -%}
 <!doctype html>
 <html lang="id">
 <head>
@@ -7,20 +12,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{% block title %}MENILAI{% endblock %} - MENILAI</title>
+<link rel="preload" href="/static/vendor/fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="icon" href="data:,">
 </head>
 <body>
 <a class="lompat" href="#isi">Lompat ke konten</a>
-<header class="bilah-atas">
+<div class="kerangka">
+<header class="bilah-kiri">
   <a class="merek" href="/">MENILAI</a>
-  <nav aria-label="Menu utama">
+  <nav class="menu" aria-label="Menu utama">
+    <ul>
     {%- for kunci, href, label in menu %}
-    <a href="{{ href }}"{% if aktif is defined and aktif == kunci %} aria-current="page"{% endif %}>{{ label }}</a>
+      <li>
+      {%- if fitur_aktif.get(kunci, true) -%}
+        <a href="{{ href }}"{% if aktif is defined and aktif == kunci %} aria-current="page"{% endif %}>{{ label }}</a>
+      {%- else -%}
+        <span class="menu-item" aria-disabled="true" data-rute="{{ href }}">{{ label }} <span class="menu-belum" aria-hidden="true">belum ada</span><span class="visually-hidden">, belum tersedia</span></span>
+      {%- endif -%}
+      </li>
     {%- endfor %}
+    </ul>
   </nav>
 </header>
-<main id="isi" class="halaman" tabindex="-1">{% block isi %}{% endblock %}</main>
+<main id="isi" class="ruang-kerja" tabindex="-1">
+{%- block ruang_kerja %}
+<div class="halaman">{% block isi %}{% endblock %}</div>
+{%- endblock %}
+</main>
+<aside id="laci-konsol" class="laci-konsol" aria-label="Konsol" hidden></aside>
+</div>
 <script src="/static/app.js" defer></script>
 </body>
 </html>
