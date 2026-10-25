@@ -14,9 +14,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from menilai import konsol, settings
 from menilai.jejak import baca_log, format_baris, ikuti_log
-from menilai.operasi import RencanaGrade
 from menilai.web.keamanan import wajib_header
-from menilai.web.routes.batch_aksi import mulai_grade
+from menilai.web.routes.batch_aksi import buat_dan_mulai_batch, periksa_agy
 
 router = APIRouter()
 
@@ -45,22 +44,15 @@ class Permintaan(BaseModel):
     argumen: dict = {}
 
 
-def _mulai_grade(s, a_dict: dict) -> int:
-    a = konsol.ArgGrade.model_validate(a_dict)
+def _mulai_grade(s, a: konsol.ArgGrade) -> int:
+    """``a`` = ArgGrade hasil ``konsol.siapkan``: folder sudah tervalidasi dan di-resolve."""
     pengaturan = settings.muat(s.data_dir)
-    folder = Path(a.folder)
     model = a.model or pengaturan.model
+    periksa_agy(s, model)
     with s.kunci_aksi:
-        bid = s.store.buat_batch(a.modul, model, folder=str(folder), paksa=a.paksa_modul)
-        s.store.set_batch_status(bid, "berjalan")
-        rencana = RencanaGrade(folder=folder, batch_id=bid, model=model, paksa_modul=a.paksa_modul)
-        try:
-            return mulai_grade(s, bid, rencana, modul=a.modul, jobs=a.jobs,
-                               timeout=a.timeout if a.timeout is not None else pengaturan.timeout,
-                               tenang=pengaturan.tenang)
-        except Exception as e:
-            s.store.set_batch_status(bid, "gagal", f"gagal memulai: {e}")
-            raise
+        return buat_dan_mulai_batch(
+            s, modul=a.modul, model=model, folder=Path(a.folder), paksa=a.paksa_modul, jobs=a.jobs,
+            timeout=a.timeout if a.timeout is not None else pengaturan.timeout, tenang=pengaturan.tenang)[1]
 
 
 @router.post("/api/konsol/jalankan", dependencies=[Depends(wajib_header)])
@@ -76,7 +68,7 @@ def jalankan(request: Request, body: Permintaan):
     except ValueError as e:
         raise HTTPException(400, str(e))
     if jenis == "grade":
-        return {"job_id": _mulai_grade(s, body.argumen)}
+        return {"job_id": _mulai_grade(s, fungsi)}
     return {"job_id": s.jobs.mulai(jenis, dict(body.argumen), fungsi)}
 
 
@@ -142,7 +134,10 @@ async def stream(request: Request, job_id: int):
                     info = await asyncio.to_thread(s.store.get_job, job_id)
                     status = (info or {}).get("status", "hilang")
                     if status != "berjalan":  # job sudah menulis semua log sebelum status berubah
-                        total = len(await asyncio.to_thread(baca_log, path))
+                        try:
+                            total = len(await asyncio.to_thread(baca_log, path))
+                        except OSError:
+                            total = 0  # log hilang: tak ada yang bisa dibaca lagi
                         batas = time.monotonic() + BATAS_TUNGGU_TUNTAS_S
                 if total is not None and (terkirim >= total or time.monotonic() > batas):
                     yield _sse(json.dumps({"status": status, "job_id": job_id}), "selesai")

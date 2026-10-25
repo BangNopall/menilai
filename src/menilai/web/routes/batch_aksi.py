@@ -16,6 +16,7 @@ from fastapi.responses import RedirectResponse
 from menilai import operasi, settings
 from menilai.jobs import JobBentrok, JobDibatalkan
 from menilai.operasi import OperasiGalat, RencanaGrade
+from menilai.penilai import AgyError
 from menilai.web.keamanan import wajib_header
 from menilai.web.umum import _cetak_event, _terima_jejak
 
@@ -176,6 +177,36 @@ def mulai_grade(s, bid: int, rencana: RencanaGrade, *, modul: int, jobs: int,
         if isinstance(e, JobBentrok):
             raise HTTPException(409, "Batch ini sedang dinilai. Tunggu selesai atau batalkan dulu.")
         raise
+
+
+def periksa_agy(s, model: str) -> None:
+    """Periksa model/login agy sebelum batch dibuat; masalahnya -> HTTP 400."""
+    try:
+        cek = getattr(s.penilai_factory(model), "cek_konfigurasi", None)
+    except Exception:
+        cek = None  # kegagalan pembuatan penilai dilaporkan oleh job batch (status gagal)
+    if cek is not None:
+        try:
+            cek()
+        except AgyError as e:
+            raise HTTPException(400, f"agy tidak bisa dipakai: {str(e)[:600]}")
+
+
+def buat_dan_mulai_batch(s, *, modul: int, model: str, folder: Path, paksa: bool, jobs: int,
+                         timeout: float | None, tenang: bool) -> tuple[int, int]:
+    """Buat batch baru untuk ``folder`` lalu jalankan grade; gagal memulai -> batch 'gagal'.
+
+    Mengembalikan (id batch, id job). Satu-satunya pintu pembuatan batch baru (halaman Batch dan konsol)."""
+    store = s.store
+    bid = store.buat_batch(modul, model, folder=str(folder.resolve()), paksa=bool(paksa))
+    store.set_batch_status(bid, "berjalan")
+    rencana = RencanaGrade(folder=folder, batch_id=bid, model=model, paksa_modul=bool(paksa))
+    try:
+        job_id = mulai_grade(s, bid, rencana, modul=modul, jobs=jobs, timeout=timeout, tenang=tenang)
+    except Exception as e:
+        store.set_batch_status(bid, "gagal", f"gagal memulai: {e}")
+        raise
+    return bid, job_id
 
 
 # ---- aksi pada batch yang sudah ada ----

@@ -18,7 +18,8 @@ from menilai.jejak import baca_log, format_baris, ringkas_event
 from menilai.operasi import RencanaGrade
 from menilai.penilai import AgyError
 from menilai.web.keamanan import _nama_aman, wajib_header
-from menilai.web.routes.batch_aksi import baca_timeout, mulai_grade, periksa_folder_lokal
+from menilai.web.routes.batch_aksi import (baca_timeout, buat_dan_mulai_batch, periksa_agy,
+                                                 periksa_folder_lokal)
 from menilai.web.umum import MODEL_DEFAULT, MODEL_LAIN, STATUS_MASALAH, _MODEL_OK, perintah_lanjut
 
 router = APIRouter()
@@ -75,15 +76,7 @@ def _proses_batch(s, modul, model, model_lain, jobs, paksa_modul, files, folder_
             raise HTTPException(400, "Pilih salah satu: unggah berkas atau folder di komputer ini.")
         lokal = periksa_folder_lokal(folder_lokal)
     # Periksa model/login agy dulu agar kombinasi yang ditolak ketahuan sebelum batch dibuat.
-    try:
-        cek = getattr(s.penilai_factory(model), "cek_konfigurasi", None)
-    except Exception:
-        cek = None  # kegagalan pembuatan penilai dilaporkan oleh job batch (status gagal)
-    if cek is not None:
-        try:
-            cek()
-        except AgyError as e:
-            raise HTTPException(400, f"agy tidak bisa dipakai: {str(e)[:600]}")
+    periksa_agy(s, model)
     jobs = max(1, min(jobs, 16))
     if lokal is not None:
         folder = lokal
@@ -99,14 +92,8 @@ def _proses_batch(s, modul, model, model_lain, jobs, paksa_modul, files, folder_
                 i += 1
             with open(tujuan, "wb") as out:
                 shutil.copyfileobj(f.file, out)
-    bid = store.buat_batch(modul, model, folder=str(folder.resolve()), paksa=bool(paksa_modul))
-    store.set_batch_status(bid, "berjalan")
-    rencana = RencanaGrade(folder=folder, batch_id=bid, model=model, paksa_modul=bool(paksa_modul))
-    try:
-        mulai_grade(s, bid, rencana, modul=modul, jobs=jobs, timeout=batas, tenang=tenang)
-    except Exception as e:
-        store.set_batch_status(bid, "gagal", f"gagal memulai: {e}")
-        raise
+    bid, _ = buat_dan_mulai_batch(s, modul=modul, model=model, folder=folder, paksa=bool(paksa_modul),
+                               jobs=jobs, timeout=batas, tenang=tenang)
     return RedirectResponse(f"/batch/{bid}", status_code=303)
 
 
