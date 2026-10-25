@@ -253,3 +253,30 @@ def export_csv(request: Request, batch_id: int):
 @router.get("/batch/{batch_id}/export.xlsx")
 def export_xlsx(request: Request, batch_id: int):
     return _berkas(request.app.state, batch_id, "xlsx")
+
+
+# Ekspor per modul: batch terakhir modul itu. Berkas ditulis ke path sementara (bukan data_dir/export
+# seperti CLI) supaya folder data tidak dipenuhi salinan; dihapus setelah respons terkirim.
+_TIPE_EKSPOR = {"csv": "text/csv; charset=utf-8",
+                "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+
+@router.get("/ekspor/modul/{modul:int}.{fmt}")
+def ekspor_modul(request: Request, modul: int, fmt: str):
+    s = request.app.state
+    if fmt not in _TIPE_EKSPOR:
+        raise HTTPException(404, "Format ekspor tidak dikenal. Pakai .csv atau .xlsx.")
+    if modul not in s.rubrics:
+        raise HTTPException(404, f"Modul {modul} tidak dikenal.")
+    fd, tmp = tempfile.mkstemp(suffix="." + fmt)
+    os.close(fd)
+    try:
+        operasi.ekspor_modul(s.store, modul, s.rubrics[modul], fmt, Path(tmp), s.data_dir)
+    except operasi.OperasiGalat:
+        Path(tmp).unlink(missing_ok=True)
+        raise HTTPException(404, f"Belum ada batch untuk modul {modul}. Nilai laporan dulu, lalu ekspor.")
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return FileResponse(tmp, media_type=_TIPE_EKSPOR[fmt], filename=f"modul{modul}.{fmt}",
+                        background=BackgroundTask(lambda: Path(tmp).unlink(missing_ok=True)))
