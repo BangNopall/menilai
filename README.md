@@ -59,6 +59,9 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
      berbeda (contoh nyata: laporan Modul 3 yang sampulnya bertuliskan "Modul II"). Laporan
      tetap dinilai dan mendapat catatan `modul-dipaksa: terdeteksi N, diminta M`. Tanpa flag
      ini, laporan seperti itu berstatus `modul-berbeda` dan tidak dinilai.
+   - Selama berjalan, event penting dicetak ke stderr (live log) dan semuanya ditulis ke
+     `<data-dir>/log/`. `--tenang` mematikan live log, `-v` menambah detail. Lihat
+     [Log dan troubleshooting](#log-dan-troubleshooting).
 3. **Lihat ringkasan.** `menilai status` menampilkan semua batch, jumlah butir yang perlu
    dicek, status dan pesan batch (misalnya `2 laporan perlu perhatian: 1 sebagian,
    1 gagal-ingest`), serta laporan bermasalah.
@@ -93,6 +96,64 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
    memuat `,`). Dengan pemisah `;`, desimal koma bisa ditulis langsung (`7,5`). Dengan
    pemisah `,`, desimal koma harus diberi tanda kutip (`"7,5"`).
 
+## Log dan troubleshooting
+
+Setiap run `menilai grade` menulis satu berkas JSONL di `<data-dir>/log/` (ubah dengan
+`--log-dir`), satu event per baris. Isi prompt, jawaban `agy`, dan isi laporan tidak ikut
+dicatat. Yang dicatat hanya kejadian, konteks (NIM/butir/nama berkas), model, durasi, token,
+dan potongan stderr bila `agy` gagal. Di akhir run dicetak lokasi log dan ringkasannya:
+
+```text
+Log: data/log/grade-20261025-030405.jsonl
+42 panggilan agy, 18 cache hit, 2 retry, 0 error, 51234 token, 6 m 12 d
+```
+
+Setiap event punya kolom `t` (waktu UTC), `level` (`info`, `warn`, `error`), dan `jenis`:
+
+| Jenis | Arti |
+|---|---|
+| `batch_mulai`, `batch_selesai` | Batch dimulai (modul, model, jumlah berkas) dan selesai (ringkasan) |
+| `ingest_ok`, `ingest_gagal` | Berkas berhasil/gagal dibaca (`warn` beserta alasannya) |
+| `segmentasi_selesai`, `segmentasi_gagal` | Jawaban dipetakan ke butir (heuristik atau `agy`) |
+| `seg_cache_hit`, `seg_cache_miss` | Cache segmentasi dipakai atau tidak |
+| `cache_hit`, `cache_miss` | Hasil butir diambil dari cache atau perlu memanggil `agy` |
+| `agy_cek` | Pemeriksaan awal model/login sebelum batch dibuat |
+| `agy_mulai`, `agy_selesai` | Satu panggilan `agy` (argv tanpa prompt, durasi, token) |
+| `agy_menunggu` | Detak tiap 15 detik selama `agy` belum menjawab |
+| `agy_retry` | Panggilan diulang (`warn`: timeout, kuota, keluaran tidak sesuai skema) |
+| `agy_gagal`, `butir_gagal` | `agy` menyerah setelah semua percobaan (`error`); butirnya berstatus `menunggu` |
+| `butir_selesai` | Skor dan status satu butir |
+
+**Live log.** Secara default `grade` mencetak event penting ke stderr saat terjadi (mulai
+batch, berkas, segmentasi, panggilan `agy`, detak "masih menunggu agy 45 d", cache hit, butir
+selesai) beserta semua `warn`/`error`. Formatnya satu baris per event:
+`HH:MM:SS [LEVEL] jenis  konteks  detail`. Di terminal, baris progres `N/M butir` ikut
+diperbarui di bawahnya. Bila stderr dialihkan ke berkas atau pipa, hanya baris event yang
+ditulis (tanpa progres dan tanpa kode kontrol terminal).
+
+- `--tenang` mematikan live log. Berkas log tetap ditulis dan ringkasan tetap dicetak.
+- `-v`/`--verbose` menambah detail (model, effort, durasi, token, argv tanpa prompt, stderr
+  `agy`) serta event `cache_miss` dan cache segmentasi.
+
+**Membaca log.** `menilai log` mencetak ulang log run terbaru:
+
+```sh
+menilai log                    # log run terbaru
+menilai log --errors           # hanya event error (mis. agy_gagal beserta stderr-nya, pakai -v)
+menilai log --tail 20 -v       # 20 event terakhir, rinci
+menilai log --batch 3          # log run terbaru yang memproses batch 3
+menilai log --berkas data/log/grade-20261025-030405.jsonl
+menilai log --follow -v        # ikuti run yang sedang berjalan (dari terminal lain), Ctrl+C untuk keluar
+```
+
+Bila belum ada log, perintah keluar dengan kode 1. Langkah troubleshooting yang umum: bila
+run terasa macet, lihat apakah detak `agy_menunggu` masih muncul (agy masih bekerja) atau ada
+`agy_retry` beruntun (kuota/timeout). Bila banyak butir `menunggu`, jalankan
+`menilai log --errors -v` untuk melihat pesan dan stderr `agy`, perbaiki penyebabnya
+(misalnya login atau model lewat `menilai doctor`), lalu lanjutkan dengan `--batch ID`. Bila
+folder log tidak bisa ditulis, `grade` mencetak satu peringatan dan tetap menilai tanpa
+berkas log.
+
 ## Lokasi data
 
 Folder data defaultnya `./data`, relatif terhadap folder kerja saat perintah dijalankan.
@@ -106,6 +167,7 @@ Gunakan `--data-dir` atau variabel lingkungan `MENILAI_DATA` untuk mengubahnya. 
 | `data/uploads/` | Laporan yang diunggah lewat Web UI (satu subfolder per unggahan) |
 | `data/cache/` | Cache hasil `agy` per butir dan cache segmentasi (`seg-*.json`) |
 | `data/export/` | Hasil `menilai export` bila `--out` tidak diberikan |
+| `data/log/` | Log proses `agy` per run `grade` (`grade-YYYYMMDD-HHMMSS.jsonl`, waktu UTC) |
 
 Folder rubrik dicari dengan urutan berikut: `--rubrics` atau `MENILAI_RUBRICS`, lalu
 `./rubrics`, lalu folder `rubrics/` di repo MENILAI (untuk instalasi `pip install -e`). Bila

@@ -1,8 +1,10 @@
 import json
+import re
 import threading
+import time
 from pathlib import Path
 
-from menilai.jejak import JEJAK_KOSONG, Jejak, baca_log
+from menilai.jejak import JEJAK_KOSONG, Jejak, baca_log, format_baris, ikuti_log
 
 
 def _baris(path: Path) -> list[dict]:
@@ -95,3 +97,110 @@ def test_jejak_kosong_tidak_mengumpulkan_hitungan():
         "panggilan": 0, "cache_hit": 0, "retry": 0, "error": 0, "token": 0, "durasi_ms": 0,
     }
     assert JEJAK_KOSONG.path is None
+
+
+# --- Task 5: format_baris, ikuti_log, hitungan token ---------------------------
+
+def _tampung(path, berhenti, **kw):
+    hasil: list[dict] = []
+
+    def kerja():
+        for e in ikuti_log(path, berhenti, tunggu_s=0.02, **kw):
+            hasil.append(e)
+
+    t = threading.Thread(target=kerja, daemon=True)
+    t.start()
+    return hasil, t
+
+
+def _tunggu(kondisi, batas_s=3.0):
+    akhir = time.monotonic() + batas_s
+    while time.monotonic() < akhir:
+        if kondisi():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_ikuti_log_menunggu_berkas_belum_ada(tmp_path):
+    p = tmp_path / "log" / "grade-x.jsonl"
+    berhenti = threading.Event()
+    hasil, t = _tampung(p, berhenti)
+    time.sleep(0.1)
+    assert hasil == []
+    p.parent.mkdir()
+    p.write_text('{"jenis":"a","level":"info"}\n', encoding="utf-8")
+    assert _tunggu(lambda: len(hasil) == 1)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write('{"jenis":"b","level":"info"}\n')
+    assert _tunggu(lambda: len(hasil) == 2)
+    berhenti.set()
+    t.join(2)
+    assert not t.is_alive()
+    assert [e["jenis"] for e in hasil] == ["a", "b"]
+
+
+def test_ikuti_log_menahan_baris_setengah_tertulis(tmp_path):
+    p = tmp_path / "a.jsonl"
+    p.write_text('{"jenis":"a","level":"info","teks":"é', encoding="utf-8")
+    berhenti = threading.Event()
+    hasil, t = _tampung(p, berhenti)
+    time.sleep(0.15)
+    assert hasil == []
+    with open(p, "a", encoding="utf-8") as f:
+        f.write('è"}\nrusak{\n')
+    assert _tunggu(lambda: len(hasil) == 1)
+    time.sleep(0.05)
+    berhenti.set()
+    t.join(2)
+    assert hasil == [{"jenis": "a", "level": "info", "teks": "éè"}]
+
+
+def test_ikuti_log_mulai_dari_offset(tmp_path):
+    p = tmp_path / "a.jsonl"
+    lama = '{"jenis":"lama","level":"info"}\n'
+    p.write_text(lama + '{"jenis":"baru","level":"info"}\n', encoding="utf-8")
+    berhenti = threading.Event()
+    hasil, t = _tampung(p, berhenti, mulai=len(lama.encode()))
+    assert _tunggu(lambda: len(hasil) == 1)
+    berhenti.set()
+    t.join(2)
+    assert [e["jenis"] for e in hasil] == ["baru"]
+
+
+def test_format_baris_satu_baris_tanpa_newline_dari_stderr_tail():
+    e = {"t": "2026-10-25T03:04:05.000+00:00", "level": "error", "jenis": "agy_gagal",
+         "kelas": "AgyError", "pesan": "gagal\ntotal", "stderr_tail": "baris1\r\nbaris2\nbaris3",
+         "exit": 1}
+    for rinci in (False, True):
+        s = format_baris(e, rinci=rinci)
+        assert "\n" not in s and "\r" not in s
+        assert re.match(r"^\d\d:\d\d:\d\d \[ERROR\] agy_gagal  ", s), s
+        assert "gagal total" in s
+    assert "baris1 baris2 baris3" in format_baris(e, rinci=True)
+    assert "baris1" not in format_baris(e)
+
+
+def test_format_baris_rinci_menambah_model_durasi_token():
+    e = {"t": "2026-10-25T03:04:05.000+00:00", "level": "info", "jenis": "agy_selesai",
+         "model": "m-uji", "durasi_ms": 1234, "tokens": 77, "percobaan": 1, "konteks": "2551/t1 a.pdf"}
+    biasa = format_baris(e)
+    rinci = format_baris(e, rinci=True)
+    assert "2551/t1 a.pdf" in biasa and "m-uji" not in biasa and "1.2 d" not in biasa
+    assert "m-uji" in rinci and "1.2 d" in rinci and "77 token" in rinci
+
+
+def test_format_baris_detak_agy_menunggu_dan_event_tak_dikenal():
+    e = {"t": "2026-10-25T03:04:05.000+00:00", "level": "info", "jenis": "agy_menunggu",
+         "konteks": "255150/1.2 a.pdf", "model": "m", "detik_berjalan": 45.3}
+    assert "masih menunggu agy 45 d" in format_baris(e)
+    assert "255150/1.2 a.pdf" in format_baris(e)
+    aneh = format_baris({"jenis": "baru_sekali", "x": 1})
+    assert "baru_sekali" in aneh and "x=1" in aneh
+
+
+def test_ringkasan_menghitung_tokens_dari_agy_selesai():
+    # agy_runner memancarkan agy_selesai dengan kolom `tokens`
+    j = Jejak()
+    j.catat("agy_selesai", tokens=40, durasi_ms=10)
+    assert j.ringkasan()["token"] == 40
