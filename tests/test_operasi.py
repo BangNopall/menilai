@@ -56,3 +56,21 @@ def test_cek_sistem_tanpa_agy_tidak_melempar(monkeypatch):
     assert d["agy_terpasang"] is False
     assert d["model"] == []
     assert "pymupdf" in d and "soffice" in d
+
+
+def test_jalankan_grade_meneruskan_batal(monkeypatch, tmp_path):
+    import threading
+    from menilai import operasi
+
+    ditangkap = {}
+
+    def palsu(*a, **kw):
+        ditangkap.update(kw)
+        return 1
+
+    monkeypatch.setattr(operasi, "grade_folder", palsu)
+    ev = threading.Event()
+    rencana = operasi.RencanaGrade(folder=tmp_path, batch_id=None, model="m", paksa_modul=False, catatan=None)
+    operasi.jalankan_grade(rencana, modul=2, store=None, rubrics={}, penilai=None, kerja=tmp_path,
+                           jobs=1, progress=None, batal=ev)
+    assert ditangkap["batal"] is ev

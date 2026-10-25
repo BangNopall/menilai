@@ -1,0 +1,85 @@
+"""JobManager: menjalankan pekerjaan panjang (grade, kalibrasi, ...) di thread daemon dan mencatatnya di DB."""
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+from menilai.jejak import Jejak
+from menilai.store import Store
+
+
+class JobBentrok(Exception):
+    """Sudah ada job berjalan untuk batch yang sama."""
+
+
+class JobManager:
+    def __init__(self, store: Store, log_dir: Path):
+        self.store = store
+        self.log_dir = Path(log_dir)
+        self._kunci = threading.Lock()
+        self._aktif: dict[int, tuple[threading.Event, int | None]] = {}
+
+    def mulai(self, jenis: str, argumen: dict,
+              fungsi: Callable[[Jejak, threading.Event], str | None],
+              batch_id: int | None = None) -> int:
+        """Jalankan ``fungsi(jejak, batal)`` di thread daemon; mengembalikan id job.
+
+        Melempar JobBentrok bila sudah ada job berjalan dengan ``batch_id`` yang sama."""
+        batal = threading.Event()
+        with self._kunci:  # cek + daftar atomik: tidak ada dua job pada batch yang sama
+            if batch_id is not None and any(b == batch_id for _, b in self._aktif.values()):
+                raise JobBentrok(f"batch {batch_id} sedang dinilai oleh job lain")
+            job_id = self.store.buat_job(jenis, argumen, batch_id)
+            self._aktif[job_id] = (batal, batch_id)
+        try:
+            jejak = Jejak(self.log_dir)
+            if jenis != "grade":  # grade memakai penamaan bawaan Jejak (grade-<stempel>.jsonl)
+                self.log_dir.mkdir(parents=True, exist_ok=True)
+                jejak.path = self.log_dir / f"job-{job_id}.jsonl"
+                self.store.set_job(job_id, "berjalan", None, str(jejak.path))
+            threading.Thread(target=self._jalankan, args=(job_id, fungsi, jejak, batal),
+                             name=f"job-{job_id}", daemon=True).start()
+        except BaseException as e:
+            with self._kunci:
+                self._aktif.pop(job_id, None)
+            try:
+                self.store.set_job(job_id, "gagal", f"gagal memulai: {e}")
+            except Exception:
+                pass
+            raise
+        return job_id
+
+    def _jalankan(self, job_id: int, fungsi, jejak: Jejak, batal: threading.Event) -> None:
+        status, pesan = "selesai", None
+        try:
+            pesan = fungsi(jejak, batal)
+        except BaseException as e:  # job apa pun tidak boleh mematikan manager
+            status, pesan = "gagal", str(e) or type(e).__name__
+        if status == "selesai" and batal.is_set():
+            status = "dibatalkan"
+        log = str(jejak.path) if jejak.path is not None else None
+        try:
+            self.store.set_job(job_id, status, pesan, log)
+        except Exception:
+            pass
+        finally:
+            with self._kunci:
+                self._aktif.pop(job_id, None)
+
+    def batalkan(self, job_id: int) -> bool:
+        """Minta job berhenti; False bila job tidak sedang berjalan."""
+        with self._kunci:
+            if job_id not in self._aktif:
+                return False
+            self._aktif[job_id][0].set()
+            return True
+
+    def daftar(self) -> list[dict]:
+        return self.store.daftar_job()
+
+    def log_path(self, job_id: int) -> Path | None:
+        j = self.store.get_job(job_id)
+        if j is None or not j.get("log_path"):
+            return None
+        return Path(j["log_path"])

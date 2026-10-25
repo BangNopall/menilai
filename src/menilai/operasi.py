@@ -73,10 +73,10 @@ def jalankan_grade(rencana: RencanaGrade, *, modul: int, store: Store, rubrics: 
                    penilai: Penilai, kerja: Path, jobs: int,
                    progress: Callable[[int, int], None] | None, jejak: Jejak = JEJAK_KOSONG,
                    batal: threading.Event | None = None) -> int:
-    """Nilai folder sesuai rencana; mengembalikan id batch. `batal` belum dipakai."""
+    """Nilai folder sesuai rencana; mengembalikan id batch."""
     bid = grade_folder(rencana.folder, modul, store, penilai, rubrics, kerja, rencana.model,
                        jobs=jobs, progress=progress, batch_id=rencana.batch_id,
-                       paksa_modul=rencana.paksa_modul, jejak=jejak)
+                       paksa_modul=rencana.paksa_modul, jejak=jejak, batal=batal)
     return bid
 
 

@@ -612,3 +612,17 @@ def test_konteks_permintaan_memuat_nim_butir_dan_berkas(tmp_path, store, rubrics
     assert fake.panggilan
     for r in fake.panggilan:
         assert r.konteks == f"{NIM}/{r.butir.id} {NIM}_a.pdf"
+
+
+def test_grade_folder_batal_menghentikan_butir_baru(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    fake = _fake(rubrics[2])
+    batal = threading.Event()
+    batal.set()
+    bid = _run(d, tmp_path, store, rubrics, fake, batal=batal)
+    assert fake.panggilan == []
+    b = store.get_batch(bid)
+    assert b["status"] == "dibatalkan"
+    assert b["pesan"] == f"dibatalkan; lanjutkan dengan --batch {bid}"
