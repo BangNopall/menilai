@@ -488,3 +488,28 @@ kbd {
 .daftar-berkas button { min-height: 2rem; padding: .1rem .6rem; font-size: var(--t-1); }
 [data-model-lain][hidden] { display: none; }
 .polos .alasan { overflow-wrap: anywhere; }
+
+/* ---------- siklus batch: tab sumber, opsi lanjutan, aksi batch ---------- */
+.tab-sumber { display: flex; gap: 0; border-bottom: 1px solid var(--garis-kuat); }
+.tab-sumber [role="tab"] {
+  border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-kendali) var(--r-kendali) 0 0;
+  background: transparent; color: var(--tinta-redup); font-weight: 600; margin-bottom: -1px;
+}
+.tab-sumber [role="tab"][aria-selected="true"] {
+  background: var(--lembar); color: var(--tinta); border-color: var(--garis-kuat);
+  box-shadow: inset 0 3px var(--pensil);
+}
+.panel-sumber { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: .5rem; }
+.panel-sumber p { margin: 0; }
+.opsi-lanjutan > summary, .hapus-batch > summary { cursor: pointer; font-weight: 600; font-size: var(--t-1); }
+.opsi-lanjutan > .form { margin-top: .75rem; }
+.opsi-lanjutan input[type="number"] { max-width: 10rem; }
+.aksi-batch { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: flex-start; margin: .25rem 0 1rem; }
+.aksi-batch form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.aksi-batch form p.peringatan { flex-basis: 100%; margin: 0; }
+.hapus-batch form { display: grid; gap: .5rem; margin-top: .5rem; max-width: 28rem; }
+.hapus-batch form button { justify-self: start; }
+.hapus-batch label { display: grid; gap: .25rem; font-size: var(--t-1); font-weight: 600; }
+button.bahaya { color: var(--galat-teks); border-color: var(--galat); background: var(--galat-latar); }
+button.bahaya:hover { border-color: var(--galat-teks); }
+button:disabled { opacity: .6; cursor: progress; }

@@ -11,6 +11,7 @@ from menilai.store import Store
 from menilai.web import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
+H = {"X-Menilai": "1"}  # POST /batch memulai job: wajib header (Task 6)
 WEB = ROOT / "src" / "menilai" / "web"
 CSS = WEB / "static" / "style.css"
 STYLE_UI = CSS
@@ -175,12 +176,12 @@ def test_form_jatuh_ke_input_teks_bila_daftar_kosong_dengan_catatan(tmp_path, da
 def test_model_lain_dipakai_dan_tetap_divalidasi_regex_di_server(tmp_path):
     c, st = _c(tmp_path, daftar_model=lambda: ["alfa-1"])
     berkas = [("files", ("a.pdf", _pdf_kecil(), "application/pdf"))]
-    buruk = c.post("/batch", data={"modul": "2", "model": "__lain__", "model_lain": "x; rm -rf /",
+    buruk = c.post("/batch", headers=H, data={"modul": "2", "model": "__lain__", "model_lain": "x; rm -rf /",
                                    "jobs": "1"}, files=berkas)
     assert buruk.status_code == 400 and not st.daftar_batch()
-    buruk2 = c.post("/batch", data={"modul": "2", "model": "$(x)", "jobs": "1"}, files=berkas)
+    buruk2 = c.post("/batch", headers=H, data={"modul": "2", "model": "$(x)", "jobs": "1"}, files=berkas)
     assert buruk2.status_code == 400
-    ok = c.post("/batch", data={"modul": "2", "model": "__lain__", "model_lain": "model-baru-9",
+    ok = c.post("/batch", headers=H, data={"modul": "2", "model": "__lain__", "model_lain": "model-baru-9",
                                 "jobs": "1"}, files=berkas, follow_redirects=False)
     assert ok.status_code == 303
     assert st.daftar_batch()[-1]["model"] == "model-baru-9"
@@ -235,7 +236,7 @@ def test_galat_pemeriksaan_agy_ditampilkan_di_form(tmp_path):
         def cek_konfigurasi(self):
             raise AgyKonfigurasiError("agy belum login")
     c, st = _c(tmp_path, penilai=lambda m: Tolak({}))
-    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                files=[("files", ("a.pdf", _pdf_kecil(), "application/pdf"))])
     assert r.status_code == 400
     m = re.search(r'role="alert"[^>]*>(.*?)</', r.text, re.S)
@@ -244,7 +245,7 @@ def test_galat_pemeriksaan_agy_ditampilkan_di_form(tmp_path):
 
 
 def test_galat_tipe_berkas_ditampilkan_di_form(client):
-    r = client.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = client.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                     files=[("files", ("a.exe", b"x", "application/octet-stream"))])
     assert r.status_code == 400 and 'role="alert"' in r.text and ".pdf" in r.text
 

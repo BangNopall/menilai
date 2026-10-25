@@ -4,22 +4,22 @@ import json
 import os
 import shutil
 import tempfile
-import threading
 import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from menilai import settings
 from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
-from menilai.jejak import Jejak, baca_log, format_baris, ringkas_event
+from menilai.jejak import baca_log, format_baris, ringkas_event
+from menilai.operasi import RencanaGrade
 from menilai.penilai import AgyError
-from menilai.service import grade_folder
-from menilai.web.keamanan import _nama_aman
-from menilai.web.umum import (MODEL_DEFAULT, MODEL_LAIN, STATUS_MASALAH, _MODEL_OK, _cetak_event,
-                              _terima_jejak, perintah_lanjut)
+from menilai.web.keamanan import _nama_aman, wajib_header
+from menilai.web.routes.batch_aksi import baca_timeout, mulai_grade, periksa_folder_lokal
+from menilai.web.umum import MODEL_DEFAULT, MODEL_LAIN, STATUS_MASALAH, _MODEL_OK, perintah_lanjut
 
 router = APIRouter()
 
@@ -27,9 +27,10 @@ router = APIRouter()
 def _halaman_batch(request: Request, status_code: int = 200, galat: str | None = None,
                    pilihan: dict | None = None):
     s = request.app.state
+    bawaan = settings.muat(s.data_dir)
     return s.render(request, "batch.html", status_code, batches=list(reversed(s.store.daftar_batch())),
-                    rubrics=s.rubrics, model_default=MODEL_DEFAULT, model_lain=MODEL_LAIN,
-                    daftar_model=s.model_tersedia(), galat=galat, pilihan=pilihan or {})
+                    rubrics=s.rubrics, model_default=bawaan.model or MODEL_DEFAULT, model_lain=MODEL_LAIN,
+                    daftar_model=s.model_tersedia(), galat=galat, pilihan=pilihan or {}, bawaan=bawaan)
 
 
 # ---- beranda & batch ----
@@ -38,93 +39,74 @@ def beranda(request: Request):
     return _halaman_batch(request)
 
 
-def _jalankan(s, bid: int, folder: Path, modul: int, model: str, jobs: int, paksa: bool = False):
-    store, kunci, progres = s.store, s.kunci, s.progres
-
-    def cb(done: int, total: int):
-        with kunci:
-            progres[bid].update(done=done, total=total)
-    # Jalur log dicatat ke DB pada event pertama (path Jejak sudah terisi saat tampil dipanggil);
-    # id batch sudah diketahui di sini, jadi tak perlu menunggu batch_mulai.
-    dicatat = []
-    jejak: Jejak | None = None
-
-    def tampil(e: dict):
-        _cetak_event(e)
-        if not dicatat and jejak is not None and jejak.path is not None and jejak.path.exists():
-            # tandai berhasil hanya setelah tulis DB sukses; bila raise, event berikutnya mencoba lagi
-            store.set_batch_log(bid, str(jejak.path))
-            dicatat.append(True)
-    jejak = Jejak(s.log_dir, tampil=tampil)
-    try:
-        factory = s.penilai_factory
-        penilai = factory(model, jejak) if _terima_jejak(factory) else factory(model)
-        # grade_folder menulis status 'selesai' beserta ringkasan laporan bermasalah
-        grade_folder(folder, modul, store, penilai, s.rubrics, s.kerja, model,
-                     jobs=jobs, progress=cb, batch_id=bid, paksa_modul=paksa, jejak=jejak)
-        with kunci:
-            progres[bid]["state"] = "selesai"
-    except Exception as e:
-        pesan = str(e) or type(e).__name__
-        try:
-            store.set_batch_status(bid, "gagal", pesan)
-        finally:
-            with kunci:
-                progres[bid].update(state="gagal", pesan=pesan)
-
-
-@router.post("/batch")
+@router.post("/batch", dependencies=[Depends(wajib_header)])
 def buat_batch(request: Request, modul: int = Form(...), model: str = Form(MODEL_DEFAULT),
                model_lain: str = Form(""), jobs: int = Form(4),
-               paksa_modul: str = Form(""), files: list[UploadFile] = File(default=[])):
+               paksa_modul: str = Form(""), folder_lokal: str = Form(""), timeout: str = Form(""),
+               tenang: str = Form(""), files: list[UploadFile] = File(default=[])):
     try:
-        return _proses_batch(request.app.state, modul, model, model_lain, jobs, paksa_modul, files)
+        return _proses_batch(request.app.state, modul, model, model_lain, jobs, paksa_modul, files,
+                             folder_lokal, timeout, bool(tenang))
     except HTTPException as e:
         if e.status_code != 400:
             raise
         # galat unggahan tampil di dalam form (status tetap 400), bukan halaman kosong
         return _halaman_batch(request, 400, str(e.detail),
                               {"modul": modul, "model": model, "model_lain": model_lain,
-                               "jobs": jobs, "paksa": bool(paksa_modul)})
+                               "jobs": jobs, "paksa": bool(paksa_modul), "folder_lokal": folder_lokal,
+                               "timeout": timeout, "tenang": bool(tenang),
+                               "sumber": "folder" if folder_lokal.strip() else "unggah"})
 
 
-def _proses_batch(s, modul, model, model_lain, jobs, paksa_modul, files):
-    store, kunci, progres = s.store, s.kunci, s.progres
+def _proses_batch(s, modul, model, model_lain, jobs, paksa_modul, files, folder_lokal="",
+                  timeout="", tenang=False):
+    store = s.store
     if modul not in s.rubrics:
         raise HTTPException(400, f"modul {modul} tidak dikenal")
     model = (model_lain if model == MODEL_LAIN else model).strip() or MODEL_DEFAULT
     if not _MODEL_OK.match(model):
         raise HTTPException(400, "nama model tidak valid")
+    batas = baca_timeout(timeout)
+    valid = [(f, _nama_aman(f.filename)) for f in files]
+    valid = [(f, n) for f, n in valid if n]
+    lokal = None
+    if folder_lokal.strip():
+        if valid:
+            raise HTTPException(400, "Pilih salah satu: unggah berkas atau folder di komputer ini.")
+        lokal = periksa_folder_lokal(folder_lokal)
     # Periksa model/login agy dulu agar kombinasi yang ditolak ketahuan sebelum batch dibuat.
     try:
         cek = getattr(s.penilai_factory(model), "cek_konfigurasi", None)
     except Exception:
-        cek = None  # kegagalan pembuatan penilai dilaporkan oleh thread batch (status gagal)
+        cek = None  # kegagalan pembuatan penilai dilaporkan oleh job batch (status gagal)
     if cek is not None:
         try:
             cek()
         except AgyError as e:
             raise HTTPException(400, f"agy tidak bisa dipakai: {str(e)[:600]}")
     jobs = max(1, min(jobs, 16))
-    valid = [(f, _nama_aman(f.filename)) for f in files]
-    valid = [(f, n) for f, n in valid if n]
-    if not valid:
-        raise HTTPException(400, "unggah minimal satu file .pdf atau .docx")
-    folder = s.kerja.parent / "uploads" / uuid.uuid4().hex
-    folder.mkdir(parents=True)
-    for f, n in valid:
-        tujuan, i = folder / n, 1
-        while tujuan.exists():
-            tujuan = folder / f"{Path(n).stem}-{i}{Path(n).suffix}"
-            i += 1
-        with open(tujuan, "wb") as out:
-            shutil.copyfileobj(f.file, out)
+    if lokal is not None:
+        folder = lokal
+    else:
+        if not valid:
+            raise HTTPException(400, "unggah minimal satu file .pdf atau .docx")
+        folder = s.kerja.parent / "uploads" / uuid.uuid4().hex
+        folder.mkdir(parents=True)
+        for f, n in valid:
+            tujuan, i = folder / n, 1
+            while tujuan.exists():
+                tujuan = folder / f"{Path(n).stem}-{i}{Path(n).suffix}"
+                i += 1
+            with open(tujuan, "wb") as out:
+                shutil.copyfileobj(f.file, out)
     bid = store.buat_batch(modul, model, folder=str(folder.resolve()), paksa=bool(paksa_modul))
     store.set_batch_status(bid, "berjalan")
-    with kunci:
-        progres[bid] = {"state": "berjalan", "done": 0, "total": 0, "pesan": ""}
-    threading.Thread(target=_jalankan, args=(s, bid, folder, modul, model, jobs, bool(paksa_modul)),
-                     daemon=True).start()
+    rencana = RencanaGrade(folder=folder, batch_id=bid, model=model, paksa_modul=bool(paksa_modul))
+    try:
+        mulai_grade(s, bid, rencana, modul=modul, jobs=jobs, timeout=batas, tenang=tenang)
+    except Exception as e:
+        store.set_batch_status(bid, "gagal", f"gagal memulai: {e}")
+        raise
     return RedirectResponse(f"/batch/{bid}", status_code=303)
 
 
@@ -177,8 +159,8 @@ def progress(request: Request, batch_id: int):
             if st["state"] == "gagal":
                 yield f"event: gagal\ndata: {json.dumps({**data, 'pesan': st['pesan']})}\n\n"
                 return
-            if st["state"] == "selesai":
-                yield f"event: selesai\ndata: {json.dumps(data)}\n\n"
+            if st["state"] != "berjalan":  # selesai atau dibatalkan
+                yield f"event: selesai\ndata: {json.dumps({**data, 'status': st['state']})}\n\n"
                 return
             if data != terakhir:
                 yield f"data: {json.dumps(data)}\n\n"
@@ -224,6 +206,7 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
                       "perlu": antre.get(lap["id"], 0), "mirip": mirip,
                       "masalah": masalah_lap})
     # angka strip ringkasan selalu untuk seluruh batch, sebelum filter
+    baris_semua = list(baris)
     ringkas = {"laporan": len(baris), "perlu": sum(1 for b in baris if b["perlu"]),
                "masalah": sum(1 for b in baris if b["masalah"])}
     if perlu_dicek:
@@ -241,7 +224,12 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
         log = {"ringkasan": ringkas_event(semua_log),
                "masalah": [dict(e, baris=format_baris(e)) for e in semua_log
                            if e.get("level") in ("warn", "error")][-20:]}
-    return s.render(request, "tabel.html", log=log, batch=batch, rubrik=rubrik, baris=baris,
+    berjalan = s.jobs.aktif_untuk_batch(batch_id) is not None
+    n_tunggu = sum(1 for b in baris_semua for x in b["sel"] if x["kelas"] == "menunggu")
+    aksi = {"berjalan": berjalan, "menunggu": n_tunggu,
+            "lanjut": not berjalan and batch["status"] in ("dibatalkan", "terputus", "gagal")
+            and bool(batch.get("folder"))}
+    return s.render(request, "tabel.html", log=log, batch=batch, rubrik=rubrik, baris=baris, aksi=aksi,
                     filt={"perlu_dicek": perlu_dicek, "masalah": masalah, "urut": urut},
                     ringkas=ringkas, progres=p if p.get("state") == "berjalan" else None,
                     perintah=perintah_lanjut(batch, s.data_dir))

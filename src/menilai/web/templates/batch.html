@@ -25,8 +25,10 @@
 </section>
 <section aria-labelledby="h-unggah" id="unggah" tabindex="-1">
 <h2 id="h-unggah">Nilai laporan baru</h2>
-<form class="kartu form" method="post" action="/batch" enctype="multipart/form-data" data-form-unggah>
+<form class="kartu form" method="post" action="/batch" enctype="multipart/form-data" data-form-unggah data-kirim-js>
   {% if galat %}<p class="peringatan galat" role="alert">{{ galat }}</p>{% endif %}
+  <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+  <noscript><p class="peringatan">Aktifkan JavaScript untuk memulai penilaian.</p></noscript>
   <label>Modul
     <select name="modul" required>
       {% for m, r in rubrics|dictsort %}<option value="{{ m }}"{% if pilihan.modul == m %} selected{% endif %}>Modul {{ m }} - {{ r.judul }}</option>{% endfor %}
@@ -49,18 +51,42 @@
   </label>
   <p class="kecil redup catatan-model" aria-live="polite">agy belum terpasang atau belum login, jadi daftar model tidak tersedia. Ketik nama model secara manual.</p>
   {% endif %}
-  <label>Paralel (jobs)
-    <input name="jobs" type="number" min="1" max="16" value="{{ pilihan.jobs or 4 }}">
-  </label>
-  <label class="cek"><input type="checkbox" name="paksa_modul"{% if pilihan.paksa %} checked{% endif %}> Paksa modul (nilai dengan rubrik modul ini walau sampul menyebut modul lain)</label>
-  <div class="unggah-berkas">
-    <label class="dropzone" for="berkas">
-      <input id="berkas" name="files" type="file" accept=".pdf,.docx" multiple required aria-describedby="petunjuk-berkas">
-      <span class="dz-judul">Pilih laporan atau seret ke sini</span>
-      <span class="dz-petunjuk" id="petunjuk-berkas">.pdf atau .docx, boleh banyak</span>
-    </label>
-    <div class="daftar-berkas" data-daftar-berkas aria-live="polite"></div>
+  {% set sumber = pilihan.sumber or "unggah" %}
+  <div class="tab-sumber" role="tablist" aria-label="Sumber laporan" data-tab-sumber hidden>
+    <button type="button" role="tab" id="tab-unggah" aria-controls="panel-unggah" data-tab="unggah" aria-selected="{{ 'true' if sumber == 'unggah' else 'false' }}">Unggah</button>
+    <button type="button" role="tab" id="tab-folder" aria-controls="panel-folder" data-tab="folder" aria-selected="{{ 'true' if sumber == 'folder' else 'false' }}">Folder di komputer ini</button>
   </div>
+  <fieldset class="panel-sumber" id="panel-unggah" role="tabpanel" aria-labelledby="tab-unggah" data-panel="unggah">
+    <legend class="visually-hidden">Unggah</legend>
+    <div class="unggah-berkas">
+      <label class="dropzone" for="berkas">
+        <input id="berkas" name="files" type="file" accept=".pdf,.docx" multiple required aria-describedby="petunjuk-berkas">
+        <span class="dz-judul">Pilih laporan atau seret ke sini</span>
+        <span class="dz-petunjuk" id="petunjuk-berkas">.pdf atau .docx, boleh banyak</span>
+      </label>
+      <div class="daftar-berkas" data-daftar-berkas aria-live="polite"></div>
+    </div>
+  </fieldset>
+  <fieldset class="panel-sumber" id="panel-folder" role="tabpanel" aria-labelledby="tab-folder" data-panel="folder">
+    <legend class="visually-hidden">Folder di komputer ini</legend>
+    <label>Path folder
+      <input name="folder_lokal" value="{{ pilihan.folder_lokal or '' }}" placeholder="/Users/nama/laporan-modul2" autocomplete="off" spellcheck="false" aria-describedby="petunjuk-folder">
+    </label>
+    <p class="kecil redup" id="petunjuk-folder">Path lengkap folder berisi .pdf atau .docx. Berkas dibaca dari tempatnya, tidak disalin. Folder symlink ditolak.</p>
+  </fieldset>
+  <details class="opsi-lanjutan"{% if pilihan %} open{% endif %}>
+    <summary>Opsi lanjutan</summary>
+    <div class="form">
+      <label>Paralel (jobs)
+        <input name="jobs" type="number" min="1" max="16" value="{{ pilihan.jobs or bawaan.jobs }}">
+      </label>
+      <label>Batas waktu per butir (detik)
+        <input name="timeout" type="number" min="30" max="1800" step="any" value="{{ pilihan.timeout or ('%g'|format(bawaan.timeout)) }}">
+      </label>
+      <label class="cek"><input type="checkbox" name="paksa_modul"{% if pilihan.paksa %} checked{% endif %}> Paksa modul (nilai dengan rubrik modul ini walau sampul menyebut modul lain)</label>
+      <label class="cek"><input type="checkbox" name="tenang"{% if pilihan.tenang or (not pilihan and bawaan.tenang) %} checked{% endif %}> Tenang (jangan tulis log ke terminal server)</label>
+    </div>
+  </details>
   <button class="utama" type="submit">Mulai menilai</button>
 </form>
 </section>

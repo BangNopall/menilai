@@ -26,8 +26,11 @@ class JobManager:
 
     def mulai(self, jenis: str, argumen: dict,
               fungsi: Callable[[Jejak, threading.Event], str | None],
-              batch_id: int | None = None) -> int:
+              batch_id: int | None = None,
+              tampil: Callable[[dict], None] | None = None) -> int:
         """Jalankan ``fungsi(jejak, batal)`` di thread daemon; mengembalikan id job.
+
+        ``tampil``: sink event Jejak (mis. cetak ke terminal server, simpan path log batch).
 
         Melempar JobBentrok bila sudah ada job berjalan dengan ``batch_id`` yang sama."""
         batal = threading.Event()
@@ -37,7 +40,7 @@ class JobManager:
             job_id = self.store.buat_job(jenis, argumen, batch_id)
             self._aktif[job_id] = (batal, batch_id)
         try:
-            jejak = Jejak(self.log_dir)
+            jejak = Jejak(self.log_dir, tampil=tampil)
             if jenis != "grade":  # grade memakai penamaan bawaan Jejak (grade-<stempel>.jsonl)
                 self.log_dir.mkdir(parents=True, exist_ok=True)
                 jejak.path = self.log_dir / f"job-{job_id}.jsonl"
@@ -87,6 +90,11 @@ class JobManager:
                 return False
             self._aktif[job_id][0].set()
             return True
+
+    def aktif_untuk_batch(self, batch_id: int) -> int | None:
+        """Id job yang sedang berjalan untuk batch ini (di proses ini), atau None."""
+        with self._kunci:
+            return next((j for j, (_, b) in self._aktif.items() if b == batch_id), None)
 
     def daftar(self) -> list[dict]:
         return self.store.daftar_job()

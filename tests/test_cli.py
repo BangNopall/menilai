@@ -609,6 +609,34 @@ def test_serve_factory_menerima_jejak(tmp_path, r2dir, monkeypatch):
     assert ditangkap["kw"]["daftar_model"]() == ["m1", "m2"]
 
 
+def test_serve_factory_menerima_timeout_per_batch(tmp_path, r2dir, monkeypatch):
+    import uvicorn
+
+    import menilai.web as web
+
+    ditangkap, dibuat = {}, []
+    asli = web.create_app
+
+    def tangkap(store, semua, kerja, factory, **kw):
+        ditangkap["f"] = factory
+        return asli(store, semua, kerja, factory, **kw)
+
+    class Rekam(_AgyJejak):
+        def __init__(self, model="m-uji", jejak=JEJAK_KOSONG, timeout=None, **kw):
+            super().__init__(model, jejak)
+            dibuat.append(timeout)
+
+    monkeypatch.setattr(web, "create_app", tangkap)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    monkeypatch.setattr(cli, "AgyPenilai", Rekam)
+    r = runner.invoke(cli.app, ["serve", "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d"),
+                                "--timeout", "400"])
+    assert r.exit_code == 0, r.output
+    ditangkap["f"]("m")
+    ditangkap["f"]("m", None, timeout=120)
+    assert dibuat == [400, 120]
+
+
 def test_log_terbaru_memilih_berkas_bersufiks_yang_lebih_akhir(tmp_path):
     d = tmp_path / "log"
     for nama in ("grade-20261025-010000.jsonl", "grade-20261025-010000-02.jsonl"):

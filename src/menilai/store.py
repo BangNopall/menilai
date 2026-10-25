@@ -6,6 +6,7 @@ foreign_keys ON, busy_timeout 5000 ms. skor_akhir tidak disimpan; dihitung saat 
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -159,6 +160,31 @@ class Store:
     def set_batch_status(self, batch_id: int, status: str, pesan: str | None = None) -> None:
         with self._tx() as c:
             c.execute("UPDATE batch SET status=?, pesan=? WHERE id=?", (status, pesan, batch_id))
+
+    def hapus_batch(self, batch_id: int, uploads: Path | None = None) -> None:
+        """Hapus batch beserta laporan, butir, jawaban, dan override_log-nya (satu transaksi).
+
+        Folder sumber ikut dihapus hanya bila ``uploads`` diberikan dan folder itu berada di
+        bawah ``uploads`` (setelah resolve; bukan ``uploads`` sendiri, bukan symlink).
+        Folder lokal milik pengguna tidak pernah disentuh. Riwayat job dibiarkan."""
+        info = self.get_batch(batch_id)
+        with self._tx() as c:
+            sub = "SELECT id FROM laporan WHERE batch_id=?"
+            for tabel in ("override_log", "jawaban", "butir_nilai"):
+                c.execute(f"DELETE FROM {tabel} WHERE laporan_id IN ({sub})", (batch_id,))
+            c.execute("DELETE FROM laporan WHERE batch_id=?", (batch_id,))
+            c.execute("DELETE FROM batch WHERE id=?", (batch_id,))
+        folder = (info or {}).get("folder")
+        if uploads is None or not folder:
+            return
+        try:
+            p = Path(folder)
+            asli, akar = p.resolve(), Path(uploads).resolve()
+            if p.is_symlink() or not p.is_dir() or asli == akar or not asli.is_relative_to(akar):
+                return
+            shutil.rmtree(asli)
+        except OSError:
+            pass  # berkas unggahan yang tertinggal tidak menggagalkan penghapusan data
 
     def tandai_terputus(self, pesan) -> int:
         """Batch yang tertinggal 'berjalan' dari proses sebelumnya -> 'terputus'.

@@ -17,7 +17,7 @@ from menilai.penilai import Penilai
 from menilai.rubrik import Rubrik
 from menilai.store import Store
 from menilai.web.keamanan import _cek_origin, _host_ok
-from menilai.web.routes import batch, laporan, rubrik
+from menilai.web.routes import batch, batch_aksi, laporan, rubrik
 from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, FITUR_AKTIF, HERE, _MODEL_OK,
                               PESAN_TERPUTUS, perintah_lanjut)
 
@@ -83,10 +83,12 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     s.penilai_factory = penilai_factory
     s.jobs = jobs if jobs is not None else JobManager(store, log_dir)
     s.progres, s.kunci = {}, threading.Lock()
+    s.kunci_aksi = threading.Lock()  # cek-lalu-mulai/hapus pada batch tidak saling menyela
     s.render, s.model_tersedia = render, model_tersedia
     s.templates = templates
 
     app.include_router(batch.router)
+    app.include_router(batch_aksi.router)
     app.include_router(laporan.router)
     app.include_router(rubrik.router)
     return app

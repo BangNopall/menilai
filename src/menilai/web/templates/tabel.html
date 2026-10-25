@@ -11,7 +11,40 @@
     <a class="tombol" href="/batch/{{ batch.id }}/export.xlsx">Ekspor XLSX</a>
   </div>
 </div>
-{% if batch.status in ('gagal', 'terputus') %}<p class="peringatan galat">Batch {{ batch.status }}: {{ batch.pesan }}</p>
+<section class="aksi-batch" aria-label="Aksi batch">
+  {% if aksi.berjalan %}
+  <form method="post" action="/batch/{{ batch.id }}/batal" data-kirim-js>
+    <button type="submit">Batalkan</button>
+    <span class="kecil redup">Butir yang sedang dinilai diselesaikan dulu.</span>
+    <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+  </form>
+  {% else %}
+  {% if aksi.lanjut %}
+  <form method="post" action="/batch/{{ batch.id }}/lanjut" data-kirim-js>
+    <button class="utama" type="submit">Lanjutkan</button>
+    <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+  </form>
+  {% endif %}
+  {% if aksi.menunggu %}
+  <form method="post" action="/batch/{{ batch.id }}/nilai-ulang-menunggu" data-kirim-js>
+    <button type="submit">Nilai ulang yang menunggu ({{ aksi.menunggu }})</button>
+    <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+  </form>
+  {% endif %}
+  <details class="hapus-batch">
+    <summary>Hapus batch</summary>
+    <form method="post" action="/batch/{{ batch.id }}/hapus" data-kirim-js>
+      <p class="kecil">Laporan, nilai, dan override batch ini dihapus permanen. Berkas unggahan ikut dihapus; folder di komputer ini tidak disentuh.</p>
+      <label>Ketik HAPUS untuk konfirmasi
+        <input name="konfirmasi" required pattern="HAPUS" autocomplete="off" spellcheck="false">
+      </label>
+      <button class="bahaya" type="submit">Hapus batch</button>
+      <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% if batch.status in ('gagal', 'terputus', 'dibatalkan') %}<p class="peringatan{{ ' galat' if batch.status != 'dibatalkan' }}">Batch {{ batch.status }}: {{ batch.pesan }}</p>
 <p class="kecil">Lanjutkan dari terminal: <code>{{ perintah }}</code></p>
 {% elif batch.status == 'selesai' and batch.pesan %}<p class="peringatan">Batch selesai: {{ batch.pesan }}</p>
 {% elif batch.status == 'berjalan' and not progres %}<p class="peringatan">Batch sedang berjalan.</p>{% endif %}
