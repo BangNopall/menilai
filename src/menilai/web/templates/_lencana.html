@@ -1,0 +1,6 @@
+{#- Lencana: glif (dibaca mata, aria-hidden) + teks (dibaca semua). Status menentukan warna dan glif.
+    `judul` opsional menjadi atribut title (penjelasan singkat saat kursor diam di atasnya). -#}
+{% macro lencana(status, teks, judul=none) -%}
+{%- set glif = {"otomatis": "✓", "disetujui": "✓", "perlu_dicek": "!", "override": "✎", "menunggu": "○", "gagal": "✕", "flag": "⚑"} -%}
+<span class="lencana ber-glif" data-status="{{ status }}"{% if judul %} title="{{ judul }}"{% endif %}><span class="glif" aria-hidden="true">{{ glif.get(status, "○") }}</span>{{ teks }}</span>
+{%- endmacro %}

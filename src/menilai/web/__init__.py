@@ -40,6 +40,26 @@ CACHE_MODEL_GAGAL_DETIK = 10
 _MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\-]{0,79}$")
 HOST_OK = {"localhost", "127.0.0.1", "[::1]"}
 PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `{perintah}`"
+STATUS_PERLU_DICEK = ("perlu_dicek", "menunggu")
+
+# Penjelasan berbahasa biasa untuk flag yang dikeluarkan pipeline (merger.gabung dan
+# Store.simpan_laporan untuk nim-ganda). Flag lain tampil apa adanya tanpa penjelasan.
+PENJELASAN_FLAG: dict[str, str] = {
+    "tidak-terpetakan": "Jawaban untuk butir ini tidak ditemukan di laporan, jadi skornya 0 sampai diperiksa.",
+    "mirip-tinggi": "Jawaban sangat mirip dengan laporan lain di batch ini. Skor tidak diubah; periksa kemungkinan salinan.",
+    "tanpa-screenshot": "Butir praktik tanpa screenshot. Skor otomatis dibatasi sampai bukti gambar diperiksa.",
+    "placeholder": "Jawaban tampak masih berisi teks templat atau isian kosong, bukan jawaban sendiri.",
+    "confidence-rendah": "Penilai otomatis kurang yakin dengan skornya. Cocokkan jawaban dengan kriteria.",
+    "konflik-heuristik": "Jawaban tampak seperti templat, tetapi penilai otomatis memberi skor tinggi. Salah satunya keliru.",
+    "segmentasi-agy": "Judul soal tidak terbaca, jadi potongan jawaban ini ditentukan agy. Pastikan potongannya benar.",
+    "agy-gagal": "Penilai otomatis gagal menilai butir ini. Isi skor sendiri atau nilai ulang batch.",
+    "nim-ganda": "NIM yang sama muncul di lebih dari satu laporan di batch ini.",
+}
+
+
+def perlu_dicek(r: dict | None) -> bool:
+    """Butir masih menunggu keputusan asisten: perlu_dicek/menunggu dan belum disetujui."""
+    return bool(r) and r["status"] in STATUS_PERLU_DICEK and not r["disetujui"]
 
 
 def perintah_lanjut(batch: dict, data_dir: Path | None = None) -> str:
@@ -417,13 +437,16 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                 desk = {k.id: k.deskripsi for k in bt.kriteria}
                 krit = [{**k, "deskripsi": desk.get(k.get("id"), "")} for k in (r["kriteria"] if r else [])]
                 item.append({"butir": bt, "bagian": bag.judul, "r": r, "krit": krit,
-                             "jawab": jawaban.get(bt.id)})
+                             "jawab": jawaban.get(bt.id), "perlu": perlu_dicek(r)})
+        perlu = [x["butir"].id for x in item if x["perlu"]]
         ids = [x["id"] for x in store.laporan_batch(lap["batch_id"])]
         i = ids.index(laporan_id)
         return render(request, "detail.html", lap=lap, batch=batch, rubrik=rubrik, item=item,
                       ringkas=ringkas_laporan(lap, butir, rubrik),
                       prev_id=ids[i - 1] if i > 0 else None,
                       next_id=ids[i + 1] if i + 1 < len(ids) else None,
+                      next_perlu=perlu[0] if perlu else None, jumlah_perlu=len(perlu),
+                      penjelasan_flag=PENJELASAN_FLAG,
                       galat=request.query_params.get("galat"))
 
     def _butir_ada(laporan_id: int, butir_id: str):

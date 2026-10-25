@@ -321,3 +321,31 @@ def test_gulir_riwayat_batch_tidak_memakai_tinggi_maksimum(tmp_path):
     t = c.get("/").text
     wadah = re.search(r'<div class="(gulir[^"]*)"', t)
     assert wadah and wadah.group(1) == "gulir", wadah and wadah.group(1)
+
+
+# ---- Task 10: halaman detail ----
+JS = WEB / "static" / "app.js"
+
+
+def test_pintasan_js_dilewati_saat_mengetik_atau_dengan_modifier():
+    js = JS.read_text(encoding="utf-8")
+    m = re.search(r"function abaikanPintasan\(e\)\s*\{(.*?)\n  \}", js, re.S)
+    assert m, "penjaga pintasan tidak ada"
+    jaga = m.group(1)
+    for kata in ("INPUT", "TEXTAREA", "SELECT", "isContentEditable", "ctrlKey", "metaKey", "altKey"):
+        assert kata in jaga, kata
+    for kunci in ('"j"', '"k"', '"n"'):
+        assert kunci in js
+    assert "abaikanPintasan(e)" in js
+    assert "prefers-reduced-motion" in js and "scrollIntoView" in js
+
+
+def test_js_tidak_memakai_innerhtml_untuk_nama_berkas_atau_jawaban():
+    js = JS.read_text(encoding="utf-8")
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "outerHTML" not in js
+
+
+def test_bilah_tinjau_tidak_menutupi_fokus():
+    css = CSS.read_text(encoding="utf-8")
+    assert re.search(r"\.bilah-tinjau\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0", css)
+    assert re.search(r"scroll-padding-bottom", css), "fokus/lompatan tidak boleh tertutup bilah bawah"

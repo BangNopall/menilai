@@ -747,3 +747,115 @@ def test_nim_dan_nama_berbahaya_di_escape_di_tabel_dan_data_cari(ctx):
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
     assert "<script>n" not in t and "<script>nama" not in t.lower() and "<b>.pdf" not in t
     assert 'data-cari="&lt;script&gt;n&lt;/script&gt; &lt;script&gt;nama&lt;/script&gt; &lt;b&gt;.pdf"' in t
+
+
+# ---- Task 10: halaman detail, alur tinjau cepat ----
+def _bagian(t, sid):
+    """Isi <section> butir sid (sampai section berikutnya)."""
+    i = t.index(f'id="b-{sid}"')
+    return t[t.rindex("<section", 0, i):t.index("</section>", i)]
+
+
+def test_detail_menyediakan_tautan_butir_perlu_dicek_berikutnya(ctx):
+    st, la, ids = ctx["st"], ctx["la"], [b.id for b in ctx["rubrics"][2].semua_butir()]
+    # b1 otomatis, b2 perlu_dicek, ids[3] menunggu -> tautan menunjuk butir pertama yang perlu dicek
+    _butir(st, la, ids[3], None, status="menunggu", rasio=None, confidence=None)
+    t = ctx["client"].get(f"/laporan/{la}").text
+    assert f'<a href="#b-{ctx["b2"]}" class="lompat-perlu">Butir perlu dicek berikutnya</a>' in t
+    assert "2 butir perlu dicek" in t
+    assert "Semua butir sudah dicek" not in t
+    # butir yang sudah disetujui tidak lagi dihitung; tautan pindah ke butir menunggu
+    st.set_override(la, ctx["b2"], None, None, True)
+    t = ctx["client"].get(f"/laporan/{la}").text
+    assert f'<a href="#b-{ids[3]}" class="lompat-perlu">Butir perlu dicek berikutnya</a>' in t
+    assert "1 butir perlu dicek" in t
+
+
+def test_detail_tanpa_butir_perlu_dicek_tidak_menampilkan_tautan(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['lb']}").text
+    assert "lompat-perlu" not in t and "Semua butir sudah dicek" in t
+    ctx["st"].set_override(ctx["la"], ctx["b2"], None, None, True)
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert "lompat-perlu" not in t and "Semua butir sudah dicek" in t
+
+
+def test_detail_menandai_section_perlu_dicek_dengan_data_perlu(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert 'data-perlu="1"' in _bagian(t, ctx["b2"])
+    assert "data-perlu" not in _bagian(t, ctx["b1"])
+    assert t.count('data-perlu="1"') == 1
+    # semua section butir bisa difokus oleh JS (j/k)
+    assert t.count('<section class="butir"') == t.count('tabindex="-1" data-butir')
+    t = ctx["client"].get(f"/laporan/{ctx['le']}").text  # menunggu juga perlu dicek
+    assert 'data-perlu="1"' in _bagian(t, ctx["b1"])
+
+
+def test_flag_dikenal_dijelaskan_dan_flag_asing_tampil_apa_adanya(ctx):
+    from menilai.web import PENJELASAN_FLAG
+    dikenal = {"tidak-terpetakan", "mirip-tinggi", "tanpa-screenshot", "placeholder", "confidence-rendah",
+               "konflik-heuristik", "segmentasi-agy", "agy-gagal", "nim-ganda"}
+    assert dikenal <= set(PENJELASAN_FLAG)
+    assert all(isinstance(v, str) and len(v) > 15 for v in PENJELASAN_FLAG.values())
+    st, la, ids = ctx["st"], ctx["la"], [b.id for b in ctx["rubrics"][2].semua_butir()]
+    _butir(st, la, ids[2], 1.0, status="perlu_dicek", flag=["flag-asing-x", "placeholder"])
+    t = ctx["client"].get(f"/laporan/{la}").text
+    b2 = _bagian(t, ctx["b2"])
+    jelas = PENJELASAN_FLAG["mirip-tinggi"]
+    assert f'title="{jelas}"' in b2, "penjelasan sebagai title lencana"
+    assert re.search(r'<span class="penjelasan-flag">\s*' + re.escape(jelas) + r"\s*</span>", b2), \
+        "penjelasan juga tampil sebagai teks"
+    b3 = _bagian(t, ids[2])
+    assert "flag-asing-x" in b3 and PENJELASAN_FLAG["placeholder"] in b3
+    li_asing = re.search(r"<li[^>]*>((?:(?!</li>).)*flag-asing-x(?:(?!</li>).)*)</li>", b3, re.S)
+    assert li_asing and "penjelasan-flag" not in li_asing.group(1) and "title=" not in li_asing.group(1)
+
+
+def test_pintasan_papan_ketik_didokumentasikan_di_halaman(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    m = re.search(r'<details class="pintasan"[^>]*>(.*?)</details>', t, re.S)
+    assert m, "elemen bantuan pintasan tidak ada"
+    isi = m.group(1)
+    for kunci, arti in (("j", "butir berikutnya"), ("k", "butir sebelumnya"), ("n", "laporan berikutnya")):
+        assert re.search(rf"<kbd>{kunci}</kbd>.*?{arti}", isi, re.S | re.I), kunci
+    assert "kolom isian" in isi  # menjelaskan bahwa pintasan nonaktif saat mengetik
+
+
+def test_detail_bilah_aksi_tetap_berisi_total_dan_navigasi_laporan(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['lb']}").text  # lb: ada sebelumnya (la) dan berikutnya (lc)
+    m = re.search(r'<nav class="bilah-tinjau"[^>]*>(.*?)</nav>', t, re.S)
+    assert m, "bilah aksi tetap tidak ada"
+    bar = m.group(1)
+    assert "belum lengkap" in bar
+    assert f'href="/laporan/{ctx["la"]}"' in bar and f'href="/laporan/{ctx["lc"]}"' in bar
+    assert "data-laporan-berikut" in bar
+    assert "Simpan semua" not in t  # tidak ada simpan massal; tiap butir punya formnya sendiri
+
+
+def test_detail_lencana_memakai_data_status_dengan_glif_aria_hidden(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert "lc-" not in t
+    b2 = _bagian(t, ctx["b2"])
+    assert re.search(r'<span class="lencana ber-glif" data-status="perlu_dicek"><span class="glif" '
+                     r'aria-hidden="true">!</span>perlu_dicek</span>', b2)
+    assert re.search(r'data-status="flag"[^>]*><span class="glif" aria-hidden="true">', b2)
+    assert re.search(r'<p class="skor-akhir">.*?Skor akhir.*?6\.00', b2, re.S)
+
+
+@pytest.mark.parametrize("skor,kode", [("-0.01", 400), ("10.01", 400), ("1e9", 400), ("0", 303), ("10", 303)])
+def test_form_override_meng_escape_input_dan_menolak_skor_di_luar_rentang(ctx, skor, kode):
+    c, la, b2 = ctx["client"], ctx["la"], ctx["b2"]
+    bobot = next(b.bobot for b in ctx["rubrics"][2].semua_butir() if b.id == b2)
+    assert bobot == 10  # batas parametrisasi di atas mengikuti bobot butir ini
+    jahat = '</textarea><script>alert("x")</script>'
+    r = c.post(f"/laporan/{la}/butir/{b2}", data={"skor": skor, "feedback": jahat}, follow_redirects=False)
+    assert r.status_code == kode
+    row = next(x for x in ctx["st"].butir_laporan(la) if x["butir_id"] == b2)
+    if kode == 400:
+        assert "skor harus 0..10" in r.text
+        assert row["skor_override"] is None and row["feedback_override"] is None
+        return
+    assert r.headers["location"] == f"/laporan/{la}#b-{b2}"
+    assert row["skor_override"] == float(skor) and row["feedback_override"] == jahat
+    t = c.get(f"/laporan/{la}").text
+    assert '<script>alert("x")' not in t and "</textarea><script>" not in t
+    assert "&lt;/textarea&gt;&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in t

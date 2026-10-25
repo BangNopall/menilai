@@ -2,11 +2,7 @@
 {% set aktif = "batch" %}
 {% block title %}Batch {{ batch.id }}{% endblock %}
 {% block isi %}
-{#- Lencana: glif (dibaca mata, aria-hidden) + teks (dibaca semua). Status menentukan warna dan glif. -#}
-{% macro lencana(status, teks) -%}
-{%- set glif = {"otomatis": "✓", "perlu_dicek": "!", "override": "✎", "menunggu": "○", "gagal": "✕", "flag": "⚑"} -%}
-<span class="lencana ber-glif" data-status="{{ status }}"><span class="glif" aria-hidden="true">{{ glif[status] }}</span>{{ teks }}</span>
-{%- endmacro %}
+{% from "_lencana.html" import lencana %}
 {%- set status_lencana = {"gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
 <div class="judul-baris">
   <h1>Batch {{ batch.id }} <span class="redup">Modul {{ batch.modul }} - {{ rubrik.judul }}</span></h1>

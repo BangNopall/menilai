@@ -2,29 +2,46 @@
 {% set aktif = "batch" %}
 {% block title %}{{ lap.nama or lap.file }}{% endblock %}
 {% block isi %}
+{% from "_lencana.html" import lencana %}
+{%- set status_laporan = {"dinilai": "otomatis", "gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
+{%- macro daftar_flag(flag) -%}
+<ul class="daftar-flag">
+  {%- for f in flag %}{% set jelas = penjelasan_flag.get(f) %}
+  <li>{{ lencana('flag', f, jelas) }}{% if jelas %} <span class="penjelasan-flag">{{ jelas }}</span>{% endif %}</li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}
 <div class="judul-baris">
   <h1>{{ lap.nama or lap.file }} <span class="redup">{{ lap.nim or 'NIM tidak terbaca' }}</span></h1>
   <div class="aksi">
     <a class="tombol" href="/batch/{{ batch.id }}">Tabel batch {{ batch.id }}</a>
-    {% if prev_id %}<a class="tombol" href="/laporan/{{ prev_id }}">Sebelumnya</a>{% endif %}
-    {% if next_id %}<a class="tombol" href="/laporan/{{ next_id }}">Berikutnya</a>{% endif %}
+    <details class="pintasan">
+      <summary>Pintasan papan ketik</summary>
+      <div class="pintasan-isi">
+      <dl>
+        <div><dt><kbd>j</kbd></dt><dd>butir berikutnya</dd></div>
+        <div><dt><kbd>k</kbd></dt><dd>butir sebelumnya</dd></div>
+        <div><dt><kbd>n</kbd></dt><dd>laporan berikutnya</dd></div>
+      </dl>
+      <p>Tidak aktif saat kursor ada di kolom isian.</p>
+      </div>
+    </details>
   </div>
 </div>
-<p>
-  <span class="lencana lc-{{ lap.status }}">{{ lap.status }}</span>
-  {% for f in lap.flag %}<span class="lencana lc-flag">{{ f }}</span>{% endfor %}
+<p class="meta-laporan">
+  {{ lencana(status_laporan.get(lap.status, 'menunggu'), lap.status) }}
   <span class="redup kecil">{{ lap.file }}</span>
 </p>
+{% if lap.flag %}{{ daftar_flag(lap.flag) }}{% endif %}
 {% if lap.alasan %}<p class="alasan besar">{{ lap.alasan }}</p>{% endif %}
-{% if ringkas.lengkap %}<p class="total-laporan">Total: {{ '%.2f'|format(ringkas.total) }}</p>
-{% else %}<p class="total-laporan belum">Total: belum lengkap{% if ringkas.total_sementara is not none %} (sementara {{ '%.2f'|format(ringkas.total_sementara) }}){% endif %}. Selesaikan butir menunggu atau tidak terpetakan (isi skor atau setujui).</p>{% endif %}
+{% if not ringkas.lengkap %}<p class="total-laporan belum">Total belum lengkap. Selesaikan butir menunggu atau tidak terpetakan (isi skor atau setujui).</p>{% endif %}
 {% if not item|selectattr('r')|list %}<p class="redup">Belum ada nilai butir untuk laporan ini.</p>{% endif %}
 
 {% for x in item %}
 {% set bt = x.butir %}{% set r = x.r %}
 {% set kelas = 'override' if (r and r.skor_override is not none) else (r.status if r else 'kosong') %}
-<section class="butir" id="b-{{ bt.id }}">
-  <h2><span class="sel st-{{ kelas }} id">{{ bt.id }}</span> {{ bt.judul }}
+<section class="butir" id="b-{{ bt.id }}" tabindex="-1" data-butir{% if x.perlu %} data-perlu="1"{% endif %} aria-labelledby="j-{{ bt.id }}">
+  <h2 id="j-{{ bt.id }}"><span class="sel st-{{ kelas }} id">{{ bt.id }}</span> {{ bt.judul }}
     <span class="redup kecil">{{ x.bagian }} - maks {{ '%g' % bt.bobot }}</span></h2>
   <div class="dua-kolom detail">
     <div class="kiri-pane">
@@ -42,15 +59,19 @@
     </div>
     <div class="kanan-pane">
       {% if r %}
+      <div class="kepala-skor">
+        <p class="skor-akhir"><span class="sa-label">Skor akhir</span>
+          <span class="sa-angka">{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</span>
+          <span class="sa-dari">dari {{ '%g' % bt.bobot }}</span></p>
+        <p class="status-butir">{{ lencana(kelas, kelas if kelas == 'override' else r.status) }}{% if kelas == 'override' %}{{ lencana(r.status, r.status) }}{% endif %}{% if r.disetujui %}{{ lencana('disetujui', 'disetujui') }}{% endif %}</p>
+      </div>
+      {% if r.flag %}{{ daftar_flag(r.flag) }}{% endif %}
       <dl class="skor">
         <div><dt>Skor agy (rasio)</dt><dd>{{ '%.2f'|format(r.rasio_agy) if r.rasio_agy is not none else '-' }}</dd></div>
         <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
         <div><dt>Override</dt><dd>{{ '%.2f'|format(r.skor_override) if r.skor_override is not none else '-' }}</dd></div>
-        <div><dt>Skor akhir</dt><dd class="akhir">{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</dd></div>
         <div><dt>Confidence</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>
-        <div><dt>Status</dt><dd><span class="lencana lc-{{ r.status }}">{{ r.status }}</span>{% if r.disetujui %} <span class="lencana lc-ok">disetujui</span>{% endif %}</dd></div>
       </dl>
-      {% if r.flag %}<p>{% for f in r.flag %}<span class="lencana lc-flag">{{ f }}</span>{% endfor %}</p>{% endif %}
       <h3>Kriteria</h3>
       {% if x.krit %}
       <ul class="kriteria">
@@ -81,4 +102,22 @@
   </div>
 </section>
 {% endfor %}
+
+<nav class="bilah-tinjau" aria-label="Tinjau laporan">
+  {% if ringkas.lengkap %}
+  <p class="bt-total">Total: {{ '%.2f'|format(ringkas.total) }}</p>
+  {% else %}
+  <p class="bt-total belum">Total: belum lengkap{% if ringkas.total_sementara is not none %} <span class="bt-sementara">sementara {{ '%.2f'|format(ringkas.total_sementara) }}</span>{% endif %}</p>
+  {% endif %}
+  {% if next_perlu %}
+  <p class="bt-perlu"><span class="bt-jumlah">{{ jumlah_perlu }} butir perlu dicek</span>
+    <a href="#b-{{ next_perlu }}" class="lompat-perlu">Butir perlu dicek berikutnya</a></p>
+  {% else %}
+  <p class="bt-perlu bt-beres">Semua butir sudah dicek</p>
+  {% endif %}
+  <p class="bt-laporan">
+    {% if prev_id %}<a class="tombol" href="/laporan/{{ prev_id }}" rel="prev">Laporan sebelumnya</a>{% endif %}
+    {% if next_id %}<a class="tombol" href="/laporan/{{ next_id }}" rel="next" data-laporan-berikut>Laporan berikutnya</a>{% endif %}
+  </p>
+</nav>
 {% endblock %}

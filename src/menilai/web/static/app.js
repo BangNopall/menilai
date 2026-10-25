@@ -216,3 +216,87 @@
   }
   form.addEventListener("reset", function () { berkas = []; gambar(); });
 })();
+
+// Halaman detail laporan: alur tinjau cepat.
+// j/k = butir berikut/sebelumnya, n = laporan berikutnya; tautan "Butir perlu dicek berikutnya"
+// melompat ke section[data-perlu] setelah posisi sekarang (berputar ke awal). Tidak menyisipkan HTML.
+(function () {
+  var butir = Array.prototype.slice.call(document.querySelectorAll("section.butir[data-butir]"));
+  if (!butir.length) return;
+  var bilah = document.querySelector(".bilah-tinjau");
+  var gerakMinim = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  var SELISIH = 8; // px: section dianggap "sudah di atas" bila tepinya sedekat ini dengan batas atas
+
+  function abaikanPintasan(e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return true;
+    var t = e.target;
+    if (!t || !t.tagName) return false;
+    return t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+  }
+
+  // Posisi sekarang: section yang memuat fokus; bila tidak ada, section pertama yang masih terlihat
+  // di bagian atas layar. `diAtas` = tepi atasnya sudah di (atau melewati) batas atas layar.
+  var posisi = function () {
+    var aktif = document.activeElement;
+    for (var i = 0; i < butir.length; i++) {
+      if (butir[i] === aktif || butir[i].contains(aktif)) return { i: i, diAtas: true };
+    }
+    for (var j = 0; j < butir.length; j++) {
+      var r = butir[j].getBoundingClientRect();
+      if (r.bottom > SELISIH * 4) return { i: j, diAtas: r.top <= SELISIH };
+    }
+    return { i: butir.length - 1, diAtas: true };
+  };
+
+  var pergi = function (sec) {
+    if (!sec) return;
+    sec.scrollIntoView({ behavior: gerakMinim && gerakMinim.matches ? "auto" : "smooth", block: "start" });
+    sec.focus({ preventScroll: true });
+    if (history.replaceState) history.replaceState(null, "", "#" + sec.id);
+  };
+
+  var berikut = function () {
+    var p = posisi();
+    pergi(butir[p.diAtas ? Math.min(p.i + 1, butir.length - 1) : p.i]);
+  };
+  var sebelum = function () {
+    var p = posisi();
+    var r = butir[p.i].getBoundingClientRect();
+    // di tengah section panjang: k kembali ke awal section ini dulu
+    pergi(butir[r.top < -SELISIH && !butir[p.i].contains(document.activeElement) ? p.i : Math.max(p.i - 1, 0)]);
+  };
+  var perluBerikut = function () {
+    var perlu = butir.filter(function (s) { return s.hasAttribute("data-perlu"); });
+    if (!perlu.length) return null;
+    var p = posisi();
+    var dari = p.diAtas ? p.i + 1 : p.i;
+    for (var k = 0; k < butir.length; k++) {
+      var s = butir[(dari + k) % butir.length];
+      if (s.hasAttribute("data-perlu")) return s;
+    }
+    return perlu[0];
+  };
+
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a.lompat-perlu");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    var tujuan = perluBerikut();
+    if (!tujuan) return;
+    e.preventDefault();
+    pergi(tujuan);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (abaikanPintasan(e)) return;
+    if (e.key === "j") { e.preventDefault(); berikut(); }
+    else if (e.key === "k") { e.preventDefault(); sebelum(); }
+    else if (e.key === "n") {
+      var lanjut = bilah && bilah.querySelector("a[data-laporan-berikut]");
+      if (lanjut) { e.preventDefault(); location.href = lanjut.href; }
+    }
+  });
+
+  // Setelah simpan, server mengalihkan ke #b-<butir>: fokuskan section itu agar j/k berlanjut dari sana.
+  var awal = location.hash && document.getElementById(location.hash.slice(1));
+  if (awal && butir.indexOf(awal) !== -1) awal.focus({ preventScroll: true });
+})();
