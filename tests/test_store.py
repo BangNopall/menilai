@@ -178,9 +178,35 @@ def test_jawaban_disimpan_dan_dibaca(st):
     st.simpan_jawaban(lap, "1.1", "teks2", [], True)  # upsert
     st.simpan_jawaban(lap, "1.2", "", [], False)
     j = st.jawaban_laporan(lap)
-    assert j["1.1"] == {"teks": "teks2", "gambar": [], "terpetakan": True}
+    assert j["1.1"] == {"teks": "teks2", "gambar": [], "terpetakan": True, "halaman": None}
     assert j["1.2"]["terpetakan"] is False
     assert st.get_laporan(lap)["nama"] == "A" and st.get_laporan(999) is None
+
+
+def test_jawaban_menyimpan_halaman(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    st.simpan_jawaban(lap, "1.1", "t", [], True, halaman=3)
+    st.simpan_jawaban(lap, "1.2", "t", [], True)
+    j = st.jawaban_laporan(lap)
+    assert j["1.1"]["halaman"] == 3 and j["1.2"]["halaman"] is None
+    st.simpan_jawaban(lap, "1.1", "t", [], True, halaman=5)  # upsert
+    assert st.jawaban_laporan(lap)["1.1"]["halaman"] == 5
+
+
+def test_migrasi_menambah_kolom_halaman_pada_db_lama(tmp_path):
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE jawaban (laporan_id INTEGER NOT NULL, butir_id TEXT NOT NULL, "
+                  "teks TEXT NOT NULL DEFAULT '', gambar TEXT NOT NULL DEFAULT '[]', "
+                  "terpetakan INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (laporan_id, butir_id))")
+        c.execute("INSERT INTO jawaban(laporan_id, butir_id, teks) VALUES (7, '1.1', 'lama')")
+    st = Store(p)
+    with sqlite3.connect(p) as c:
+        assert "halaman" in {r[1] for r in c.execute("PRAGMA table_info(jawaban)")}
+    j = st.jawaban_laporan(7)
+    assert j["1.1"]["teks"] == "lama" and j["1.1"]["halaman"] is None
+    Store(p)  # idempoten
 
 
 def _log(st):

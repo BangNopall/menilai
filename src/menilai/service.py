@@ -169,7 +169,8 @@ def grade_folder(
         for bid, jw in jawab.items():
             if bid in sudah:
                 continue  # resume: jawaban yang sudah dinilai tidak ditimpa
-            store.simpan_jawaban(lid, bid, jw.teks, [_rel(g, kerja) for g in jw.gambar], jw.terpetakan)
+            store.simpan_jawaban(lid, bid, jw.teks, [_rel(g, kerja) for g in jw.gambar], jw.terpetakan,
+                                 halaman=jw.halaman)
         alasan_map[lid] = "; ".join(catatan) or None
         if seg_err:
             seg_err_map[lid] = seg_err[0]

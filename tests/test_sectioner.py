@@ -304,3 +304,20 @@ def test_heading_soal_n_di_baris_sendiri_tetap_heading(r2):
     h = segment(d, r2)
     assert h["t1"].teks == "isi satu"
     assert h["t2"].teks == "isi dua"
+
+
+def test_sectioner_mengisi_halaman_dari_blok_pertama(r2):
+    d = dok(T("Tugas Praktikum", hal=1), T("Soal 1", hal=2), T("Jawab:", hal=2),
+            T("isi satu", y=20, hal=3), G("a.png", y=40, hal=4),
+            T("Soal 2", hal=4, y=80), T("Jawab:", hal=4, y=90), G("c.png", y=100, hal=5))
+    h = segment(d, r2)
+    assert h["t1"].halaman == 3
+    assert h["t2"].halaman == 5
+    assert h["t3"].halaman is None and not h["t3"].terpetakan
+
+
+def test_halaman_dari_fallback_agy(r2):
+    from menilai.sectioner import jawaban_dari_peta
+    d = dok(T("a", hal=2), T("isi", hal=4), G("g.png", hal=5))
+    h = jawaban_dari_peta(d, r2, {"t1": [1, 2], "t2": [2], "t3": []})
+    assert h["t1"].halaman == 4 and h["t2"].halaman == 5 and h["t3"].halaman is None

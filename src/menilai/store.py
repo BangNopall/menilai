@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS jawaban (
     teks TEXT NOT NULL DEFAULT '',
     gambar TEXT NOT NULL DEFAULT '[]',
     terpetakan INTEGER NOT NULL DEFAULT 1,
+    halaman INTEGER,
     PRIMARY KEY (laporan_id, butir_id)
 );
 CREATE TABLE IF NOT EXISTS override_log (
@@ -114,6 +115,9 @@ class Store:
                 c.execute("ALTER TABLE batch ADD COLUMN log_path TEXT")
             if "paksa" not in ada:
                 c.execute("ALTER TABLE batch ADD COLUMN paksa INTEGER NOT NULL DEFAULT 0")
+            ada = {r["name"] for r in c.execute("PRAGMA table_info(jawaban)").fetchall()}
+            if "halaman" not in ada:
+                c.execute("ALTER TABLE jawaban ADD COLUMN halaman INTEGER")
             ada = {r["name"] for r in c.execute("PRAGMA table_info(override_log)").fetchall()}
             if "catatan" not in ada:
                 c.execute("ALTER TABLE override_log ADD COLUMN catatan TEXT")
@@ -308,20 +312,21 @@ class Store:
                        None, 0, _now()))
 
     def simpan_jawaban(self, laporan_id: int, butir_id: str, teks: str, gambar: list[str],
-                       terpetakan: bool) -> None:
+                       terpetakan: bool, halaman: int | None = None) -> None:
         """Teks jawaban dan path gambar (relatif terhadap folder kerja) untuk halaman review."""
         with self._tx() as c:
             c.execute(
-                "INSERT INTO jawaban(laporan_id, butir_id, teks, gambar, terpetakan) VALUES (?,?,?,?,?) "
+                "INSERT INTO jawaban(laporan_id, butir_id, teks, gambar, terpetakan, halaman) "
+                "VALUES (?,?,?,?,?,?) "
                 "ON CONFLICT(laporan_id, butir_id) DO UPDATE SET teks=excluded.teks, "
-                "gambar=excluded.gambar, terpetakan=excluded.terpetakan",
-                (laporan_id, butir_id, teks, json.dumps(gambar), int(terpetakan)))
+                "gambar=excluded.gambar, terpetakan=excluded.terpetakan, halaman=excluded.halaman",
+                (laporan_id, butir_id, teks, json.dumps(gambar), int(terpetakan), halaman))
 
     def jawaban_laporan(self, laporan_id: int) -> dict[str, dict]:
         with self._read() as c:
             rows = c.execute("SELECT * FROM jawaban WHERE laporan_id=?", (laporan_id,)).fetchall()
         return {r["butir_id"]: {"teks": r["teks"], "gambar": json.loads(r["gambar"]),
-                                "terpetakan": bool(r["terpetakan"])} for r in rows}
+                                "terpetakan": bool(r["terpetakan"]), "halaman": r["halaman"]} for r in rows}
 
     def get_laporan(self, laporan_id: int) -> dict | None:
         rows = self._all("SELECT * FROM laporan WHERE id=?", (laporan_id,))
