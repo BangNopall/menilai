@@ -509,7 +509,8 @@ def serve(
             return CachedPenilai(AgyPenilai(model=model), data_dir / "cache", versi)
         return CachedPenilai(AgyPenilai(model=model, jejak=jejak), data_dir / "cache", versi, jejak=jejak)
 
-    web = create_app(store, semua, data_dir / "kerja", factory)
+    web = create_app(store, semua, data_dir / "kerja", factory,
+                     daftar_model=lambda: cek_agy()["model"])
     typer.echo(f"Data: {data_dir.resolve()}")
     typer.echo(f"MENILAI: http://127.0.0.1:{port}")
     uvicorn.run(web, **uvicorn_args(port))

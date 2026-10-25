@@ -591,9 +591,10 @@ def test_serve_factory_menerima_jejak(tmp_path, r2dir, monkeypatch):
     ditangkap = {}
     asli = web.create_app
 
-    def tangkap(store, semua, kerja, factory):
+    def tangkap(store, semua, kerja, factory, **kw):
         ditangkap["f"] = factory
-        return asli(store, semua, kerja, factory)
+        ditangkap["kw"] = kw
+        return asli(store, semua, kerja, factory, **kw)
 
     monkeypatch.setattr(web, "create_app", tangkap)
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
@@ -604,3 +605,5 @@ def test_serve_factory_menerima_jejak(tmp_path, r2dir, monkeypatch):
     p = ditangkap["f"]("m", jejak=j)
     assert p.jejak is j and p.inner.jejak is j
     assert ditangkap["f"]("m").inner.jejak is JEJAK_KOSONG
+    monkeypatch.setattr(cli, "cek_agy", lambda: {"model": ["m1", "m2"]})
+    assert ditangkap["kw"]["daftar_model"]() == ["m1", "m2"]

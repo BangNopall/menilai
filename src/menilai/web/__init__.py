@@ -34,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 STATUS_MASALAH = ("gagal-ingest", "modul-berbeda", "gagal-nilai", "sebagian")
 EKSTENSI_GAMBAR = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 MODEL_DEFAULT = "gemini-3.8-flash-medium"
+MODEL_LAIN = "__lain__"  # nilai opsi "Model lain..." pada select model
+CACHE_MODEL_DETIK = 60
 _MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\-]{0,79}$")
 HOST_OK = {"localhost", "127.0.0.1", "[::1]"}
 PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `{perintah}`"
@@ -112,7 +114,9 @@ def _terima_jejak(factory) -> bool:
 
 
 def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
-               penilai_factory: Callable[..., Penilai], log_dir: Path | None = None) -> FastAPI:
+               penilai_factory: Callable[..., Penilai], log_dir: Path | None = None,
+               daftar_model: Callable[[], list[str]] | None = None,
+               jam: Callable[[], float] = time.monotonic) -> FastAPI:
     kerja = Path(kerja)
     log_dir = Path(log_dir) if log_dir is not None else kerja.parent / "log"
     app = FastAPI(title="MENILAI", docs_url=None, redoc_url=None, openapi_url=None,
@@ -133,14 +137,36 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     progres: dict[int, dict] = {}
     kunci = threading.Lock()
 
-    def render(request: Request, name: str, **ctx):
-        return templates.TemplateResponse(request, name, ctx)
+    def render(request: Request, name: str, status_code: int = 200, **ctx):
+        return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+    # Daftar model agy di-cache sebentar supaya halaman tidak memanggil agy tiap dimuat.
+    cache_model: dict = {"sampai": None, "isi": []}
+    kunci_model = threading.Lock()
+
+    def _model_tersedia() -> list[str]:
+        if daftar_model is None:
+            return []
+        with kunci_model:
+            if cache_model["sampai"] is not None and jam() < cache_model["sampai"]:
+                return cache_model["isi"]
+            try:
+                isi = [m for m in daftar_model() if isinstance(m, str) and _MODEL_OK.match(m)]
+            except Exception:
+                isi = []
+            cache_model.update(sampai=jam() + CACHE_MODEL_DETIK, isi=isi)
+            return isi
+
+    def _halaman_batch(request: Request, status_code: int = 200, galat: str | None = None,
+                       pilihan: dict | None = None):
+        return render(request, "batch.html", status_code, batches=list(reversed(store.daftar_batch())),
+                      rubrics=rubrics, model_default=MODEL_DEFAULT, model_lain=MODEL_LAIN,
+                      daftar_model=_model_tersedia(), galat=galat, pilihan=pilihan or {})
 
     # ---- beranda & batch ----
     @app.get("/")
     def beranda(request: Request):
-        return render(request, "batch.html", batches=list(reversed(store.daftar_batch())),
-                      rubrics=rubrics, model_default=MODEL_DEFAULT)
+        return _halaman_batch(request)
 
     def _jalankan(bid: int, folder: Path, modul: int, model: str, jobs: int, paksa: bool = False):
         def cb(done: int, total: int):
@@ -173,11 +199,23 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                     progres[bid].update(state="gagal", pesan=pesan)
 
     @app.post("/batch")
-    def buat_batch(modul: int = Form(...), model: str = Form(MODEL_DEFAULT), jobs: int = Form(4),
+    def buat_batch(request: Request, modul: int = Form(...), model: str = Form(MODEL_DEFAULT),
+                   model_lain: str = Form(""), jobs: int = Form(4),
                    paksa_modul: str = Form(""), files: list[UploadFile] = File(default=[])):
+        try:
+            return _proses_batch(modul, model, model_lain, jobs, paksa_modul, files)
+        except HTTPException as e:
+            if e.status_code != 400:
+                raise
+            # galat unggahan tampil di dalam form (status tetap 400), bukan halaman kosong
+            return _halaman_batch(request, 400, str(e.detail),
+                                  {"modul": modul, "model": model, "model_lain": model_lain,
+                                   "jobs": jobs, "paksa": bool(paksa_modul)})
+
+    def _proses_batch(modul, model, model_lain, jobs, paksa_modul, files):
         if modul not in rubrics:
             raise HTTPException(400, f"modul {modul} tidak dikenal")
-        model = model.strip() or MODEL_DEFAULT
+        model = (model_lain if model == MODEL_LAIN else model).strip() or MODEL_DEFAULT
         if not _MODEL_OK.match(model):
             raise HTTPException(400, "nama model tidak valid")
         # Periksa model/login agy dulu agar kombinasi yang ditolak ketahuan sebelum batch dibuat.

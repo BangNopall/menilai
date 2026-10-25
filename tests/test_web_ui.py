@@ -120,3 +120,129 @@ def test_kelas_komponen_dasar_tersedia():
     for sel in (".bilah-atas", ".halaman", ".kartu", ".lencana[data-status", ".strip-ringkasan",
                 ".tombol", ".tombol-utama", ".visually-hidden"):
         assert sel in css, f"{sel} tidak ada di style.css"
+
+
+# ---- Task 8: halaman Batch ----
+def _app(tmp_path, **kw):
+    rubrics = muat_semua(ROOT / "rubrics")
+    st = Store(tmp_path / "data" / "m.db")
+    kerja = tmp_path / "data" / "kerja"
+    kerja.mkdir(parents=True, exist_ok=True)
+    fp = kw.pop("penilai", lambda m: FakePenilai({}))
+    return create_app(st, rubrics, kerja, fp, **kw), st
+
+
+def _c(tmp_path, **kw):
+    app, st = _app(tmp_path, **kw)
+    return TestClient(app, base_url="http://localhost"), st
+
+
+def _pdf_kecil():
+    import pymupdf
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 100), "Laporan Praktikum Modul 2")
+    return d.tobytes()
+
+
+def test_form_memakai_select_model_dari_daftar_model(tmp_path):
+    from menilai.web import MODEL_DEFAULT
+    c, _ = _c(tmp_path, daftar_model=lambda: ["alfa-1", MODEL_DEFAULT, "beta-2"])
+    t = c.get("/").text
+    sel = re.search(r'<select[^>]*name="model"[^>]*>(.*?)</select>', t, re.S)
+    assert sel, "select name=model tidak ada"
+    opsi = sel.group(1)
+    assert 'value="alfa-1"' in opsi and 'value="beta-2"' in opsi
+    assert re.search(rf'<option value="{re.escape(MODEL_DEFAULT)}"[^>]*selected', opsi)
+    assert "Model lain" in opsi
+    assert 'name="model_lain"' in t
+    assert not re.search(r'<input[^>]*name="model"[^>]*>', t)  # tepat satu kendali bernama model
+
+
+@pytest.mark.parametrize("daftar", [None, lambda: [], lambda: (_ for _ in ()).throw(RuntimeError("agy mati"))])
+def test_form_jatuh_ke_input_teks_bila_daftar_kosong_dengan_catatan(tmp_path, daftar):
+    from menilai.web import MODEL_DEFAULT
+    c, _ = _c(tmp_path, daftar_model=daftar)
+    r = c.get("/")
+    assert r.status_code == 200
+    t = r.text
+    assert re.search(rf'<input[^>]*name="model"[^>]*value="{re.escape(MODEL_DEFAULT)}"', t)
+    assert not re.search(r'<select[^>]*name="model"', t)
+    live = re.search(r'<[^>]*aria-live="polite"[^>]*>(.*?)</', t, re.S)
+    assert live and "agy belum terpasang atau belum login" in t[live.start():live.start() + 400]
+
+
+def test_model_lain_dipakai_dan_tetap_divalidasi_regex_di_server(tmp_path):
+    c, st = _c(tmp_path, daftar_model=lambda: ["alfa-1"])
+    berkas = [("files", ("a.pdf", _pdf_kecil(), "application/pdf"))]
+    buruk = c.post("/batch", data={"modul": "2", "model": "__lain__", "model_lain": "x; rm -rf /",
+                                   "jobs": "1"}, files=berkas)
+    assert buruk.status_code == 400 and not st.daftar_batch()
+    buruk2 = c.post("/batch", data={"modul": "2", "model": "$(x)", "jobs": "1"}, files=berkas)
+    assert buruk2.status_code == 400
+    ok = c.post("/batch", data={"modul": "2", "model": "__lain__", "model_lain": "model-baru-9",
+                                "jobs": "1"}, files=berkas, follow_redirects=False)
+    assert ok.status_code == 303
+    assert st.daftar_batch()[-1]["model"] == "model-baru-9"
+
+
+def test_daftar_model_di_cache_60_detik_dan_diperbarui_sesudahnya(tmp_path):
+    waktu = [1000.0]
+    n = []
+
+    def daftar():
+        n.append(1)
+        return [f"m{len(n)}"]
+    c, _ = _c(tmp_path, daftar_model=daftar, jam=lambda: waktu[0])
+    assert 'value="m1"' in c.get("/").text
+    waktu[0] += 59
+    assert 'value="m1"' in c.get("/").text and len(n) == 1
+    waktu[0] += 2
+    assert 'value="m2"' in c.get("/").text and len(n) == 2
+
+
+def test_dropzone_punya_label_dan_input_file_terhubung(client):
+    t = client.get("/").text
+    inp = re.search(r'<input[^>]*type="file"[^>]*>', t)
+    assert inp and 'name="files"' in inp.group(0) and "multiple" in inp.group(0)
+    idm = re.search(r'id="([\w-]+)"', inp.group(0))
+    assert idm
+    lab = re.search(rf'<label[^>]*for="{idm.group(1)}"[^>]*>(.*?)</label>', t, re.S)
+    assert lab and "<input" in lab.group(1), "input file harus dibungkus label for=id"
+    assert "display:none" not in t.replace(" ", "")
+    assert 'data-daftar-berkas' in t and 'aria-live' in t
+
+
+def test_riwayat_batch_kosong_menampilkan_ajakan_unggah(client):
+    t = client.get("/").text
+    assert "Belum ada batch" in t
+    assert re.search(r'<a[^>]*href="#unggah"[^>]*>', t) and 'id="unggah"' in t
+
+
+def test_riwayat_batch_memakai_lencana_data_status(tmp_path):
+    c, st = _c(tmp_path)
+    bid = st.buat_batch(2, "m")
+    st.set_batch_status(bid, "selesai")
+    t = c.get("/").text
+    assert re.search(r'<span class="lencana" data-status="selesai"', t)
+    assert re.search(r'<td class="nowrap"><a href="/batch/\d+">Batch', t)
+
+
+def test_galat_pemeriksaan_agy_ditampilkan_di_form(tmp_path):
+    from menilai.penilai import AgyKonfigurasiError
+
+    class Tolak(FakePenilai):
+        def cek_konfigurasi(self):
+            raise AgyKonfigurasiError("agy belum login")
+    c, st = _c(tmp_path, penilai=lambda m: Tolak({}))
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+               files=[("files", ("a.pdf", _pdf_kecil(), "application/pdf"))])
+    assert r.status_code == 400
+    m = re.search(r'role="alert"[^>]*>(.*?)</', r.text, re.S)
+    assert m and "agy belum login" in m.group(1)
+    assert 'enctype="multipart/form-data"' in r.text  # halaman form utuh, bukan halaman kosong
+
+
+def test_galat_tipe_berkas_ditampilkan_di_form(client):
+    r = client.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+                    files=[("files", ("a.exe", b"x", "application/octet-stream"))])
+    assert r.status_code == 400 and 'role="alert"' in r.text and ".pdf" in r.text
