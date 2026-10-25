@@ -631,3 +631,18 @@ def test_log_follow_tail_tidak_memecah_event_pada_pemisah_unicode(tmp_path, monk
     r = runner.invoke(cli.app, ["log", "--follow", "--tail", "5", "--data-dir", str(tmp_path / "data")])
     assert r.exit_code == 0, r.output
     assert r.stdout.count("agy_gagal") == 1
+
+
+def test_grade_cli_mencatat_log_path_batch_dan_rute_web_menyajikannya(tmp_path, r2dir, monkeypatch):
+    from fastapi.testclient import TestClient
+    from menilai.web import create_app
+    r, data = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    berkas = _log_files(data / "log")
+    assert len(berkas) == 1
+    st = Store(data / "menilai.db")
+    bid = st.batch_terakhir(2)
+    assert st.get_batch(bid)["log_path"] == str(berkas[0])
+    app = create_app(st, muat_semua(r2dir), data / "kerja", lambda m, jejak=None: FakePenilai({}))
+    resp = TestClient(app, base_url="http://localhost").get(f"/batch/{bid}/log")
+    assert resp.status_code == 200 and any(e["jenis"] == "batch_mulai" for e in resp.json()["event"])

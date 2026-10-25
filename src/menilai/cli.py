@@ -244,6 +244,11 @@ def grade(
                            paksa_modul=paksa_modul, jejak=jejak)
     finally:
         layar.tutup()
+    if jejak.path is not None and jejak.path.exists():
+        try:
+            store.set_batch_log(bid, str(jejak.path))  # panel log Web UI juga melayani batch dari CLI
+        except Exception:
+            pass
     typer.echo(f"Batch {bid} selesai")
     pesan = (store.get_batch(bid) or {}).get("pesan")
     if pesan:

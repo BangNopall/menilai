@@ -123,8 +123,8 @@ tampil lagi dengan pesan galat dan tidak ada batch yang dibuat.
 - Setiap flag disertai penjelasan singkat. Butir tanpa skor tidak bisa disetujui sebelum
   skor override diisi.
 
-**Log batch dari Web UI.** Setiap batch yang dibuat dari Web UI menulis log di
-`<data-dir>/log/` (berkas yang sama dengan `grade`), dan jalurnya dicatat di database.
+**Log batch di Web UI.** Setiap batch, baik dari Web UI maupun dari `menilai grade`, menulis log di
+`<data-dir>/log/` dan jalurnya dicatat di database sehingga panel log tampil di halaman batch.
 Isinya tersedia sebagai JSON di `/batch/ID/log` (parameter `errors=1` dan `tail=N`,
 default 200, maksimum 1000); 404 bila batch belum punya log. Dari terminal lain, ikuti
 batch yang sedang berjalan dengan `menilai log --follow -v --data-dir <data>` (atau
