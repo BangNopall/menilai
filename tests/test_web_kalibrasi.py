@@ -1,4 +1,4 @@
-"""Tes halaman Kalibrasi (Task 10) dan ekspor per modul (Task 11)."""
+"""Tes halaman Kalibrasi (Task 10). `_buat` juga dipakai tests/test_web_ekspor.py."""
 import csv
 import io
 from pathlib import Path
@@ -122,3 +122,26 @@ def test_butir_bermasalah_ditandai_dengan_teks_bukan_hanya_warna(tmp_path):
     assert "bermasalah" in r.text and "✕" in r.text
     assert "Terapkan saran ambang" in r.text and "disabled" in r.text
     assert "tersedia setelah editor rubrik" in r.text
+
+
+def test_nomor_batch_sangat_besar_400_di_form_bukan_500(tmp_path):
+    c, st, rub, ids, bid = _buat(tmp_path)
+    r = _kirim(c, _gold(ids), batch="999999999999999999999999999999")
+    assert r.status_code == 400
+    assert "Nomor batch tidak valid" in r.text and 'name="gold"' in r.text
+
+
+def test_content_length_melebihi_batas_ditolak_413_sebelum_body_dibaca(tmp_path):
+    c, st, rub, ids, bid = _buat(tmp_path)
+    r = c.post("/kalibrasi", content=b"x", headers={"content-length": str(5 * 1024 * 1024),
+               "content-type": "multipart/form-data; boundary=abc"})
+    assert r.status_code == 413
+    assert "2 MB" in r.text and 'name="gold"' in r.text
+
+
+def test_gold_tepat_di_batas_masih_diterima(tmp_path):
+    c, st, rub, ids, bid = _buat(tmp_path)
+    isi = _gold(ids)
+    isi += b"\n" * (2 * 1024 * 1024 - len(isi))
+    assert len(isi) == 2 * 1024 * 1024
+    assert _kirim(c, isi).status_code == 200
