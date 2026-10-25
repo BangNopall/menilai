@@ -89,7 +89,7 @@ def _ekstrak(envelope: dict) -> Any:
     try:
         return json.loads(teks)
     except (ValueError, RecursionError) as e:
-        raise SkemaTidakValid(f"respons agy bukan JSON: {teks[:80]!r}") from e
+        raise SkemaTidakValid(f"respons agy bukan JSON ({len(teks)} karakter)") from e
 
 
 def _tokens(envelope: dict) -> int:
@@ -231,7 +231,7 @@ class AgyPenilai:
                     raise
                 except (OverflowError, UnicodeError, RecursionError, ValueError,
                         TypeError, KeyError, AttributeError) as e:
-                    raise SkemaTidakValid(f"keluaran tidak bisa diproses: {e}") from e
+                    raise SkemaTidakValid(f"keluaran tidak bisa diproses: {type(e).__name__}") from e
             except SkemaTidakValid as e:
                 gagal_skema += 1
                 if gagal_skema >= 2:
@@ -369,14 +369,14 @@ class AgyPenilai:
                     raise SkemaTidakValid("segmentasi: item bukan objek")
                 bid, blok = item.get("id"), item.get("blok")
                 if not isinstance(bid, str) or bid not in ids:
-                    raise SkemaTidakValid(f"segmentasi: id butir tidak dikenal {bid!r}")
+                    raise SkemaTidakValid("segmentasi: id butir tidak dikenal")
                 if bid in peta:
                     raise SkemaTidakValid(f"segmentasi: id butir duplikat {bid}")
                 if not isinstance(blok, list):
                     raise SkemaTidakValid("segmentasi: blok harus list")
                 for x in blok:
                     if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < n:
-                        raise SkemaTidakValid(f"segmentasi: indeks blok tidak ada {x!r}")
+                        raise SkemaTidakValid("segmentasi: indeks blok tidak valid")
                 peta[bid] = sorted(set(blok))
             pemilik: dict[int, str] = {}
             for bid, blok in peta.items():

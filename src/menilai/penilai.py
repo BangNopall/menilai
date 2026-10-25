@@ -166,7 +166,7 @@ def validasi_hasil(raw: dict, butir: Butir) -> HasilAgy:
             raise SkemaTidakValid("item kriteria bukan objek")
         kid = item.get("id")
         if not isinstance(kid, str) or kid not in dikenal:
-            raise SkemaTidakValid(f"id kriteria tidak dikenal: {kid!r}")
+            raise SkemaTidakValid("id kriteria tidak dikenal")
         if kid in terlihat:
             raise SkemaTidakValid(f"id kriteria duplikat: {kid}")
         terlihat.add(kid)
@@ -183,7 +183,7 @@ def validasi_hasil(raw: dict, butir: Butir) -> HasilAgy:
         raise SkemaTidakValid("bukti harus list string")
     c = raw.get("confidence")
     if isinstance(c, bool) or not isinstance(c, (int, float)) or math.isnan(c) or not 0 <= c <= 1:
-        raise SkemaTidakValid(f"confidence harus angka 0-1, dapat {c!r}")
+        raise SkemaTidakValid("confidence harus angka 0-1")
     fb = raw.get("feedback")
     if not isinstance(fb, str):
         raise SkemaTidakValid("feedback harus string")

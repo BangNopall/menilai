@@ -664,3 +664,66 @@ def test_thread_detak_berhenti_setelah_panggilan_raise(butir):
     with pytest.raises(AgyError):
         _pj(meledak, j, detak_s=0.05, retries=0).nilai(_req(butir))
     assert threading.active_count() == awal
+
+
+# --- privasi: keluaran model tidak boleh bocor ke event log -----------------
+PENANDA = "RAHASIA-MAHASISWA-XYZ"
+
+
+def _semua_teks(x):
+    if isinstance(x, dict):
+        return " ".join(_semua_teks(v) for v in x.values())
+    if isinstance(x, (list, tuple)):
+        return " ".join(_semua_teks(v) for v in x)
+    return str(x)
+
+
+def _tanpa_penanda(j, penanda=PENANDA):
+    assert j.events
+    assert penanda not in _semua_teks(j.events)
+
+
+def test_respons_bukan_json_tidak_membocorkan_isi_ke_event(butir):
+    j = _Rekam()
+    run = FakeRun(_env(response=f"jawaban mahasiswa: {PENANDA} bukan json", structured=False))
+    with pytest.raises(AgyError) as ei:
+        _pj(run, j, retries=0).nilai(_req(butir))
+    _tanpa_penanda(j)
+    assert PENANDA not in str(ei.value)
+
+
+@pytest.mark.parametrize("ubah", [
+    lambda: _hasil(kriteria=[{"id": PENANDA, "terpenuhi": True, "catatan": "x"}]),
+    lambda: _hasil(confidence=PENANDA),
+    lambda: _hasil(confidence=[PENANDA]),
+])
+def test_json_tak_sesuai_skema_tidak_membocorkan_nilai_model(butir, ubah):
+    j = _Rekam()
+    run = FakeRun(_env(ubah()))
+    with pytest.raises(AgyError) as ei:
+        _pj(run, j, retries=0).nilai(_req(butir))
+    _tanpa_penanda(j)
+    assert PENANDA not in str(ei.value)
+
+
+def test_segmentasi_tak_valid_tidak_membocorkan_nilai_model(rubrik, dok):
+    for out in ({"butir": [{"id": PENANDA, "blok": [0]}]},
+                {"butir": [{"id": "1.1", "blok": [PENANDA]}]}):
+        j = _Rekam()
+        with pytest.raises(SkemaTidakValid) as ei:
+            _pj(FakeRun(_env(out)), j).segmentasi(dok, rubrik)
+        _tanpa_penanda(j)
+        assert PENANDA not in str(ei.value)
+
+
+def test_keluaran_tak_bisa_diproses_hanya_menyebut_tipe_galat(butir, monkeypatch):
+    import menilai.agy_runner as ar
+
+    def meledak(raw, b):
+        raise ValueError(f"nilai aneh {PENANDA}")
+    monkeypatch.setattr(ar, "validasi_hasil", meledak)
+    j = _Rekam()
+    with pytest.raises(AgyError) as ei:
+        _pj(FakeRun(_env(_hasil())), j, retries=0).nilai(_req(butir))
+    _tanpa_penanda(j)
+    assert PENANDA not in str(ei.value) and "ValueError" in str(ei.value)
