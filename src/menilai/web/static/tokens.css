@@ -102,4 +102,16 @@
   --r-lembar: 2px; --r-kendali: 4px; --r-cap: 3px;
   --jarak: 1rem;
   --lebar-rel: 11rem;
+  /* Konsol: layar gelap di kedua mode (log dibaca seperti terminal). Warna ANSI dari xterm:
+   * abu = info, kuning = peringatan, merah = galat. Kontras di --konsol-latar (dicek tes):
+   * teks 14.63, abu 7.77, merah 7.74, kuning 8.69, hijau 9.90, biru 8.14. */
+  --konsol-latar: #0B1315;
+  --konsol-teks: #DCE5E3;
+  --konsol-abu: #9AAAA8;
+  --konsol-merah: #F08A80;
+  --konsol-kuning: #E2A54B;
+  --konsol-hijau: #6FCF9B;
+  --konsol-biru: #8FA9F0;
+  --konsol-pilih: #2A3F6E;
+  --tinggi-laci: clamp(14rem, 42vh, 28rem);
 }

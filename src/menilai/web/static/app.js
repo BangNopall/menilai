@@ -301,8 +301,19 @@
   if (awal && butir.indexOf(awal) !== -1) awal.focus({ preventScroll: true });
 })();
 
-// Form aksi job (data-kirim-js): dikirim lewat fetch dengan header X-Menilai: 1, karena server
-// menolak POST pemicu job tanpa header itu (form lintas situs tidak bisa memasangnya).
+// Menilai.kirim(url, {body | json, accept}): satu-satunya jalan POST dari JS. Selalu memasang header
+// X-Menilai: 1, karena server menolak POST pemicu job tanpa header itu (form lintas situs tidak bisa
+// memasangnya). Dipakai form data-kirim-js di bawah dan konsol.js.
+window.Menilai = window.Menilai || {};
+window.Menilai.kirim = function (url, opsi) {
+  opsi = opsi || {};
+  var kepala = { "X-Menilai": "1", Accept: opsi.accept || "application/json" };
+  var isi = opsi.body;
+  if (opsi.json !== undefined) { isi = JSON.stringify(opsi.json); kepala["Content-Type"] = "application/json"; }
+  return fetch(url, { method: "POST", body: isi, credentials: "same-origin", headers: kepala });
+};
+
+// Form aksi job (data-kirim-js): dikirim lewat Menilai.kirim (header X-Menilai: 1).
 // Sukses -> pindah ke halaman tujuan redirect; galat HTML (form 400) -> halaman diganti;
 // galat JSON (409 dan lainnya) -> pesan di [data-galat-aksi] form itu.
 (function () {
@@ -327,10 +338,8 @@
       delete form.dataset.mengirim;
       tombol.forEach(function (b) { b.disabled = false; });
     };
-    fetch(form.action, {
-      method: "POST", body: new FormData(form), credentials: "same-origin",
-      headers: { "X-Menilai": "1", Accept: "text/html, application/json" }
-    }).then(function (res) {
+    window.Menilai.kirim(form.action, { body: new FormData(form), accept: "text/html, application/json" })
+    .then(function (res) {
       if (res.ok) { location.assign(res.url); return; }
       var jenis = res.headers.get("content-type") || "";
       if (jenis.indexOf("text/html") === 0) {

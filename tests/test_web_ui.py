@@ -76,7 +76,9 @@ def test_token_teks_dasar_memenuhi_kontras_4_5():
 
 
 def test_tidak_ada_aset_eksternal():
-    berkas = [p for p in WEB.rglob("*") if p.suffix in {".css", ".html", ".js"}]
+    # vendor pihak ketiga (xterm) diperiksa terpisah: test_vendor_xterm_tidak_memuat_aset_luar
+    berkas = [p for p in WEB.rglob("*") if p.suffix in {".css", ".html", ".js"}
+              and "vendor" not in p.relative_to(WEB).parts]
     assert berkas
     for p in berkas:
         teks = p.read_text(encoding="utf-8")
@@ -459,3 +461,150 @@ def test_package_data_memuat_static_bersarang():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pola = data["tool"]["setuptools"]["package-data"]["menilai"]
     assert "web/static/**/*" in pola
+
+
+# ---- Task 8 (web terpusat): konsol xterm.js ----
+XTERM = WEB / "static" / "vendor" / "xterm"
+KONSOL_JS = WEB / "static" / "konsol.js"
+
+
+def test_halaman_konsol_memuat_xterm_vendor(client):
+    r = client.get("/konsol")
+    assert r.status_code == 200
+    t = r.text
+    for aset in ("/static/vendor/xterm/xterm.js", "/static/vendor/xterm/addon-fit.js",
+                 "/static/vendor/xterm/xterm.css", "/static/konsol.js"):
+        assert aset in t, aset
+    assert t.index("/static/vendor/xterm/xterm.js") < t.index("/static/konsol.js")
+    assert re.search(r"<h1[^>]*>\s*Konsol", t)
+
+
+def test_laci_ada_di_halaman_batch(client):
+    t = client.get("/").text
+    laci = re.search(r'<aside [^>]*id="laci-konsol"[^>]*>(.*?)</aside>', t, re.S)
+    assert laci and " hidden" in laci.group(0)[:laci.group(0).index(">")]
+    isi = laci.group(1)
+    for kontrak in ("data-konsol-layar", "data-konsol-status", "data-konsol-batal", "data-konsol-tutup",
+                    "data-konsol-job"):
+        assert kontrak in isi, kontrak
+    assert re.search(r"<button [^>]*data-konsol-batal[^>]*>\s*Batalkan", isi)
+    assert re.search(r"<button [^>]*data-konsol-tutup[^>]*>\s*Tutup", isi)
+    assert "/static/konsol.js" in t
+    # xterm tidak dimuat di setiap halaman: konsol.js memuatnya saat laci pertama kali dibuka
+    assert 'data-xterm-js="/static/vendor/xterm/xterm.js"' in t
+    assert '<script src="/static/vendor/xterm/xterm.js"' not in t
+
+
+def test_laci_tidak_digandakan_di_halaman_konsol(client):
+    t = client.get("/konsol").text
+    assert 'id="laci-konsol"' not in t  # halaman penuh sudah punya layar sendiri
+    assert t.count("data-konsol-layar") == 1
+
+
+def test_vendor_xterm_terlayani(client):
+    for nama, awal in (("xterm.js", "!function(e,t){"), ("addon-fit.js", "!function(e,t){"), ("xterm.css", "/**")):
+        r = client.get(f"/static/vendor/xterm/{nama}")
+        assert r.status_code == 200, nama
+        assert r.text.startswith(awal), nama  # build UMD: bisa dipakai lewat <script> biasa
+    assert "e.Terminal=" in (XTERM / "xterm.js").read_text(encoding="utf-8")
+    assert "FitAddon" in (XTERM / "addon-fit.js").read_text(encoding="utf-8")
+    lisensi = (XTERM / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "Permission is hereby granted, free of charge" in lisensi
+    assert re.search(r"@xterm/xterm@\d+\.\d+\.\d+", lisensi)
+    assert re.search(r"@xterm/addon-fit@\d+\.\d+\.\d+", lisensi)
+
+
+def test_vendor_xterm_tidak_memuat_aset_luar():
+    css = (XTERM / "xterm.css").read_text(encoding="utf-8")
+    assert "url(" not in css and "@import" not in css
+    boleh = {"http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg",  # namespace DOM, bukan unduhan
+             "https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts"}  # teks pesan galat
+    for nama in ("xterm.js", "addon-fit.js"):
+        url = set(re.findall(r"https?://[^\s\"'`)]+", (XTERM / nama).read_text(encoding="utf-8")))
+        assert url <= boleh, (nama, url - boleh)
+
+
+def _opsi_select(t: str, nama: str) -> list[str]:
+    m = re.search(rf'<select [^>]*name="{nama}"[^>]*>(.*?)</select>', t, re.S)
+    assert m, f"select {nama} tidak ada"
+    return re.findall(r'<option [^>]*value="([^"]*)"', m.group(1))
+
+
+def test_form_jalankan_memuat_hanya_perintah_daftar_putih(client):
+    from menilai import konsol
+    t = client.get("/konsol").text
+    assert _opsi_select(t, "perintah") == list(konsol.PERINTAH)
+    assert re.search(r'<button [^>]*data-konsol-perintah[^>]*>\s*Jalankan', t)
+
+
+def test_form_argumen_mengikuti_model_pydantic(client):
+    from menilai import konsol
+    t = client.get("/konsol").text
+    for nama, model in konsol.PERINTAH.items():
+        m = re.search(rf'<fieldset [^>]*data-argumen-untuk="{nama}"[^>]*>(.*?)</fieldset>', t, re.S)
+        assert m, f"fieldset argumen {nama} tidak ada"
+        bidang = set(re.findall(r'<(?:input|select)\b[^>]*\bdata-arg="([^"]+)"', m.group(1)))
+        assert bidang == set(model.model_fields), (nama, bidang)
+    # modul dipilih dari rubrik yang ada; batas angka dari pydantic (ge/le)
+    assert set(_opsi_select(t, "grade.modul")) >= {"1", "2"}
+    assert re.search(r'data-arg="jobs"[^>]*min="1"[^>]*max="16"|min="1"[^>]*max="16"[^>]*data-arg="jobs"', t)
+    assert _opsi_select(t, "export.format") == ["csv", "xlsx"]
+
+
+def test_riwayat_job_kosong_dan_berisi(tmp_path):
+    c, st = _c(tmp_path)
+    assert "Belum ada proses. Jalankan perintah di atas." in c.get("/konsol").text
+    a = st.buat_job("doctor", {})
+    b = st.buat_job("rubric-check", {"modul": 1})
+    st.set_job(a, "selesai", "ok")
+    t = c.get("/konsol").text
+    assert re.search(r'<p [^>]*data-kosong-job[^>]*\bhidden[^>]*>\s*Belum ada proses', t)  # JS memakainya lagi
+    baris = re.findall(r'<li [^>]*data-job-id="(\d+)"', t)
+    assert baris == [str(b), str(a)]  # terbaru dulu
+    assert re.search(rf'data-job-id="{a}".*?data-status="selesai"', t, re.S)
+
+
+def test_riwayat_job_meng_escape_argumen(tmp_path):
+    c, st = _c(tmp_path)
+    st.buat_job("export", {"out": "<script>alert(3)</script>"})
+    r = c.get("/konsol")
+    assert r.status_code == 200 and "<script>alert(3)" not in r.text
+
+
+def test_konsol_js_kontrak():
+    js = KONSOL_JS.read_text(encoding="utf-8")
+    for kata in ("window.Konsol", "buka", "EventSource", '"selesai"', "scrollback: 5000", "convertEol: true",
+                 "disableStdin: true", "JetBrains Mono", "FitAddon", "/api/konsol/jalankan", "/batal"):
+        assert kata in js, kata
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "outerHTML" not in js
+    m = re.search(r"function abaikanPintasan\(e\)\s*\{(.*?)\n  \}", js, re.S)
+    assert m, "penjaga pintasan backtick tidak ada"
+    for kata in ("INPUT", "TEXTAREA", "SELECT", "isContentEditable", "ctrlKey", "metaKey", "altKey"):
+        assert kata in m.group(1), kata
+    assert '"`"' in js
+    # semua POST lewat helper bersama yang memasang X-Menilai: 1
+    assert "Menilai.kirim(" in js and 'method: "POST"' not in js
+    app = JS.read_text(encoding="utf-8")
+    assert re.search(r"Menilai\.kirim\s*=\s*function", app) and '"X-Menilai": "1"' in app
+
+
+def test_laci_tetap_dan_tidak_menutupi_rel():
+    css = CSS.read_text(encoding="utf-8")
+    m = re.search(r"\.laci-konsol\s*\{([^}]*)\}", css)
+    assert m and "position: fixed" in m.group(1) and "left: var(--lebar-rel)" in m.group(1)
+    assert re.search(r"prefers-reduced-motion:\s*no-preference\)\s*\{[^@]*\.laci-konsol", css, re.S)
+
+
+def test_token_konsol_kontras():
+    css = TOKENS.read_text(encoding="utf-8")
+    tok = dict(re.findall(r"--(konsol-[a-z-]+)\s*:\s*(#[0-9a-fA-F]{6})\b", css))
+    for depan in ("konsol-teks", "konsol-abu", "konsol-merah", "konsol-kuning", "konsol-hijau"):
+        assert kontras(tok[depan], tok["konsol-latar"]) >= 4.5, depan
+
+
+def test_waktu_job_ditampilkan_lokal():
+    from datetime import datetime, timezone
+    from menilai.web.routes.konsol import waktu_lokal
+    utc = datetime(2026, 10, 25, 17, 44, tzinfo=timezone.utc)
+    assert waktu_lokal(utc.isoformat()) == utc.astimezone().strftime("%d/%m/%Y %H.%M")
+    assert waktu_lokal(None) == "" and waktu_lokal("bukan-waktu") == "bukan-waktu"

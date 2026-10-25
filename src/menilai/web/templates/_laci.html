@@ -1,0 +1,16 @@
+{#- Isi laci konsol (di dalam <aside id="laci-konsol"> pada base.html). konsol.js mengisi pilihan job,
+    status, dan layar xterm; markup di sini hanya kerangka yang bisa dibaca tanpa JS. -#}
+<div class="konsol-kepala">
+  <h2 class="konsol-judul" id="laci-judul">Konsol</h2>
+  <label class="konsol-pilih-job"><span class="visually-hidden">Proses yang ditampilkan</span>
+    <select data-konsol-job><option value="">Belum ada proses</option></select>
+  </label>
+  <span class="lencana" data-konsol-status data-status="menunggu" role="status">belum dipilih</span>
+  <span class="konsol-aksi">
+    <button type="button" class="bahaya" data-konsol-batal hidden>Batalkan</button>
+    <a class="tombol" href="/konsol">Halaman Konsol</a>
+    <button type="button" data-konsol-tutup aria-keyshortcuts="Escape">Tutup</button>
+  </span>
+</div>
+<p class="konsol-pesan" data-konsol-pesan role="alert" hidden></p>
+<div class="konsol-layar" data-konsol-layar></div>
