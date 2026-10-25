@@ -325,3 +325,59 @@ def test_cli_gold_rusak_exit_1(tmp_path):
     r = runner.invoke(cli.app, ["calibrate", "--gold", str(g), "--modul", "1",
                                 "--data-dir", str(dd), "--rubrics", str(rd)])
     assert r.exit_code == 1 and "CSV UTF-8" in r.output
+
+
+# --- gold dengan kolom `total` saja (mis. nilai dari Google Classroom) ---------
+
+def test_gold_total_saja_dibandingkan_dengan_total_sistem(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9), "b": (50, 0.9)},    # total sistem 80
+                       "2": {"a": (40, 0.9), "b": (60, 0.9)}})   # total sistem 100
+    g = _gold(tmp_path / "g.csv", ["nim", "total"], [["1", "90"], ["2", "100"]])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.total_gold == [
+        {"nim": "1", "gold": 90.0, "sistem": 80.0, "selisih": -10.0},
+        {"nim": "2", "gold": 100.0, "sistem": 100.0, "selisih": 0.0},
+    ]
+    assert lap.mae_total_gold == 5.0
+    assert lap.mae_per_butir == {} and lap.nim_tanpa_pasangan == []  # bukan 'tanpa pasangan'
+    assert lap.total_tidak_lengkap == []
+
+
+def test_total_sistem_belum_lengkap_dilaporkan_bukan_dibandingkan(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9), "b": (None, None)},   # butir b menunggu
+                       "2": {"a": (40, 0.9)}})                      # butir b tidak ada
+    g = _gold(tmp_path / "g.csv", ["nim", "total"], [["1", "80"], ["2", "100"]])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.total_gold == [] and lap.mae_total_gold is None
+    assert sorted(lap.total_tidak_lengkap) == ["1", "2"]
+
+
+def test_total_dan_kolom_butir_bersama(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9), "b": (50, 0.9)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "a", "total"], [["1", "32", "85"]])
+    lap = bandingkan(g, store, bid, rubrik)
+    assert lap.mae_per_butir == {"a": 2.0}
+    assert lap.total_gold[0]["selisih"] == -5.0 and lap.mae_total_gold == 5.0
+
+
+def test_total_bukan_angka_atau_tidak_berhingga_ditolak(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9), "b": (50, 0.9)}})
+    for sel in ("sembilan", "nan"):
+        g = _gold(tmp_path / "g.csv", ["nim", "total"], [["1", sel]])
+        with pytest.raises(ValueError, match="kolom total"):
+            bandingkan(g, store, bid, rubrik)
+
+
+def test_cli_calibrate_menampilkan_perbandingan_total(tmp_path, rubrik):
+    data = tmp_path / "data"
+    st = Store(data / "menilai.db")
+    _isi(st, {"1": {"a": (30, 0.9), "b": (50, 0.9)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "total"], [["1", "90"]])
+    rd = tmp_path / "rb"
+    rd.mkdir()
+    (rd / "modul01.yaml").write_text(_yaml())
+    r = runner.invoke(cli.app, ["calibrate", "--gold", str(g), "--modul", "1",
+                                "--data-dir", str(data), "--rubrics", str(rd)])
+    assert r.exit_code == 0, r.output
+    assert "total" in r.output.lower() and "90" in r.output and "80" in r.output and "-10" in r.output
+    assert "MAE total (gold total): 10.00" in r.output

@@ -478,6 +478,13 @@ def calibrate(
     else:
         typer.echo(f"MAE total: {lap.mae_total:.2f}")
     typer.echo(f"(bermasalah = MAE > {RASIO_BERMASALAH:.0%} bobot butir)")
+    if lap.total_gold:
+        typer.echo(f"{'total':<12}{'gold':>8}{'sistem':>8}{'selisih':>9}  nim")
+        for r in lap.total_gold:
+            typer.echo(f"{'total':<12}{r['gold']:>8g}{r['sistem']:>8g}{r['selisih']:>9g}  {r['nim']}")
+        typer.echo(f"MAE total (gold total): {lap.mae_total_gold:.2f}")
+    if lap.total_tidak_lengkap:
+        typer.echo(f"Total sistem belum lengkap (tidak dibandingkan): {', '.join(lap.total_tidak_lengkap)}")
     if lap.nim_tidak_ada:
         typer.echo(f"NIM gold tidak ada di batch: {', '.join(lap.nim_tidak_ada)}")
     if lap.butir_tidak_ada:
