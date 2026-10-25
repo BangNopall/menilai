@@ -528,8 +528,34 @@ def test_argv_di_log_tidak_memuat_teks_prompt(butir):
 def test_konteks_dari_request_masuk_event(butir):
     j = _Rekam()
     req = _req(butir)
+    req.konteks = "255150/1.2 laporan.pdf"
     _pj(FakeRun(_env(_hasil())), j).nilai(req)
-    assert j.jenis("agy_mulai")[0]["konteks"] == getattr(req, "konteks", "")
+    assert j.jenis("agy_mulai")[0]["konteks"] == "255150/1.2 laporan.pdf"
+    assert j.jenis("agy_selesai")[0]["konteks"] == "255150/1.2 laporan.pdf"
+
+
+def test_konteks_per_thread_tidak_bocor_antar_thread(butir):
+    j = _Rekam()
+    jalan = threading.Barrier(2)
+
+    def lambat(argv, **kw):
+        jalan.wait(timeout=5)  # kedua thread sedang di dalam panggilan bersamaan
+        return FakeRun(_env(_hasil()))(argv, **kw)
+
+    p = _pj(lambat, j)
+
+    def kerja(label):
+        req = _req(butir)
+        req.konteks = label
+        p.nilai(req)
+
+    ts = [threading.Thread(target=kerja, args=(l,)) for l in ("A/1.1 a.pdf", "B/1.1 b.pdf")]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert sorted(e["konteks"] for e in j.jenis("agy_mulai")) == ["A/1.1 a.pdf", "B/1.1 b.pdf"]
+    assert sorted(e["konteks"] for e in j.jenis("agy_selesai")) == ["A/1.1 a.pdf", "B/1.1 b.pdf"]
 
 
 def test_segmentasi_konteks_nama_berkas(rubrik, dok):

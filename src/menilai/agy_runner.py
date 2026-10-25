@@ -289,7 +289,7 @@ class AgyPenilai:
             except (UnicodeError, OverflowError, ValueError) as e:
                 raise AgyError(f"payload tidak bisa dibangun menjadi prompt: {e}") from e
             prompt += _ARAHAN + (_ARAHAN_GAMBAR if aman else "")
-            self._konteks = getattr(req, "konteks", "") or ""
+            self._konteks = req.konteks
             try:
                 hasil, tokens = self._jalankan(
                     prompt, skema_keluaran(req.butir), req.model or self.model, kerja,

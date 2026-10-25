@@ -201,3 +201,82 @@ def test_cached_penilai_cek_konfigurasi_diteruskan_atau_noop(tmp_path):
     CachedPenilai(Dalam({}), tmp_path, "v").cek_konfigurasi()
     assert dipanggil == [1]
     CachedPenilai(FakePenilai({}), tmp_path, "v").cek_konfigurasi()  # tanpa metode: tidak error
+
+
+# --- konteks permintaan dan event cache --------------------------------------
+
+class _Rekam:
+    def __init__(self):
+        self.events = []
+
+    def catat(self, jenis, level="info", **kolom):
+        self.events.append({"jenis": jenis, "level": level, **kolom})
+
+    def jenis(self, j):
+        return [e for e in self.events if e["jenis"] == j]
+
+
+def test_kunci_cache_tidak_berubah_oleh_konteks(butir):
+    a = _req(butir)
+    b = _req(butir)
+    b.konteks = "255150/1.1 laporan.pdf"
+    assert a.konteks == "" and kunci_cache(a, "v1") == kunci_cache(b, "v1")
+
+
+def test_cached_penilai_mencatat_cache_miss_lalu_cache_hit(butir, tmp_path):
+    j = _Rekam()
+    c = CachedPenilai(Hitung(), tmp_path / "cache", "v1", jejak=j)
+    req = _req(butir)
+    req.konteks = "255150/1.1 laporan.pdf"
+    c.nilai(req)
+    c.nilai(req)
+    assert [e["jenis"] for e in j.events] == ["cache_miss", "cache_hit"]
+    assert all(e["butir"] == "1.1" and e["konteks"] == "255150/1.1 laporan.pdf" for e in j.events)
+
+
+def test_jejak_diteruskan_ke_inner_hanya_bila_masih_kosong(butir, tmp_path):
+    from menilai.jejak import JEJAK_KOSONG
+
+    class Dalam(Hitung):
+        def __init__(self, jejak):
+            super().__init__()
+            self.jejak = jejak
+
+    j, milik = _Rekam(), _Rekam()
+    a = Dalam(JEJAK_KOSONG)
+    CachedPenilai(a, tmp_path, "v", jejak=j)
+    assert a.jejak is j
+    b = Dalam(milik)
+    CachedPenilai(b, tmp_path, "v", jejak=j)
+    assert b.jejak is milik
+
+
+def test_segmentasi_cache_hit_dan_miss_tercatat(tmp_path):
+    from menilai.ingest import Blok, Dokumen
+    from menilai.rubrik import Bagian, Rubrik
+
+    bt = Butir(id="1.1", judul="J", bobot=100, tipe="praktik", soal="s",
+               kriteria=[Kriteria(id="k1", deskripsi="d", bobot=1.0)])
+    rubrik = Rubrik(modul=1, judul="M", sumber_bobot="default",
+                    bagian=[Bagian(id="t", judul="T", bobot=100, butir=[bt])])
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"isi")
+    dok = Dokumen(path=pdf, nim=None, nama=None, modul=1,
+                  blok=[Blok("teks", 1, 0, 10, teks="jawaban")])
+
+    class Seg:
+        model = "m"
+        n = 0
+
+        def segmentasi_peta(self, d, r):
+            self.n += 1
+            return {"1.1": [0]}, 3
+
+    j = _Rekam()
+    inner = Seg()
+    c = CachedPenilai(inner, tmp_path / "cache", "v1", jejak=j)
+    c.segmentasi(dok, rubrik)
+    c.segmentasi(dok, rubrik)
+    assert inner.n == 1
+    assert [e["jenis"] for e in j.events] == ["seg_cache_miss", "seg_cache_hit"]
+    assert all(e["berkas"] == "x.pdf" for e in j.events)
