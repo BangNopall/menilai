@@ -9,12 +9,12 @@ from pathlib import Path
 
 import typer
 
+from menilai import operasi
 from menilai.agy_runner import TIMEOUT_BAWAAN, AgyPenilai, cek_agy
-from menilai.export import export_rows, tulis_csv, tulis_xlsx
 from menilai.jejak import TAMPIL_LIVE, Jejak, baca_log, format_baris, ikuti_log, urai_baris
+from menilai.operasi import OperasiGalat
 from menilai.penilai import AgyError, CachedPenilai
 from menilai.rubrik import RubrikTidakValid, muat_semua
-from menilai.service import grade_folder
 from menilai.store import Store
 
 app = typer.Typer(help="MENILAI: auto-penilaian laporan praktikum PSO", no_args_is_help=True)
@@ -55,6 +55,11 @@ def _muat(rubrics: Path | None) -> dict:
         typer.echo(f"Tidak ada rubrik modulNN.yaml di {folder}", err=True)
         raise typer.Exit(1)
     return semua
+
+
+def _galat(e: OperasiGalat):
+    typer.echo(str(e), err=True)
+    raise typer.Exit(e.kode)
 
 
 def _store(data_dir: Path) -> Store:
@@ -194,35 +199,14 @@ def grade(
         raise typer.Exit(1)
     typer.echo(f"Data: {data_dir.resolve()}")
     store = _store(data_dir)
-    if batch is not None:
-        info = store.get_batch(batch)
-        if info is None:
-            typer.echo(f"Batch {batch} tidak ditemukan", err=True)
-            raise typer.Exit(1)
-        if info["modul"] != modul:
-            typer.echo(f"Batch {batch} milik modul {info['modul']}, bukan modul {modul}", err=True)
-            raise typer.Exit(1)
-        if folder is None:
-            if not info.get("folder"):
-                typer.echo(f"Batch {batch} tidak menyimpan folder sumber; berikan FOLDER", err=True)
-                raise typer.Exit(1)
-            folder = Path(info["folder"])
-            if not folder.is_dir():
-                typer.echo(f"Folder batch {batch} tidak ada lagi: {folder}", err=True)
-                raise typer.Exit(1)
-        batch_id = batch
-    else:
-        batch_id = store.batch_terakhir(modul) if resume else None
-        if resume and batch_id is None:
-            typer.echo("Belum ada batch untuk dilanjutkan; membuat batch baru")
-        info = store.get_batch(batch_id) if batch_id is not None else None
-    if info is not None:
-        model = model or info["model"]
-        paksa_modul = paksa_modul or bool(info.get("paksa"))
-    if folder is None:
-        typer.echo("FOLDER wajib diisi (atau gunakan --batch ID dari batch yang menyimpan folder)", err=True)
-        raise typer.Exit(2)
-    model = model or "gemini-3.8-flash-medium"
+    try:
+        rencana = operasi.siapkan_grade(store, semua, folder=folder, modul=modul, model=model,
+                                        resume=resume, batch=batch, paksa_modul=paksa_modul)
+    except OperasiGalat as e:
+        _galat(e)
+    if rencana.catatan:
+        typer.echo(rencana.catatan)
+    model = rencana.model
     awal = time.monotonic()
     layar = _Layar(rinci=verbose, tty=_stderr_tty())
     jejak = Jejak(_siapkan_log_dir(log_dir or data_dir / "log"), tampil=layar.event if live else None)
@@ -241,16 +225,12 @@ def grade(
         raise typer.Exit(1)
 
     try:
-        bid = grade_folder(folder, modul, store, penilai, semua, data_dir / "kerja", model,
-                           jobs=jobs, progress=layar.progress, batch_id=batch_id,
-                           paksa_modul=paksa_modul, jejak=jejak)
+        bid = operasi.jalankan_grade(rencana, modul=modul, store=store, rubrics=semua, penilai=penilai,
+                                     kerja=data_dir / "kerja", jobs=jobs, progress=layar.progress,
+                                     jejak=jejak)
     finally:
         layar.tutup()
-    if jejak.path is not None and jejak.path.exists():
-        try:
-            store.set_batch_log(bid, str(jejak.path))  # panel log Web UI juga melayani batch dari CLI
-        except Exception:
-            pass
+    operasi.catat_log_batch(store, bid, jejak)
     typer.echo(f"Batch {bid} selesai")
     pesan = (store.get_batch(bid) or {}).get("pesan")
     if pesan:
@@ -344,21 +324,17 @@ def log_cmd(
 @app.command()
 def status(data_dir: Path = DataDir):
     """Ringkasan batch dan antrean perlu dicek."""
-    store = _store(data_dir)
-    batches = store.daftar_batch()
+    batches = operasi.ringkas_status(_store(data_dir))
     if not batches:
         typer.echo("Belum ada batch")
         return
     for b in batches:
-        lap = store.laporan_batch(b["id"])
-        antre = store.antrean_review(b["id"])
         typer.echo(f"Batch {b['id']} modul {b['modul']} model {b['model']} ({b['dibuat']}): "
-                   f"{len(lap)} laporan, {len(antre)} butir perlu dicek")
+                   f"{b['n_laporan']} laporan, {b['n_perlu']} butir perlu dicek")
         if b.get("status"):
             typer.echo(f"  [{b['status']}] {b.get('pesan') or ''}".rstrip())
-        for r in lap:
-            if r["status"] not in ("dinilai",) or r["alasan"] or r["flag"]:
-                typer.echo(f"  {r['file']} [{r['status']}] {r['alasan'] or ''} {' '.join(r['flag'])}".rstrip())
+        for r in b["bermasalah"]:
+            typer.echo(f"  {r['file']} [{r['status']}] {r['alasan'] or ''} {' '.join(r['flag'])}".rstrip())
 
 
 @app.command()
@@ -429,13 +405,11 @@ def export(
     if modul not in semua:
         typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
         raise typer.Exit(1)
-    rows = export_rows(_store(data_dir), modul, semua[modul])
-    if not rows:
-        typer.echo("Belum ada data untuk modul ini", err=True)
-        raise typer.Exit(1)
-    out = out or data_dir / "export" / f"modul{modul}.{format}"
-    (tulis_csv if format == "csv" else tulis_xlsx)(rows, out)
-    typer.echo(f"Ditulis: {out} ({len(rows)} baris)")
+    try:
+        out, n = operasi.ekspor_modul(_store(data_dir), modul, semua[modul], format, out, data_dir)
+    except OperasiGalat as e:
+        _galat(e)
+    typer.echo(f"Ditulis: {out} ({n} baris)")
 
 
 @app.command()
@@ -447,26 +421,16 @@ def calibrate(
     rubrics: Path = RubricsDir,
 ):
     """Bandingkan skor otomatis dengan gold set manual."""
-    from menilai.kalibrasi import RASIO_BERMASALAH, bandingkan
+    from menilai.kalibrasi import RASIO_BERMASALAH
 
     semua = _muat(rubrics)
     if modul not in semua:
         typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
         raise typer.Exit(1)
-    store = _store(data_dir)
-    bid = batch if batch is not None else store.batch_terakhir(modul)
-    if bid is None:
-        typer.echo("Belum ada batch", err=True)
-        raise typer.Exit(1)
-    info = store.get_batch(bid)
-    if info is None or info["modul"] != modul:
-        typer.echo(f"Batch {bid} tidak ditemukan untuk modul {modul}", err=True)
-        raise typer.Exit(1)
     try:
-        lap = bandingkan(gold, store, bid, semua[modul])
-    except ValueError as e:
-        typer.echo(f"Gold tidak valid: {e}", err=True)
-        raise typer.Exit(1)
+        bid, lap = operasi.kalibrasi(gold, _store(data_dir), semua[modul], modul, batch)
+    except OperasiGalat as e:
+        _galat(e)
     bobot = {b.id: b.bobot for b in semua[modul].semua_butir()}
     typer.echo(f"Batch {bid}, modul {modul}")
     typer.echo(f"{'butir':<12}{'MAE':>8}{'bobot':>8}  flag")
@@ -535,14 +499,12 @@ def serve(
 @app.command()
 def doctor():
     """Cek agy terpasang/login, model, PyMuPDF."""
-    import pymupdf
-
-    info = cek_agy()
-    typer.echo(f"PyMuPDF: {pymupdf.VersionBind}")
-    typer.echo(f"agy terpasang: {info['terpasang']} (versi {info['versi']})")
+    info = operasi.cek_sistem(cek_agy)
+    typer.echo(f"PyMuPDF: {info['pymupdf']}")
+    typer.echo(f"agy terpasang: {info['agy_terpasang']} (versi {info['agy_versi']})")
     typer.echo(f"login: {info['login_ok']}")
     typer.echo(f"model: {', '.join(info['model']) or '-'}")
-    if not info["terpasang"] or not info["login_ok"]:
+    if not info["agy_terpasang"] or not info["login_ok"]:
         raise typer.Exit(1)
 
 
