@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% set aktif = "batch" %}
 {% block title %}{{ lap.nama or lap.file }}{% endblock %}
-{% block isi %}
+{#- Ruang kerja tinjau: panel PDF (pdf.js, static/penampil.js) | pembagi | panel nilai.
+    Kontrak penampil: #penampil-pdf[data-src][data-halaman-awal], section.butir[data-halaman][data-skor],
+    li[data-kutipan]. PDF yang tidak tersedia diberi pesan di server; panel nilai tetap utuh. -#}
+{% block ruang_kerja %}
 {% from "_lencana.html" import lencana %}
 {%- set status_laporan = {"dinilai": "otomatis", "gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
 {%- macro daftar_flag(flag) -%}
@@ -11,6 +14,45 @@
   {%- endfor %}
 </ul>
 {%- endmacro %}
+<div class="tinjau{% if not pdf_ada %} tanpa-pdf{% endif %}" data-tinjau>
+{%- if pdf_ada %}
+<div class="panel-pdf" id="panel-pdf" role="region" aria-label="PDF laporan">
+  <div class="pdf-alat" data-pdf-alat hidden>
+    <div class="pdf-kelompok" role="group" aria-label="Halaman PDF">
+      <button type="button" class="pdf-tombol" data-pdf-sebelum aria-label="Halaman sebelumnya" aria-keyshortcuts="PageUp">&lsaquo;</button>
+      <label class="pdf-hal"><span class="visually-hidden">Nomor halaman</span>
+        <input type="number" inputmode="numeric" min="1" value="{{ halaman_awal }}" data-pdf-halaman></label>
+      <span class="pdf-total" data-pdf-total>/ ?</span>
+      <button type="button" class="pdf-tombol" data-pdf-berikut aria-label="Halaman berikutnya" aria-keyshortcuts="PageDown">&rsaquo;</button>
+    </div>
+    <div class="pdf-kelompok" role="group" aria-label="Perbesaran">
+      <button type="button" class="pdf-tombol" data-pdf-zoom-keluar aria-label="Perkecil">&minus;</button>
+      <output class="pdf-zoom" data-pdf-zoom aria-live="polite">100%</output>
+      <button type="button" class="pdf-tombol" data-pdf-zoom-masuk aria-label="Perbesar">+</button>
+      <button type="button" class="pdf-tombol pdf-lebar" data-pdf-lebar aria-pressed="true">Lebar halaman</button>
+    </div>
+    <form class="pdf-cari" role="search" data-pdf-cari-form>
+      <label class="visually-hidden" for="pdf-cari">Cari teks di PDF</label>
+      <input id="pdf-cari" type="search" placeholder="Cari di PDF" autocomplete="off" data-pdf-cari>
+      <button type="submit" class="pdf-tombol">Cari</button>
+      <span class="pdf-hasil" data-pdf-hasil role="status"></span>
+    </form>
+  </div>
+  {%- if tanpa_halaman %}
+  <div class="catatan-halaman" role="note"><p>Laporan ini dinilai sebelum tautan halaman disimpan, jadi PDF dibuka di halaman 1 dan butir belum bisa melompat ke jawabannya. Untuk mengisi tautan halaman tanpa mengubah nilai, lanjutkan <a href="/batch/{{ batch.id }}">batch {{ batch.id }}</a> dengan tombol <b>Lanjutkan</b>, atau dengan perintah terminal di bawah bila tombol itu tidak ada (batch sudah selesai).</p>
+    <details><summary>Perintah terminal</summary><code>{{ perintah }}</code></details></div>
+  {%- endif %}
+  <div id="penampil-pdf" class="penampil-pdf" data-src="{{ pdf_url }}" data-halaman-awal="{{ halaman_awal }}" tabindex="0" aria-label="Halaman PDF laporan">
+    <p class="pdf-status" data-pdf-status role="status">Memuat PDF...</p>
+  </div>
+</div>
+<div class="pembagi" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="panel-pdf"
+     aria-label="Lebar panel PDF" aria-valuemin="25" aria-valuemax="75" aria-valuenow="55" data-pembagi></div>
+{%- endif %}
+<div class="panel-nilai halaman">
+{%- if not pdf_ada %}
+<p class="pdf-kosong" role="note"><b>PDF tidak bisa ditampilkan.</b> {{ pdf_alasan }}. Penilaian tetap bisa dilakukan di bawah; teks jawaban hasil ekstraksi ada di tiap butir.</p>
+{%- endif %}
 <div class="judul-baris">
   <h1>{{ lap.nama or lap.file }} <span class="redup">{{ lap.nim or 'NIM tidak terbaca' }}</span></h1>
   <div class="aksi">
@@ -40,12 +82,13 @@
 {% for x in item %}
 {% set bt = x.butir %}{% set r = x.r %}
 {% set kelas = 'override' if (r and r.skor_override is not none) else (r.status if r else 'kosong') %}
-<section class="butir" id="b-{{ bt.id }}" tabindex="-1" data-butir{% if x.perlu %} data-perlu="1"{% endif %} aria-labelledby="j-{{ bt.id }}">
+<section class="butir" id="b-{{ bt.id }}" tabindex="-1" data-butir{% if x.perlu %} data-perlu="1"{% endif %}{% if x.halaman %} data-halaman="{{ x.halaman }}"{% endif %} data-skor="{{ x.skor_tampil }}" data-bobot="{{ '%g' % bt.bobot }}" data-kelas="{{ kelas }}" aria-labelledby="j-{{ bt.id }}">
   <h2 id="j-{{ bt.id }}"><span class="sel st-{{ kelas }} id">{{ bt.id }}</span> {{ bt.judul }}
-    <span class="redup kecil">{{ x.bagian }} - maks {{ '%g' % bt.bobot }}</span></h2>
+    <span class="redup kecil">{{ x.bagian }} - maks {{ '%g' % bt.bobot }}</span>
+    {%- if pdf_ada and x.halaman %} <button type="button" class="ke-halaman" data-ke-halaman="{{ x.halaman }}" aria-label="Tampilkan halaman {{ x.halaman }} di PDF">hal. {{ x.halaman }}</button>{% endif %}</h2>
   <div class="dua-kolom detail">
-    <div class="kiri-pane">
-      <h3>Jawaban mahasiswa</h3>
+    <details class="kiri-pane teks-jawaban"{% if not pdf_ada %} open{% endif %}>
+      <summary><h3>Jawaban mahasiswa</h3> <span class="redup kecil">teks hasil ekstraksi</span></summary>
       {% if x.jawab and x.jawab.terpetakan %}
         {% if x.jawab.teks %}<pre class="jawaban">{{ x.jawab.teks }}</pre>{% else %}<p class="redup">Tidak ada teks.</p>{% endif %}
         <div class="galeri">
@@ -56,7 +99,7 @@
       {% else %}
         <p class="redup">Dinilai sebelum penyimpanan jawaban; nilai ulang batch ini.</p>
       {% endif %}
-    </div>
+    </details>
     <div class="kanan-pane">
       {% if r %}
       <div class="kepala-skor">
@@ -82,7 +125,8 @@
         {% endfor %}
       </ul>
       {% else %}<p class="redup">Tidak ada penilaian kriteria.</p>{% endif %}
-      {% if r.bukti %}<h3>Bukti</h3><ul class="bukti">{% for b in r.bukti %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+      {% if r.bukti %}<h3>Bukti</h3><ul class="bukti">{% for b in r.bukti %}<li data-kutipan="{{ b }}">
+        {%- if pdf_ada %}<button type="button" class="bukti-lompat" title="Sorot di PDF">{{ b }}</button>{% else %}{{ b }}{% endif %}</li>{% endfor %}</ul>{% endif %}
       <h3>Feedback</h3>
       <form class="form-override" method="post" action="/laporan/{{ lap.id }}/butir/{{ bt.id }}">
         <label>Skor override (0 sampai {{ '%g' % bt.bobot }}, kosong = tidak diubah)
@@ -120,4 +164,8 @@
     {% if next_id %}<a class="tombol" href="/laporan/{{ next_id }}" rel="next" data-laporan-berikut>Laporan berikutnya</a>{% endif %}
   </p>
 </nav>
+</div>
+</div>
 {% endblock %}
+{% block skrip_vendor %}{% if pdf_ada %}
+<script type="module" src="/static/penampil.js"></script>{% endif %}{% endblock %}

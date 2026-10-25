@@ -627,3 +627,145 @@ code.path { overflow-wrap: anywhere; }
 .kepala-batch { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
 .angka-batch { margin: .25rem 0 0; }
 @media (max-width: 36rem) { .baris-status { grid-template-columns: 1fr; } }
+
+/* ---------- ruang kerja tinjau: PDF | pembagi | nilai (Task 14) ----------
+ * Panel PDF menempel setinggi layar di kiri, panel nilai menggulir bersama dokumen (pintasan j/k,
+ * bilah tinjau, dan scroll-padding tetap seperti halaman detail biasa). Satu hal yang berani:
+ * skor ditulis sebagai coretan margin besar di pinggir kanan halaman PDF tempat jawaban berada,
+ * dengan tanda koreksi yang sama seperti sel tabel (bergelombang = perlu dicek, putus = override). */
+.tinjau {
+  --lebar-pdf: 55%; --parit: 4.75rem;
+  display: grid; grid-template-columns: minmax(0, var(--lebar-pdf)) .75rem minmax(0, 1fr); align-items: start;
+}
+.tinjau.tanpa-pdf { display: block; }
+.panel-nilai.halaman { max-width: none; min-width: 0; }
+.tinjau:not(.tanpa-pdf) .dua-kolom.detail { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.panel-pdf {
+  position: sticky; top: 0; height: 100vh; height: 100dvh; min-width: 0;
+  display: flex; flex-direction: column; background: var(--rel);
+}
+.laci-terbuka .panel-pdf, .laci-terbuka .pembagi { height: calc(100dvh - var(--tinggi-laci)); }
+.pdf-alat {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem;
+  padding: .45rem .75rem; background: var(--lembar); border-bottom: 1px solid var(--garis);
+}
+.pdf-kelompok { display: flex; align-items: center; gap: .25rem; }
+.pdf-tombol { min-height: 2rem; padding: .1rem .55rem; font-variant-numeric: tabular-nums; }
+.pdf-tombol[aria-pressed="true"] { background: var(--tinta); color: var(--lembar); border-color: var(--tinta); }
+.pdf-hal input { width: 3.6rem; min-height: 2rem; font: inherit; text-align: right; padding: .1rem .35rem;
+  border: 1px solid var(--garis-kuat); border-radius: var(--r-kendali); background: var(--lembar); color: var(--tinta); }
+.pdf-total, .pdf-zoom { min-width: 3.2rem; color: var(--tinta-redup); font-variant-numeric: tabular-nums; }
+.pdf-zoom { text-align: center; }
+.pdf-cari { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; flex: 1 1 14rem; }
+.pdf-cari input { flex: 1 1 8rem; min-width: 0; min-height: 2rem; font: inherit; padding: .1rem .5rem;
+  border: 1px solid var(--garis-kuat); border-radius: var(--r-kendali); background: var(--lembar); color: var(--tinta); }
+.pdf-hasil { font-size: var(--t-1); color: var(--tinta-redup); flex-basis: 100%; min-height: 1.2em; }
+.pdf-hasil:empty { display: none; }
+.catatan-halaman p { margin: 0 0 .2rem; max-width: none; }
+.catatan-halaman a { color: inherit; }
+.catatan-halaman summary { cursor: pointer; font-weight: 600; }
+.catatan-halaman {
+  margin: 0; max-width: none; padding: .5rem .75rem; font-size: var(--t-1);
+  background: var(--status-perlu_dicek-latar); color: var(--status-perlu_dicek-teks);
+  border-bottom: 1px solid var(--garis);
+}
+.penampil-pdf { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.penampil-pdf:focus-visible { outline-offset: -3px; }
+.pdf-status { margin: 1rem; color: var(--tinta-redup); }
+.pdf-status.galat { color: var(--galat-teks); font-weight: 600; }
+.pdf-lembaran {
+  display: flex; flex-direction: column; align-items: center; gap: .75rem;
+  padding: .75rem var(--parit) 2.5rem .75rem; width: max-content; min-width: 100%;
+}
+.pdf-halaman {
+  position: relative; flex: none; background: #fff; box-shadow: 0 0 0 1px var(--garis);
+  --user-unit: 1; --total-scale-factor: calc(var(--scale-factor, 1) * var(--user-unit));
+  --scale-round-x: 1px; --scale-round-y: 1px;
+}
+.pdf-halaman canvas { display: block; width: 100%; height: 100%; }
+.pdf-nomor { position: absolute; left: calc(100% + .45rem); bottom: 0; font-size: var(--t-1); color: var(--tinta-redup); }
+.coretan-margin {
+  position: absolute; left: 100%; top: .35rem; width: calc(var(--parit) - .25rem);
+  display: grid; gap: .6rem; justify-items: start;
+}
+.coretan {
+  display: grid; justify-items: start; gap: 0; min-height: 0; padding: .1rem .25rem .15rem .45rem;
+  background: none; border: 0; border-left: 2px solid transparent; border-radius: 0;
+  color: var(--tinta); text-align: left; line-height: 1;
+}
+.coretan:hover { border-color: var(--garis-kuat); }
+.coretan[aria-current="true"] { border-left-color: var(--pensil); }
+.coretan-angka {
+  font-size: var(--t3); font-weight: 700; letter-spacing: -.03em; transform: rotate(-4deg); transform-origin: left bottom;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.coretan-label { font-size: var(--t-1); font-weight: 600; color: var(--tinta-redup); margin-top: .5rem; white-space: nowrap; }
+.coretan[data-kelas="perlu_dicek"] .coretan-angka {
+  color: var(--koreksi); text-decoration: underline wavy currentColor 2px; text-underline-offset: .18em; text-decoration-skip-ink: none;
+}
+.coretan[data-kelas="override"] .coretan-angka { color: var(--pensil); text-decoration: underline dashed currentColor 2px; text-underline-offset: .18em; }
+.coretan[data-kelas="menunggu"] .coretan-angka, .coretan[data-kelas="kosong"] .coretan-angka { color: var(--tinta-redup); }
+.coretan[data-kelas="gagal"] .coretan-angka { color: var(--galat); }
+
+/* lapisan teks pdf.js (ringkasan dari web/pdf_viewer.css; teks transparan di atas kanvas) */
+.textLayer {
+  position: absolute; inset: 0; overflow: clip; opacity: 1; line-height: 1; text-align: initial;
+  letter-spacing: normal; word-spacing: normal; text-size-adjust: none; -webkit-text-size-adjust: none;
+  forced-color-adjust: none; transform-origin: 0 0; z-index: 0; caret-color: CanvasText;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text;
+}
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1; --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer ::selection { background: rgb(43 79 184 / .3); color: transparent; }
+.textLayer br::selection { background: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.textLayer .sorot { background: rgb(169 106 18 / .38); border-radius: 2px; box-shadow: 0 0 0 1px rgb(147 93 14 / .55); }
+
+.pembagi {
+  position: sticky; top: 0; height: 100vh; height: 100dvh; cursor: col-resize; touch-action: none;
+  display: flex; justify-content: center; background: var(--kertas);
+}
+.pembagi::before { content: ""; width: 1px; height: 100%; background: var(--garis-kuat); }
+.pembagi:hover::before, .pembagi.diseret::before { width: 3px; background: var(--pensil); }
+.pembagi:focus-visible { outline: 2px solid var(--pensil); outline-offset: -2px; }
+.pembagi:focus-visible::before { width: 3px; background: var(--pensil); }
+
+.pdf-kosong {
+  max-width: none; margin: 0 0 1rem; padding: .6rem .8rem;
+  border-left: 3px solid var(--koreksi); background: var(--lembar);
+}
+.ke-halaman { min-height: 1.75rem; padding: 0 .5rem; margin-left: .35rem; font-size: var(--t-1); vertical-align: .1em; }
+.teks-jawaban { margin: .4rem 0 0; }
+.teks-jawaban > summary { cursor: pointer; display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.teks-jawaban > summary h3 { display: inline; margin: .3rem 0; }
+.teks-jawaban[open] > summary { margin-bottom: .3rem; }
+ul.bukti li { margin: .15rem 0; }
+.bukti-lompat {
+  display: inline; min-height: 0; padding: .05rem .3rem; text-align: left; font-weight: 400;
+  background: none; border: 0; border-bottom: 1px dashed var(--pensil); border-radius: 0; color: var(--tinta);
+  font-family: var(--huruf-kode); font-size: .87em; word-break: break-word;
+}
+.bukti-lompat:hover { color: var(--pensil); border-bottom-style: solid; }
+.bukti-lompat::after { content: " \2197"; content: " \2197" / ""; color: var(--pensil); font-family: var(--huruf); }
+
+@media (max-width: 900px) {
+  .tinjau { grid-template-columns: minmax(0, 1fr); --parit: 4.25rem; }
+  .pembagi { display: none; }
+  .panel-pdf { height: 38vh; height: 38dvh; z-index: 4; border-bottom: 2px solid var(--tinta); }
+  .laci-terbuka .panel-pdf { height: 38dvh; }
+  :root:has(.panel-pdf) { scroll-padding-top: calc(38dvh + 1rem); }
+  .pdf-lembaran { padding-left: .5rem; }
+  .coretan { padding-left: .3rem; }
+  .coretan-angka { font-size: var(--t2); }
+  .coretan-label { font-size: .75rem; }
+  .pdf-alat { gap: .3rem .6rem; padding: .35rem .5rem; }
+  .pdf-lebar { display: none; }
+}

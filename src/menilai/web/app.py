@@ -1,6 +1,7 @@
 """Pabrik aplikasi FastAPI: middleware, state bersama, dan pemasangan router."""
 from __future__ import annotations
 
+import mimetypes
 import threading
 import time
 from pathlib import Path
@@ -40,6 +41,9 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
 
     data_dir = kerja.parent
     store.tandai_terputus(lambda b: PESAN_TERPUTUS.format(perintah=perintah_lanjut(b, data_dir)))
+    # pdf.js dimuat sebagai modul ES (.mjs); registri MIME sebagian sistem tidak mengenalnya, padahal
+    # peramban menolak modul tanpa tipe JavaScript.
+    mimetypes.add_type("text/javascript", ".mjs")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       autoescape=select_autoescape(["html"]))
