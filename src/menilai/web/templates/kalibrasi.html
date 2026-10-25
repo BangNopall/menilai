@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% set aktif = "kalibrasi" %}
+{% block title %}Kalibrasi{% endblock %}
+{% block isi %}
+<h1>Kalibrasi</h1>
+<p class="redup">Bandingkan skor otomatis dengan skor manual (gold set) untuk melihat butir mana yang masih meleset. Tidak ada data yang diubah.</p>
+<form class="kartu form" method="post" action="/kalibrasi" enctype="multipart/form-data" data-form-kalibrasi>
+  {% if galat %}<p class="peringatan galat" role="alert">{{ galat }}</p>{% endif %}
+  <label>Modul
+    <select name="modul" required>
+      {% for m, r in rubrics|dictsort %}<option value="{{ m }}"{% if pilihan.modul == m %} selected{% endif %}>Modul {{ m }} - {{ r.judul }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Nomor batch <span class="redup">(kosongkan untuk batch terakhir modul ini)</span>
+    <input name="batch" inputmode="numeric" pattern="[0-9]*" value="{{ pilihan.batch or '' }}" autocomplete="off">
+  </label>
+  <label>Berkas gold (.csv, maksimal 2 MB)
+    <input type="file" name="gold" accept=".csv,text/csv" required>
+  </label>
+  <p class="kecil redup">Kolom pertama <code>nim</code>, lalu satu kolom per butir (dan boleh kolom <code>total</code>). Pemisah koma atau titik koma, UTF-8.</p>
+  <div class="aksi"><button type="submit" class="tombol tombol-utama">Bandingkan</button></div>
+</form>
+
+{% if hasil %}
+{% set lap = hasil.lap %}
+<section aria-labelledby="h-hasil">
+  <h2 id="h-hasil">Hasil: Batch {{ hasil.batch }}, modul {{ hasil.modul }}</h2>
+  {% if lap.mae_per_butir %}
+  <div class="gulir">
+  <table class="polos">
+    <thead><tr><th>Butir</th><th class="angka">MAE</th><th class="angka">Bobot</th><th>Bermasalah</th></tr></thead>
+    <tbody>
+    {% for b in hasil.baris %}
+      <tr{% if b.bermasalah %} class="bermasalah"{% endif %}><td>{{ b.id }}</td><td class="angka">{{ '%.2f' % b.mae }}</td>
+      <td class="angka">{{ '%g' % b.bobot if b.bobot is not none else '-' }}</td>
+      <td>{% if b.bermasalah %}<strong class="st st-gagal"><span aria-hidden="true">✕</span> bermasalah</strong>{% else %}<span class="redup">-</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="kecil redup">Bermasalah berarti MAE lebih dari {{ hasil.ambang_persen }} bobot butir.</p>
+  {% else %}
+  <p class="redup">Tidak ada butir yang bisa dibandingkan. Periksa daftar ketidakcocokan di bawah, lalu pastikan NIM dan nama kolom butir di gold sama dengan di batch.</p>
+  {% endif %}
+  <p><strong>MAE total:</strong> {% if lap.mae_total is none %}tidak tersedia (tidak ada butir yang dibandingkan){% else %}{{ '%.2f' % lap.mae_total }}{% endif %}</p>
+
+  {% if lap.total_gold %}
+  <h3>Total menurut gold</h3>
+  <div class="gulir">
+  <table class="polos">
+    <thead><tr><th>NIM</th><th class="angka">Gold</th><th class="angka">Sistem</th><th class="angka">Selisih</th></tr></thead>
+    <tbody>{% for r in lap.total_gold %}<tr><td>{{ r.nim }}</td><td class="angka">{{ '%g' % r.gold }}</td><td class="angka">{{ '%g' % r.sistem }}</td><td class="angka">{{ '%g' % r.selisih }}</td></tr>{% endfor %}</tbody>
+  </table>
+  </div>
+  {% if lap.mae_total_gold is not none %}<p><strong>MAE total (gold total):</strong> {{ '%.2f' % lap.mae_total_gold }}</p>{% endif %}
+  {% endif %}
+
+  {% set ketidakcocokan = [
+    ("Total sistem belum lengkap (tidak dibandingkan)", lap.total_tidak_lengkap),
+    ("NIM gold tidak ada di batch", lap.nim_tidak_ada),
+    ("Butir gold tanpa data di batch", lap.butir_tidak_ada),
+    ("NIM gold tanpa pasangan skor", lap.nim_tanpa_pasangan),
+    ("NIM ganda atau kosong di batch (dikecualikan)", lap.nim_ganda_batch),
+    ("Butir menunggu (dikecualikan)", lap.butir_menunggu)] %}
+  <h3>Yang tidak cocok</h3>
+  {% set ada = ketidakcocokan|selectattr(1)|list %}
+  {% if ada %}
+  <ul>{% for judul, isi in ada %}<li><strong>{{ judul }}:</strong> {{ isi|join(', ') }}</li>{% endfor %}</ul>
+  {% else %}<p class="redup"><span aria-hidden="true">✓</span> Semua NIM dan butir di gold cocok dengan batch.</p>{% endif %}
+
+  <h3>Saran ambang confidence</h3>
+  {% if lap.saran_ambang_confidence is none %}
+  <p class="redup">Saran ambang confidence tidak tersedia: data kurang atau tidak ada ambang yang memenuhi. Tambahkan lebih banyak mahasiswa di gold lalu coba lagi.</p>
+  {% else %}
+  <p>Saran ambang confidence: <strong>{{ '%g' % lap.saran_ambang_confidence }}</strong></p>
+  {% endif %}
+  <p><button type="button" disabled aria-describedby="cat-terapkan">Terapkan saran ambang</button>
+  <span id="cat-terapkan" class="kecil redup">tersedia setelah editor rubrik</span></p>
+</section>
+{% endif %}
+{% endblock %}
