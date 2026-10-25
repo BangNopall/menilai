@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from menilai import konsol, operasi
 from menilai.jejak import Jejak
+from menilai.jobs import JobDibatalkan
 from menilai.penilai import FakePenilai, HasilAgy
 from menilai.rubrik import muat_semua
 from menilai.store import Store
@@ -194,15 +195,15 @@ def test_batal_job(env):
 
     def fungsi(jejak, batal):
         mulai.set()
-        batal.wait(10)
-        return None
+        assert batal.wait(10)
+        raise JobDibatalkan("dibatalkan")
     s = env["app"].state
     jid = s.jobs.mulai("doctor", {}, fungsi)
     assert mulai.wait(5)
     r = env["c"].post(f"/api/konsol/job/{jid}/batal", headers=H)
     assert r.status_code == 200
     _, selesai = _stream(env, jid)
-    assert selesai["status"] in ("selesai", "dibatalkan")
+    assert selesai["status"] == "dibatalkan"
     assert env["c"].post(f"/api/konsol/job/{jid}/batal", headers=H).status_code == 409
 
 
@@ -217,16 +218,78 @@ def test_stream_berhenti_saat_klien_putus_tanpa_thread_bocor(env):
         batal.wait(10)
     jid = s.jobs.mulai("doctor", {}, fungsi)
     assert mulai.wait(5)
-    sebelum = {t.name for t in threading.enumerate()}
     with env["c"].stream("GET", f"/api/konsol/job/{jid}/stream") as r:
         for baris in r.iter_lines():
             if baris.startswith("data: "):
                 break
-    s.jobs.batalkan(jid)
+    # job MASIH berjalan: thread stream harus sudah berhenti karena klien putus
     akhir = time.monotonic() + 5
-    while time.monotonic() < akhir:
-        sisa = [t for t in threading.enumerate() if t.name.startswith("konsol-stream")]
-        if not sisa:
-            break
-        time.sleep(0.05)
-    assert not [t for t in threading.enumerate() if t.name.startswith("konsol-stream")]
+    while time.monotonic() < akhir and any(t.name.startswith("konsol-stream") for t in threading.enumerate()):
+        time.sleep(0.02)
+    try:
+        assert s.store.get_job(jid)["status"] == "berjalan"
+        assert not [t for t in threading.enumerate() if t.name.startswith("konsol-stream")]
+    finally:
+        s.jobs.batalkan(jid)
+
+
+def test_stream_log_hilang_tetap_selesai(env):
+    s = env["app"].state
+    jid = s.jobs.mulai("doctor", {}, lambda jejak, batal: None)
+    import os
+    p = s.jobs.log_path(jid)
+    akhir = time.monotonic() + 5
+    while s.store.get_job(jid)["status"] == "berjalan" and time.monotonic() < akhir:
+        time.sleep(0.01)
+    os.remove(p)
+    _, selesai = _stream(env, jid)
+    assert selesai["status"] == "selesai"
+
+
+def test_grade_folder_tilde_memakai_path_tervalidasi(env, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "laporan").mkdir(parents=True)
+    pdf_modul2(home / "laporan" / "lap1.pdf")
+    monkeypatch.setenv("HOME", str(home))
+    _stream(env, _jalankan(env, "doctor").json()["job_id"])  # id job != id batch
+    jid = _jalankan(env, "grade", {"modul": 2, "folder": "~/laporan"}).json()["job_id"]
+    assert env["st"].get_job(jid)["jenis"] == "grade" and env["st"].get_job(jid)["batch_id"] == 1 and jid == 2
+    _stream(env, jid)
+    (b,) = env["st"].daftar_batch()
+    assert b["folder"] == str((home / "laporan").resolve())
+
+
+def test_grade_folder_dotdot_lewat_symlink_memakai_path_tervalidasi(env, tmp_path):
+    dalam = tmp_path / "sub" / "dalam"
+    dalam.mkdir(parents=True)
+    (tmp_path / "x").symlink_to(dalam)
+    (tmp_path / "y").mkdir()
+    pdf_modul2(tmp_path / "y" / "lap1.pdf")  # target hasil normalisasi leksikal
+    jid = _jalankan(env, "grade", {"modul": 2, "folder": f"{tmp_path}/x/../y"}).json()["job_id"]
+    _stream(env, jid)
+    (b,) = env["st"].daftar_batch()
+    assert b["folder"] == str((tmp_path / "y").resolve())
+
+
+def test_grade_model_gagal_preflight_4xx_tanpa_batch(tmp_path, rubrics):
+    from menilai.penilai import AgyError
+
+    class Buruk(FakePenilai):
+        def cek_konfigurasi(self):
+            raise AgyError("model tidak ada")
+    st = Store(tmp_path / "d" / "m.db")
+    kerja = tmp_path / "d" / "kerja"
+    kerja.mkdir(parents=True)
+    app = create_app(st, rubrics, kerja, lambda model, jejak=None: Buruk({}))
+    c = TestClient(app, base_url="http://localhost")
+    folder = tmp_path / "lap"
+    folder.mkdir()
+    pdf_modul2(folder / "lap1.pdf")
+    r = c.post("/api/konsol/jalankan", json={"perintah": "grade", "argumen": {"modul": 2, "folder": str(folder)}},
+               headers=H)
+    assert r.status_code == 400 and "model tidak ada" in r.text
+    assert st.daftar_batch() == [] and st.daftar_job() == []
+    r = c.post("/api/konsol/jalankan", json={"perintah": "grade",
+               "argumen": {"modul": 2, "folder": str(folder), "model": "a b;rm"}}, headers=H)
+    assert r.status_code == 422
+    assert st.daftar_batch() == []

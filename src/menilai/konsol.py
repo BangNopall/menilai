@@ -148,11 +148,12 @@ def _log_dalam(s, teks: str | None) -> Path | None:
     return None
 
 
-def siapkan(nama: str, argumen: dict, s=None) -> tuple[str, Callable[[Jejak, threading.Event], str | None] | None]:
+def siapkan(nama: str, argumen: dict, s=None) -> tuple[str, Callable[[Jejak, threading.Event], str | None] | ArgGrade]:
     """Validasi ``nama``/``argumen`` -> ``(jenis_job, fungsi(jejak, batal))``. Melempar ``ValueError``
     (``ValidationError`` pydantic juga turunan ValueError). ``s`` = ``app.state`` (untuk pemeriksaan
-    rubrik dan eksekusi). Khusus ``grade``: fungsi = None; rute membuat batch lalu memakai
-    ``mulai_grade`` yang sama dengan halaman Batch (folder lewat ``periksa_folder_lokal``)."""
+    rubrik dan eksekusi). Khusus ``grade``: elemen kedua = ``ArgGrade`` tervalidasi (``folder`` sudah
+    hasil ``periksa_folder_lokal``/resolve); rute memakainya lewat ``buat_dan_mulai_batch``, pintu yang sama
+    dengan halaman Batch."""
     model = PERINTAH.get(nama)
     if model is None:
         raise ValueError(f"perintah tidak dikenal: {nama!r}")
@@ -165,7 +166,7 @@ def siapkan(nama: str, argumen: dict, s=None) -> tuple[str, Callable[[Jejak, thr
             a.folder = str(periksa_folder_lokal(a.folder))
         except HTTPException as e:
             raise ValueError(e.detail)
-        return "grade", None
+        return "grade", a  # a.folder = path hasil validasi (resolve): inilah yang dinilai
     if s is None:
         raise ValueError("konteks aplikasi diperlukan")
     if nama == "doctor":
