@@ -1,7 +1,10 @@
 {#- Halaman anak menandai menu aktif dengan {% set aktif = "batch" %} (atau kunci menu lain) di luar blok.
     Menu yang halamannya belum ada dimatikan lewat global fitur_aktif (umum.FITUR_AKTIF) sampai task-nya selesai.
     Halaman biasa mengisi {% block isi %}; halaman kerja penuh (mis. PDF berdampingan) menimpa
-    {% block ruang_kerja %} agar lepas dari padding/lebar maksimum .halaman. -#}
+    {% block ruang_kerja %} agar lepas dari padding/lebar maksimum .halaman.
+    Laci konsol (_laci.html) ada di semua halaman; halaman Konsol menimpa {% block laci %} karena
+    sudah punya layar sendiri, dan memuat xterm lewat {% block kepala %}/{% block skrip_vendor %}.
+    Di halaman lain konsol.js memuat xterm dari data-xterm-* saat laci pertama kali dibuka. -#}
 {%- set menu = [("batch", "/", "Batch"), ("tinjau", "/tinjau", "Tinjau"), ("rubrik", "/rubrik", "Rubrik"),
                 ("kalibrasi", "/kalibrasi", "Kalibrasi"), ("sistem", "/sistem", "Sistem"),
                 ("pengaturan", "/pengaturan", "Pengaturan")] -%}
@@ -16,6 +19,7 @@
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="icon" href="data:,">
+{%- block kepala %}{% endblock %}
 </head>
 <body>
 <a class="lompat" href="#isi">Lompat ke konten</a>
@@ -35,14 +39,23 @@
     {%- endfor %}
     </ul>
   </nav>
+  <a class="buka-konsol" href="/konsol"{% if aktif is defined and aktif == "konsol" %} aria-current="page"{% else %} data-buka-konsol aria-controls="laci-konsol" aria-expanded="false" aria-keyshortcuts="`"{% endif %}>Konsol <kbd aria-hidden="true">`</kbd></a>
 </header>
 <main id="isi" class="ruang-kerja" tabindex="-1">
 {%- block ruang_kerja %}
 <div class="halaman">{% block isi %}{% endblock %}</div>
 {%- endblock %}
 </main>
-<aside id="laci-konsol" class="laci-konsol" aria-label="Konsol" hidden></aside>
+{%- block laci %}
+<aside id="laci-konsol" class="laci-konsol" aria-labelledby="laci-judul" tabindex="-1" hidden
+       data-xterm-css="/static/vendor/xterm/xterm.css" data-xterm-js="/static/vendor/xterm/xterm.js"
+       data-xterm-fit="/static/vendor/xterm/addon-fit.js">
+{% include "_laci.html" %}
+</aside>
+{%- endblock %}
 </div>
 <script src="/static/app.js" defer></script>
+{%- block skrip_vendor %}{% endblock %}
+<script src="/static/konsol.js" defer></script>
 </body>
 </html>

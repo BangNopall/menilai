@@ -44,6 +44,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       autoescape=select_autoescape(["html"]))
     env.globals["fitur_aktif"] = dict(FITUR_AKTIF)  # salinan per app: tes bisa menyalakan menu
+    env.filters["waktu_lokal"] = konsol.waktu_lokal
     templates = Jinja2Templates(env=env)
 
     # Daftar model agy di-cache sebentar supaya halaman tidak memanggil agy tiap dimuat.

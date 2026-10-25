@@ -6,6 +6,9 @@ import json
 import queue
 import threading
 import time
+import types
+import typing
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -36,6 +39,80 @@ def ke_ansi(event: dict) -> str:
     baris = format_baris(aman)
     baris = "".join(ch if ch.isprintable() else " " for ch in baris)  # buang ESC dan kontrol lain
     return f"{WARNA.get(str(event.get('level', 'info')), ABU)}{baris}{RESET}"
+
+
+# Teks form halaman Konsol. Isian dibangun dari model pydantic `konsol.PERINTAH`, jadi form tidak
+# pernah menawarkan argumen yang tidak diterima server; teks di sini hanya label dan petunjuk.
+KETERANGAN_PERINTAH = {
+    "grade": "Nilai semua laporan di satu folder (sama dengan halaman Batch).",
+    "doctor": "Periksa agy, login, model, pymupdf, dan soffice.",
+    "export": "Ekspor nilai satu modul ke CSV atau XLSX.",
+    "calibrate": "Bandingkan nilai otomatis dengan nilai gold asisten.",
+    "rubric-check": "Tampilkan bobot rubrik per bagian.",
+    "log": "Tampilkan log batch atau job sebelumnya.",
+}
+LABEL_ARG: dict[str, tuple[str, str | None]] = {
+    "modul": ("Modul", None),
+    "folder": ("Folder laporan", "Path lengkap, mis. /Users/nama/laporan-modul2."),
+    "model": ("Model", "Kosongkan untuk memakai model di Pengaturan."),
+    "jobs": ("Paralel (jobs)", None),
+    "timeout": ("Batas waktu per butir (detik)", "Kosongkan untuk memakai bawaan."),
+    "paksa_modul": ("Paksa modul (nilai walau sampul menyebut modul lain)", None),
+    "format": ("Format", None),
+    "out": ("Berkas keluaran", "Path lengkap; kosongkan untuk lokasi bawaan di folder data."),
+    "gold": ("Berkas gold (.csv)", "Path lengkap ke CSV nilai asisten."),
+    "batch": ("Batch", "Nomor batch; kosongkan untuk yang terbaru."),
+    "job": ("Job", "Nomor job; kosongkan untuk log terbaru."),
+    "tail": ("Jumlah baris terakhir", None),
+    "errors": ("Hanya peringatan dan galat", None),
+}
+
+
+def _bidang(nama: str, info, modul: list[int]) -> dict:
+    """Satu argumen pydantic -> deskripsi isian form (jenis, wajib, bawaan, batas)."""
+    tipe = info.annotation
+    if typing.get_origin(tipe) in (typing.Union, types.UnionType):
+        tipe = next(t for t in typing.get_args(tipe) if t is not type(None))
+    label, petunjuk = LABEL_ARG.get(nama, (nama, None))
+    wajib = info.is_required()
+    bawaan = None if wajib or info.default is None else info.default
+    d = {"nama": nama, "label": label, "petunjuk": petunjuk, "wajib": wajib, "bawaan": bawaan,
+         "min": next((m.ge for m in info.metadata if hasattr(m, "ge")), None),
+         "max": next((m.le for m in info.metadata if hasattr(m, "le")), None)}
+    if typing.get_origin(tipe) is typing.Literal:
+        d.update(jenis="pilihan", pilihan=[(str(v), str(v)) for v in typing.get_args(tipe)])
+    elif nama == "modul":
+        d.update(jenis="pilihan", angka=True, pilihan=[(str(m), f"Modul {m}") for m in modul])
+        if not wajib:
+            d["pilihan"].insert(0, ("", "Semua modul"))
+    elif tipe is bool:
+        d.update(jenis="centang")
+    elif tipe in (int, float):
+        d.update(jenis="angka", langkah="1" if tipe is int else "any")
+    else:
+        d.update(jenis="teks")
+    return d
+
+
+def daftar_perintah(modul: list[int]) -> list[dict]:
+    return [{"nama": n, "keterangan": KETERANGAN_PERINTAH.get(n, ""),
+             "bidang": [_bidang(f, i, modul) for f, i in m.model_fields.items()]}
+            for n, m in konsol.PERINTAH.items()]
+
+
+def waktu_lokal(iso: str | None) -> str:
+    """Stempel ISO job -> "dd/mm/yyyy HH.MM" waktu lokal mesin (server = komputer asisten)."""
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%d/%m/%Y %H.%M")
+    except (TypeError, ValueError):
+        return iso or ""
+
+
+@router.get("/konsol")
+def halaman_konsol(request: Request):
+    s = request.app.state
+    return s.render(request, "konsol.html", jobs=s.jobs.daftar(),
+                    perintah=daftar_perintah(sorted(s.rubrics)))
 
 
 class Permintaan(BaseModel):

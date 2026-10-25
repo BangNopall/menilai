@@ -79,9 +79,28 @@ code { font-family: var(--huruf-kode); font-size: .87em; word-break: break-all; 
 .ruang-kerja { grid-area: kerja; min-width: 0; }
 .ruang-kerja:focus { outline: none; } /* target lompat; fokus program tidak perlu cincin */
 .halaman { padding: 1.25rem 1.5rem 3rem; max-width: 1440px; }
+/* Laci konsol: fixed di kaki layar, mulai dari tepi kanan rel (rel sticky setinggi layar tidak
+ * tertutup). Saat terbuka, ruang kerja diberi padding setinggi laci agar isi terakhir tetap bisa
+ * digulir ke atas laci. */
 .laci-konsol {
-  grid-area: laci; position: sticky; bottom: 0; z-index: 8;
+  position: fixed; left: var(--lebar-rel); right: 0; bottom: 0; z-index: 8;
+  height: var(--tinggi-laci); display: flex; flex-direction: column;
   background: var(--lembar); border-top: 2px solid var(--tinta);
+  box-shadow: 0 -8px 24px -12px rgb(0 0 0 / .35);
+}
+.laci-konsol:focus { outline: none; } /* target fokus program saat dibuka dengan ` */
+.laci-terbuka { scroll-padding-bottom: var(--tinggi-laci); }
+.laci-terbuka .ruang-kerja { padding-bottom: var(--tinggi-laci); }
+.laci-terbuka .bilah-tinjau { bottom: var(--tinggi-laci); }
+.buka-konsol {
+  margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  min-height: 2.5rem; padding: .55rem 1rem .5rem; border-top: 1px solid var(--garis);
+  color: var(--tinta-redup); text-decoration: none; font-weight: 600;
+}
+.buka-konsol:hover { color: var(--tinta); background: var(--kertas); }
+.buka-konsol:focus-visible { outline-offset: -3px; }
+.buka-konsol[aria-expanded="true"], .buka-konsol[aria-current="page"] {
+  color: var(--tinta); background: var(--kertas); box-shadow: inset 3px 0 var(--pensil);
 }
 @media (max-width: 760px) {
   .kerangka {
@@ -98,6 +117,10 @@ code { font-family: var(--huruf-kode); font-size: .87em; word-break: break-all; 
   .menu-item[aria-disabled="true"] { align-items: center; }
   .menu a[aria-current="page"] { box-shadow: inset 0 -3px var(--pensil); }
   .halaman { padding: 1rem var(--jarak) 2.5rem; }
+  .laci-konsol { left: 0; }
+  .buka-konsol { margin-top: 0; justify-content: center; border-top: 1px solid var(--garis); }
+  .buka-konsol[aria-expanded="true"], .buka-konsol[aria-current="page"] { box-shadow: inset 0 -3px var(--pensil); }
+  :root { --tinggi-laci: clamp(14rem, 55dvh, 32rem); }
 }
 
 /* ---------- komponen ---------- */
@@ -513,3 +536,73 @@ kbd {
 button.bahaya { color: var(--galat-teks); border-color: var(--galat); background: var(--galat-latar); }
 button.bahaya:hover { border-color: var(--galat-teks); }
 button:disabled { opacity: .6; cursor: progress; }
+
+/* ---------- konsol: laci dan halaman /konsol ----------
+ * Kepala tenang (lembar + tinta), layar log gelap di kedua mode dengan JetBrains Mono. Gerak hanya
+ * saat laci dibuka (respons aksi), dimatikan oleh prefers-reduced-motion. */
+.konsol-kepala {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem;
+  padding: .4rem .75rem; border-bottom: 1px solid var(--garis);
+}
+.konsol-judul { margin: 0; font-size: var(--t0); }
+.konsol-kepala .lencana { margin: 0; }
+.konsol-pilih-job select { width: auto; max-width: min(22rem, 60vw); min-height: 2rem; padding-block: .1rem; font-size: var(--t-1); }
+.konsol-aksi { margin-left: auto; display: flex; gap: .4rem; flex-wrap: wrap; }
+.konsol-aksi .tombol, .konsol-aksi button { min-height: 2rem; padding: .1rem .7rem; font-size: var(--t-1); }
+.konsol-pesan {
+  margin: 0; max-width: none; padding: .35rem .75rem; font-size: var(--t-1);
+  background: var(--galat-latar); color: var(--galat-teks); border-bottom: 1px solid var(--galat);
+}
+.konsol-layar {
+  flex: 1; min-height: 0; overflow: hidden;
+  padding: .4rem .25rem .4rem .6rem; background: var(--konsol-latar); color: var(--konsol-teks);
+}
+.konsol-layar .xterm { height: 100%; }
+.konsol-layar .xterm-viewport { scrollbar-color: var(--konsol-abu) var(--konsol-latar); }
+
+.halaman-konsol .form-konsol { max-width: 52rem; }
+.form-konsol select[name="perintah"] { max-width: 18rem; }
+.argumen-konsol {
+  border: 0; margin: 0; padding: 0; min-width: 0;
+  display: grid; gap: .75rem 1rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+.argumen-konsol > p { grid-column: 1 / -1; margin: 0; }
+.isian-arg { display: grid; gap: .2rem; align-content: start; min-width: 0; }
+.isian-cek { grid-column: 1 / -1; }
+.petunjuk-arg { margin: 0; }
+.konsol-kerja {
+  display: grid; gap: 1rem 1.25rem; align-items: start;
+  grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+}
+.riwayat-job h2 { margin-top: 0; }
+.daftar-job {
+  list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--garis);
+  max-height: clamp(20rem, 70dvh, 48rem); overflow-y: auto;
+}
+.baris-job {
+  width: 100%; min-height: 2.75rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .5rem;
+  padding: .45rem .6rem; text-align: left; font-weight: 400;
+  background: transparent; border: 0; border-bottom: 1px solid var(--garis); border-radius: 0;
+}
+.baris-job:hover { background: var(--lembar); }
+.baris-job:focus-visible { outline-offset: -2px; }
+.baris-job[aria-current="true"] { background: var(--lembar); box-shadow: inset 3px 0 var(--pensil); }
+.baris-job .lencana { margin: 0; }
+.job-nama { font-weight: 600; }
+.job-argumen, .job-waktu { grid-column: 1 / -1; font-size: var(--t-1); color: var(--tinta-redup); overflow-wrap: anywhere; }
+.job-argumen { font-family: var(--huruf-kode); }
+.job-argumen:empty { display: none; }
+.panel-konsol {
+  position: sticky; top: 1rem; display: flex; flex-direction: column; min-width: 0;
+  height: clamp(20rem, 70dvh, 48rem); overflow: hidden;
+  background: var(--lembar); border: 1px solid var(--garis); border-top: 2px solid var(--tinta); border-radius: var(--r-lembar);
+}
+@media (max-width: 900px) {
+  .konsol-kerja { grid-template-columns: minmax(0, 1fr); }
+  .panel-konsol { order: -1; position: static; height: clamp(18rem, 60dvh, 36rem); }
+  .daftar-job { max-height: 22rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .laci-konsol:not([hidden]) { animation: laci-naik .16s ease-out; }
+  @keyframes laci-naik { from { transform: translateY(1.25rem); opacity: 0; } }
+}

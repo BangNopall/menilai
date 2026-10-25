@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% set aktif = "konsol" %}
+{% block title %}Konsol{% endblock %}
+{% block kepala %}
+<link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+{%- endblock %}
+{#- Halaman ini punya layar sendiri, jadi laci tidak dirender (satu layar, satu stream). -#}
+{% block laci %}{% endblock %}
+{% block skrip_vendor %}
+<script src="/static/vendor/xterm/xterm.js" defer></script>
+<script src="/static/vendor/xterm/addon-fit.js" defer></script>
+{%- endblock %}
+{% macro bidang(p, b) -%}
+{%- set nama = p.nama ~ "." ~ b.nama -%}
+{%- set id = "arg-" ~ p.nama ~ "-" ~ b.nama -%}
+{%- set petunjuk = ("p-" ~ id) if b.petunjuk else none -%}
+{%- if b.jenis == "centang" %}
+<label class="cek"><input type="checkbox" id="{{ id }}" name="{{ nama }}" data-arg="{{ b.nama }}" data-jenis="centang"{% if b.bawaan %} checked{% endif %}> {{ b.label }}</label>
+{%- else %}
+<label for="{{ id }}"><span>{{ b.label }}{% if not b.wajib %} <span class="redup">(opsional)</span>{% endif %}</span>
+{%- if b.jenis == "pilihan" %}
+  <select id="{{ id }}" name="{{ nama }}" data-arg="{{ b.nama }}" data-jenis="{{ 'angka' if b.angka else 'teks' }}"{% if b.wajib %} required{% endif %}{% if petunjuk %} aria-describedby="{{ petunjuk }}"{% endif %}>
+  {%- for nilai, teks in b.pilihan %}
+    <option value="{{ nilai }}"{% if b.bawaan is not none and nilai == b.bawaan|string %} selected{% endif %}>{{ teks }}</option>
+  {%- endfor %}
+  </select>
+{%- elif b.jenis == "angka" %}
+  <input type="number" id="{{ id }}" name="{{ nama }}" data-arg="{{ b.nama }}" data-jenis="angka"{% if b.min is not none %} min="{{ b.min }}"{% endif %}{% if b.max is not none %} max="{{ b.max }}"{% endif %} step="{{ b.langkah }}"{% if b.bawaan is not none %} value="{{ b.bawaan }}"{% endif %}{% if b.wajib %} required{% endif %}{% if petunjuk %} aria-describedby="{{ petunjuk }}"{% endif %}>
+{%- else %}
+  <input type="text" id="{{ id }}" name="{{ nama }}" data-arg="{{ b.nama }}" data-jenis="teks" autocomplete="off" spellcheck="false"{% if b.bawaan is not none %} value="{{ b.bawaan }}"{% endif %}{% if b.wajib %} required{% endif %}{% if petunjuk %} aria-describedby="{{ petunjuk }}"{% endif %}>
+{%- endif %}
+</label>
+{%- endif %}
+{%- if petunjuk %}
+<p class="kecil redup petunjuk-arg" id="{{ petunjuk }}">{{ b.petunjuk }}</p>
+{%- endif %}
+{%- endmacro %}
+{% block ruang_kerja %}
+<div class="halaman halaman-konsol" data-konsol-halaman>
+<h1>Konsol</h1>
+<p class="redup">Jalankan perintah MENILAI dan ikuti lognya di sini. Hanya perintah di daftar ini yang bisa dijalankan; tidak ada shell. Di halaman lain, tekan <kbd>`</kbd> untuk membuka laci konsol.</p>
+<noscript><p class="peringatan galat">Konsol butuh JavaScript. Tanpa JavaScript, jalankan perintah yang sama lewat terminal: <code>menilai --help</code>.</p></noscript>
+
+<section class="kartu form-konsol" aria-labelledby="judul-jalankan">
+  <h2 id="judul-jalankan">Jalankan perintah</h2>
+  <form class="form" data-form-konsol>
+    <label for="pilih-perintah">Perintah
+      <select id="pilih-perintah" name="perintah" data-pilih-perintah>
+      {%- for p in perintah %}
+        <option value="{{ p.nama }}">{{ p.nama }}</option>
+      {%- endfor %}
+      </select>
+    </label>
+    {%- for p in perintah %}
+    <fieldset class="argumen-konsol" data-argumen-untuk="{{ p.nama }}"{% if not loop.first %} hidden disabled{% endif %}>
+      <legend class="visually-hidden">Argumen {{ p.nama }}</legend>
+      <p class="kecil redup">{{ p.keterangan }}{% if not p.bidang %} Tidak perlu isian.{% endif %}</p>
+      {%- for b in p.bidang %}
+      <div class="isian-arg{% if b.jenis == 'centang' %} isian-cek{% endif %}">{{ bidang(p, b) }}</div>
+      {%- endfor %}
+    </fieldset>
+    {%- endfor %}
+    <p class="peringatan galat" data-galat-konsol role="alert" hidden></p>
+    <div><button class="utama" type="submit" data-konsol-perintah>Jalankan</button></div>
+  </form>
+</section>
+
+<div class="konsol-kerja">
+  <section class="riwayat-job" aria-labelledby="judul-riwayat">
+    <h2 id="judul-riwayat">Riwayat proses</h2>
+    <p class="kecil redup" data-kosong-job{% if jobs %} hidden{% endif %}>Belum ada proses. Jalankan perintah di atas.</p>
+    <ol class="daftar-job" data-daftar-job>
+    {%- for j in jobs %}
+      <li data-job-id="{{ j.id }}">
+        <button type="button" class="baris-job" data-buka-job="{{ j.id }}">
+          <span class="job-nama">#{{ j.id }} {{ j.jenis }}</span>
+          <span class="lencana" data-status="{{ j.status }}">{{ j.status }}</span>
+          <span class="job-argumen">{% for k, v in j.argumen.items() %}{{ k }}={{ v }}{% if not loop.last %} {% endif %}{% endfor %}</span>
+          <span class="job-waktu">{{ j.dibuat|waktu_lokal }}</span>
+        </button>
+      </li>
+    {%- endfor %}
+    </ol>
+  </section>
+
+  <section class="panel-konsol" data-konsol-panel aria-labelledby="judul-layar">
+    <div class="konsol-kepala">
+      <h2 class="konsol-judul" id="judul-layar" data-konsol-judul>Log</h2>
+      <span class="lencana" data-konsol-status data-status="menunggu" role="status">belum dipilih</span>
+      <span class="konsol-aksi">
+        <button type="button" class="bahaya" data-konsol-batal hidden>Batalkan</button>
+      </span>
+    </div>
+    <p class="konsol-pesan" data-konsol-pesan role="alert" hidden></p>
+    <div class="konsol-layar" data-konsol-layar></div>
+  </section>
+</div>
+</div>
+{% endblock %}
