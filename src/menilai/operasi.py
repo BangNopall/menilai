@@ -137,3 +137,14 @@ def cek_sistem(cek: Callable[[], dict] | None = None) -> dict:
         "model": list(info["model"]),
         "soffice": shutil.which("soffice") is not None,
     }
+
+
+def cek_rubrik(rubrics: dict[int, Rubrik]) -> list[dict]:
+    """Ringkasan rubrik per modul (urut modul): bobot per bagian dan butir, beserta sumber bobotnya."""
+    return [{
+        "modul": m, "judul": r.judul, "sumber_bobot": r.sumber_bobot,
+        "bagian": [{"judul": bag.judul, "bobot": bag.bobot,
+                    "butir": [{"id": b.id, "judul": b.judul, "bobot": b.bobot} for b in bag.butir]}
+                   for bag in r.bagian],
+        "total": sum(bag.bobot for bag in r.bagian),
+    } for m, r in sorted(rubrics.items())]

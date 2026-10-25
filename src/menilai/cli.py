@@ -160,15 +160,15 @@ def rubric_check(modul: int = typer.Argument(None), rubrics: Path = RubricsDir):
             typer.echo(f"Rubrik modul {modul} tidak ditemukan", err=True)
             raise typer.Exit(1)
         semua = {modul: semua[modul]}
-    for m, r in sorted(semua.items()):
-        typer.echo(f"Modul {m}: {r.judul} (sumber bobot: {r.sumber_bobot})")
-        if r.sumber_bobot == "default":
+    for r in operasi.cek_rubrik(semua):
+        typer.echo(f"Modul {r['modul']}: {r['judul']} (sumber bobot: {r['sumber_bobot']})")
+        if r["sumber_bobot"] == "default":
             typer.echo("  [!] Bobot default, belum disahkan rapat asisten")
-        for bag in r.bagian:
-            typer.echo(f"  {bag.judul}: {bag.bobot:g}")
-            for b in bag.butir:
-                typer.echo(f"    {b.id} {b.judul}: {b.bobot:g}")
-        typer.echo(f"  Total: {sum(b.bobot for b in r.bagian):g}")
+        for bag in r["bagian"]:
+            typer.echo(f"  {bag['judul']}: {bag['bobot']:g}")
+            for b in bag["butir"]:
+                typer.echo(f"    {b['id']} {b['judul']}: {b['bobot']:g}")
+        typer.echo(f"  Total: {r['total']:g}")
 
 
 @app.command()

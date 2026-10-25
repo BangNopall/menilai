@@ -606,3 +606,24 @@ button:disabled { opacity: .6; cursor: progress; }
   .laci-konsol:not([hidden]) { animation: laci-naik .16s ease-out; }
   @keyframes laci-naik { from { transform: translateY(1.25rem); opacity: 0; } }
 }
+
+/* Task 9: halaman Sistem dan daftar batch di beranda */
+.bar-aksi { display: flex; gap: .75rem; align-items: center; margin: .5rem 0 1rem; }
+.status-sistem { margin: 0 0 2rem; border-top: 1px solid var(--garis); }
+.baris-status { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: .25rem 1rem; padding: .7rem 0; border-bottom: 1px solid var(--garis); }
+.baris-status dt { font-weight: 600; }
+.baris-status dd { margin: 0; min-width: 0; }
+.baris-status p { margin: 0 0 .2rem; }
+.st { font-weight: 600; }
+.st-ok { color: var(--tinta); }
+.st-gagal { color: var(--galat-teks); }
+.st-netral { color: var(--tinta-redup); }
+.daftar-model { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem .9rem; }
+code.path { overflow-wrap: anywhere; }
+.rubrik-cek { border-bottom: 1px solid var(--garis); padding: .5rem 0; }
+.rubrik-cek summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
+.daftar-batch { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--garis); }
+.daftar-batch li { padding: .7rem 0; border-bottom: 1px solid var(--garis); }
+.kepala-batch { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
+.angka-batch { margin: .25rem 0 0; }
+@media (max-width: 36rem) { .baris-status { grid-template-columns: 1fr; } }

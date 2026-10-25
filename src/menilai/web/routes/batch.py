@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from menilai import settings
+from menilai import operasi, settings
 from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
 from menilai.jejak import baca_log, format_baris, ringkas_event
 from menilai.operasi import RencanaGrade
@@ -29,7 +29,14 @@ def _halaman_batch(request: Request, status_code: int = 200, galat: str | None =
                    pilihan: dict | None = None):
     s = request.app.state
     bawaan = settings.muat(s.data_dir)
-    return s.render(request, "batch.html", status_code, batches=list(reversed(s.store.daftar_batch())),
+    job_terakhir: dict[int, dict] = {}
+    for j in s.store.daftar_job(500):  # terbaru dulu: simpan yang pertama per batch
+        if j.get("batch_id") is not None:
+            job_terakhir.setdefault(j["batch_id"], j)
+    ringkas = list(reversed(operasi.ringkas_status(s.store)))
+    for b in ringkas:
+        b["job"] = job_terakhir.get(b["id"])
+    return s.render(request, "batch.html", status_code, batches=ringkas,
                     rubrics=s.rubrics, model_default=bawaan.model or MODEL_DEFAULT, model_lain=MODEL_LAIN,
                     daftar_model=s.model_tersedia(), galat=galat, pilihan=pilihan or {}, bawaan=bawaan)
 

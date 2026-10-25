@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% set aktif = "sistem" %}
+{% block title %}Sistem{% endblock %}
+{% block isi %}
+<h1>Sistem</h1>
+<p class="redup">Yang dibutuhkan MENILAI agar bisa menilai di komputer ini.</p>
+<div class="bar-aksi">
+  <button type="button" data-segarkan hidden>Periksa ulang daftar model</button>
+  <span class="kecil redup" data-segarkan-status role="status"></span>
+</div>
+<dl class="status-sistem">
+  <div class="baris-status">
+    <dt>agy</dt>
+    <dd>
+    {% if not info.agy_terpasang %}
+      <p class="st st-gagal"><span aria-hidden="true">✕</span> agy belum terpasang</p>
+      <p class="kecil redup">Pasang Antigravity CLI sehingga perintah <code>agy</code> bisa dijalankan dari terminal, lalu muat ulang halaman ini.</p>
+    {% elif info.login_ok %}
+      <p class="st st-ok"><span aria-hidden="true">✓</span> terpasang dan sudah login{% if info.agy_versi %} <span class="redup">({{ info.agy_versi }})</span>{% endif %}</p>
+    {% else %}
+      <p class="st st-gagal"><span aria-hidden="true">✕</span> terpasang, tetapi belum login{% if info.agy_versi %} <span class="redup">({{ info.agy_versi }})</span>{% endif %}</p>
+      <p class="kecil redup">Belum login: jalankan <code>agy</code> sekali secara interaktif di terminal untuk login, lalu muat ulang halaman ini.</p>
+    {% endif %}
+    </dd>
+  </div>
+  <div class="baris-status">
+    <dt>Model agy</dt>
+    <dd>
+    {% if info.model %}
+      <ul class="daftar-model">{% for m in info.model %}<li><code>{{ m }}</code></li>{% endfor %}</ul>
+    {% else %}
+      <p class="st st-netral"><span aria-hidden="true">○</span> daftar model tidak tersedia</p>
+      <p class="kecil redup">Nama model bisa diketik manual saat membuat batch.</p>
+    {% endif %}
+    </dd>
+  </div>
+  <div class="baris-status">
+    <dt>PyMuPDF</dt>
+    <dd>{% if info.pymupdf %}<p class="st st-ok"><span aria-hidden="true">✓</span> versi {{ info.pymupdf }}</p>
+        {% else %}<p class="st st-gagal"><span aria-hidden="true">✕</span> tidak terbaca</p>{% endif %}</dd>
+  </div>
+  <div class="baris-status">
+    <dt>LibreOffice</dt>
+    <dd>{% if info.soffice %}<p class="st st-ok"><span aria-hidden="true">✓</span> <code>soffice</code> tersedia</p>
+        {% else %}<p class="st st-netral"><span aria-hidden="true">○</span> <code>soffice</code> tidak ditemukan</p>
+        <p class="kecil redup">Dibutuhkan untuk membaca laporan .docx. Laporan .pdf tetap bisa dinilai.</p>{% endif %}</dd>
+  </div>
+  <div class="baris-status">
+    <dt>Folder data</dt>
+    <dd><code class="path">{{ data_dir }}</code></dd>
+  </div>
+  <div class="baris-status">
+    <dt>Versi MENILAI</dt>
+    <dd>{{ versi }}</dd>
+  </div>
+</dl>
+
+<h2>Rubrik</h2>
+{% for r in rubrik %}
+<details class="rubrik-cek">
+  <summary>Modul {{ r.modul }} - {{ r.judul }}
+    <span class="kecil redup">total {{ '%g' % r.total }}</span>
+    {% if r.sumber_bobot == 'default' %}<span class="st st-netral kecil"><span aria-hidden="true">○</span> bobot default, belum disahkan rapat asisten</span>
+    {% else %}<span class="st st-ok kecil"><span aria-hidden="true">✓</span> bobot hasil rapat</span>{% endif %}</summary>
+  <table class="polos">
+    <tbody>
+    {% for bag in r.bagian %}
+      <tr class="bag-baris"><th colspan="2">{{ bag.judul }}</th><th class="angka">{{ '%g' % bag.bobot }}</th></tr>
+      {% for b in bag.butir %}<tr><td>{{ b.id }}</td><td>{{ b.judul }}</td><td class="angka">{{ '%g' % b.bobot }}</td></tr>{% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% else %}
+<p class="redup">Tidak ada rubrik yang dimuat.</p>
+{% endfor %}
+{% endblock %}
