@@ -66,11 +66,8 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
    dicek, status dan pesan batch (misalnya `2 laporan perlu perhatian: 1 sebagian,
    1 gagal-ingest`), serta laporan bermasalah.
 4. **Review.** Pilih salah satu:
-   - Web UI: `menilai serve [--port 8000]`, lalu buka `http://127.0.0.1:8000`. Tersedia
-     unggah laporan (dengan pilihan "Paksa modul"), tabel nilai berwarna per status, filter
-     "perlu dicek" dan "laporan bermasalah", urutan menurut kemiripan, serta halaman detail
-     dengan screenshot, kriteria, bukti, dan form override. Butir tanpa skor tidak bisa
-     disetujui sebelum skor override diisi.
+   - Web UI: `menilai serve [--port 8000]`, lalu buka `http://127.0.0.1:8000`. Lihat
+     [Alur Web UI](#alur-web-ui).
    - Terminal: `menilai review --modul N`. Tekan Enter untuk menerima, ketik angka untuk
      override, `s` untuk melewati, `q` untuk keluar.
 5. **Ekspor.** `menilai export --modul N --format csv|xlsx [--out FILE]`, atau tombol
@@ -95,6 +92,43 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
    Pemisah `;` juga diterima (otomatis dipakai bila baris header memuat `;` tetapi tidak
    memuat `,`). Dengan pemisah `;`, desimal koma bisa ditulis langsung (`7,5`). Dengan
    pemisah `,`, desimal koma harus diberi tanda kutip (`"7,5"`).
+
+## Alur Web UI
+
+**Halaman Batch (`/`).** Form "Nilai laporan baru": pilih modul, model, jumlah paralel
+(jobs), dan opsi "Paksa modul", lalu pilih atau seret berkas `.pdf`/`.docx` ke dropzone
+(daftar berkas terpilih bisa dihapus satuan sebelum dikirim). Daftar model diambil dari
+`agy` (sama dengan `menilai doctor`); pilih "Model lain…" untuk mengetik nama sendiri. Bila
+`agy` belum terpasang/login, daftar tidak tersedia dan nama model diketik manual. Seperti
+`grade`, unggahan menjalankan pemeriksaan awal ke `agy` dulu; bila ditolak, halaman form
+tampil lagi dengan pesan galat dan tidak ada batch yang dibuat.
+
+**Halaman batch (`/batch/ID`).**
+- Strip ringkasan: jumlah laporan, perlu dicek, bermasalah, dan error `agy` (dari log
+  batch). Selama batch berjalan strip menampilkan progres `N/M butir` dan memperbarui angka
+  error tiap 5 detik; halaman dimuat ulang sendiri saat selesai.
+- Filter: Semua, "Perlu dicek saja", "Laporan bermasalah", "Urut kemiripan". Kotak
+  pencarian (NIM, nama, berkas) menyaring baris di sisi klien di atas filter itu dan
+  membutuhkan JavaScript. Header tabel serta kolom NIM dan nama menempel saat menggulir.
+- Panel log (hanya bila batch punya log): ringkasan panggilan/cache/retry/galat/token/durasi
+  `agy`, 20 peringatan dan galat terakhir dengan tombol "Hanya error", dan tautan "Buka log
+  lengkap".
+
+**Halaman detail (`/laporan/ID`).**
+- Pintasan keyboard (tidak aktif saat mengetik di kolom isian): `j` butir berikutnya, `k`
+  butir sebelumnya, `n` laporan berikutnya.
+- Bilah aksi di bawah menempel dan memuat total (atau "belum lengkap" beserta total
+  sementara), jumlah butir perlu dicek dengan tautan "Butir perlu dicek berikutnya"
+  (berputar ke awal), serta tautan laporan sebelumnya/berikutnya.
+- Setiap flag disertai penjelasan singkat. Butir tanpa skor tidak bisa disetujui sebelum
+  skor override diisi.
+
+**Log batch dari Web UI.** Setiap batch yang dibuat dari Web UI menulis log di
+`<data-dir>/log/` (berkas yang sama dengan `grade`), dan jalurnya dicatat di database.
+Isinya tersedia sebagai JSON di `/batch/ID/log` (parameter `errors=1` dan `tail=N`,
+default 200, maksimum 1000); 404 bila batch belum punya log. Dari terminal lain, ikuti
+batch yang sedang berjalan dengan `menilai log --follow -v --data-dir <data>` (atau
+`--batch ID`).
 
 ## Log dan troubleshooting
 
@@ -145,6 +179,10 @@ menilai log --batch 3          # log run terbaru yang memproses batch 3
 menilai log --berkas data/log/grade-20261025-030405.jsonl
 menilai log --follow -v        # ikuti run yang sedang berjalan (dari terminal lain), Ctrl+C untuk keluar
 ```
+
+Catatan: tanpa `--berkas`/`--batch`, `--follow` mengikuti log **terbaru pada saat perintah
+itu dimulai**. Jalankan setelah `grade` (atau batch Web UI) mulai menulis log, kalau tidak
+yang diikuti adalah log run sebelumnya.
 
 Bila belum ada log, perintah keluar dengan kode 1. Langkah troubleshooting yang umum: bila
 run terasa macet, lihat apakah detak `agy_menunggu` masih muncul (agy masih bekerja) atau ada
