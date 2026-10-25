@@ -328,6 +328,8 @@ class Store:
         return rows[0] if rows else None
 
     def get_batch(self, batch_id: int) -> dict | None:
+        if not -(2**63) <= batch_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return None
         rows = self._all("SELECT * FROM batch WHERE id=?", (batch_id,))
         return rows[0] if rows else None
 
