@@ -1,6 +1,7 @@
 """Service layer: ingest -> sectioning -> penilaian paralel -> gabung -> simpan."""
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
@@ -62,6 +63,9 @@ def _kemiripan_maks(jawaban: dict[str, dict[str, JawabanButir]], rubrik: Rubrik)
     return hasil
 
 
+_LEWATI = object()  # penanda butir yang dilewati karena pembatalan
+
+
 def grade_folder(
     folder: Path,
     modul: int | None,
@@ -75,11 +79,14 @@ def grade_folder(
     batch_id: int | None = None,
     paksa_modul: bool = False,
     jejak: Jejak = JEJAK_KOSONG,
+    batal: threading.Event | None = None,
 ) -> int:
     """Nilai semua .pdf/.docx di ``folder``. ``paksa_modul``: nilai dengan rubrik ``modul``
     walau modul terdeteksi berbeda (dicatat "modul-dipaksa: ..." di alasan).
 
-    Di akhir, status batch ditulis 'selesai' dengan pesan ringkasan laporan bermasalah."""
+    Di akhir, status batch ditulis 'selesai' dengan pesan ringkasan laporan bermasalah.
+    Bila ``batal`` diset, butir yang belum dimulai dilewati, pekerjaan yang sedang berjalan
+    diselesaikan, dan status batch menjadi 'dibatalkan' (dapat dilanjutkan dengan --batch)."""
     folder, kerja = Path(folder), Path(kerja)
     files = sorted(p for p in folder.iterdir()
                    if p.is_file() and p.suffix.lower() in (".pdf", ".docx"))
@@ -236,7 +243,14 @@ def grade_folder(
     if progress:
         progress(0, total)
 
+    def dibatalkan() -> bool:
+        return batal is not None and batal.is_set()
+
+    dilewati = 0
+
     def kerjakan(b, jw, d):
+        if dibatalkan():
+            return None, _LEWATI
         konteks = f"{d.nim or '-'}/{b.id} {d.path.name}"
         req = PermintaanNilai(butir=b, teks=jw.teks, gambar=list(jw.gambar), model=model_efektif,
                               konteks=konteks)
@@ -249,11 +263,18 @@ def grade_folder(
 
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futs = {pool.submit(kerjakan, butir_by[bid], jw, d): (lid, d, bid, jw)
-                for lid, d, bid, jw in tugas}
+        futs = {}
+        for lid, d, bid, jw in tugas:
+            if dibatalkan():
+                dilewati += 1
+                continue
+            futs[pool.submit(kerjakan, butir_by[bid], jw, d)] = (lid, d, bid, jw)
         for f in as_completed(futs):
             lid, d, bid, jw = futs[f]
             hasil, err = f.result()
+            if err is _LEWATI:
+                dilewati += 1
+                continue
             simpan(lid, d, butir_by[bid], jw, hasil, err)
             done += 1
             if progress:
@@ -266,6 +287,11 @@ def grade_folder(
         ada = {r["butir_id"]: r["status"] for r in store.butir_laporan(lid)}
         if any(ada.get(b.id, "menunggu") == "menunggu" for b in rubrik.semua_butir()):
             store.simpan_laporan(batch_id, d.nim, d.nama, d.path.name, "sebagian", alasan_map[lid])
+    if dilewati:
+        ringkasan = f"dibatalkan; lanjutkan dengan --batch {batch_id}"
+        store.set_batch_status(batch_id, "dibatalkan", ringkasan)
+        jejak.catat("batch_selesai", "warn", batch=batch_id, ringkasan=ringkasan)
+        return batch_id
     ringkasan = ringkas_perhatian(store.laporan_batch(batch_id))
     store.set_batch_status(batch_id, "selesai", ringkasan)
     jejak.catat("batch_selesai", batch=batch_id, ringkasan=ringkasan)

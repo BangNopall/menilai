@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS batch (
     model TEXT NOT NULL,
     dibuat TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    jenis TEXT NOT NULL,
+    argumen TEXT NOT NULL DEFAULT '{}',
+    batch_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'berjalan',
+    pesan TEXT,
+    log_path TEXT,
+    dibuat TEXT NOT NULL,
+    selesai TEXT
+);
 CREATE TABLE IF NOT EXISTS laporan (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     batch_id INTEGER NOT NULL REFERENCES batch(id),
@@ -76,6 +87,14 @@ def _row(r: sqlite3.Row) -> dict:
     if "disetujui" in d:
         d["disetujui"] = bool(d["disetujui"])
     return d
+
+
+def _job(r: dict) -> dict:
+    try:
+        r["argumen"] = json.loads(r.get("argumen") or "{}")
+    except ValueError:
+        r["argumen"] = {}
+    return r
 
 
 class Store:
@@ -151,6 +170,37 @@ class Store:
                 teks = pesan(dict(r)) if callable(pesan) else pesan
                 c.execute("UPDATE batch SET status='terputus', pesan=? WHERE id=?", (teks, r["id"]))
             return len(rows)
+
+    def buat_job(self, jenis: str, argumen: dict, batch_id: int | None = None) -> int:
+        with self._tx() as c:
+            return c.execute(
+                "INSERT INTO job(jenis, argumen, batch_id, status, dibuat) VALUES (?,?,?,'berjalan',?)",
+                (jenis, json.dumps(argumen, ensure_ascii=False, default=str), batch_id, _now())).lastrowid
+
+    def set_job(self, job_id: int, status: str, pesan: str | None = None,
+                log_path: str | None = None) -> None:
+        """Ubah status/pesan job; ``log_path`` hanya ditimpa bila diberikan.
+        Status selain 'berjalan' mengisi waktu selesai."""
+        with self._tx() as c:
+            c.execute(
+                "UPDATE job SET status=?, pesan=?, log_path=COALESCE(?, log_path), "
+                "selesai=CASE WHEN ?='berjalan' THEN NULL ELSE ? END WHERE id=?",
+                (status, pesan, log_path, status, _now(), job_id))
+
+    def get_job(self, job_id: int) -> dict | None:
+        rows = self._all("SELECT * FROM job WHERE id=?", (job_id,))
+        return _job(rows[0]) if rows else None
+
+    def daftar_job(self, batas: int = 50) -> list[dict]:
+        """Job terbaru dulu."""
+        return [_job(r) for r in self._all("SELECT * FROM job ORDER BY id DESC LIMIT ?", (batas,))]
+
+    def tandai_job_terputus(self) -> int:
+        """Job yang tertinggal 'berjalan' dari proses sebelumnya -> 'terputus'."""
+        with self._tx() as c:
+            return c.execute(
+                "UPDATE job SET status='terputus', pesan='terputus: server berhenti', selesai=? "
+                "WHERE status='berjalan'", (_now(),)).rowcount
 
     def simpan_laporan(self, batch_id: int, nim: str | None, nama: str | None, file: str,
                        status: str, alasan: str | None = None) -> int:
