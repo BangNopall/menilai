@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
+
+from menilai.export import ringkas_laporan
+from menilai.web.umum import EKSTENSI_GAMBAR, PENJELASAN_FLAG, _bisa_float, perlu_dicek
+
+router = APIRouter()
+
+
+def _lap_rubrik(s, laporan_id: int):
+    lap = s.store.get_laporan(laporan_id)
+    if lap is None:
+        raise HTTPException(404, "laporan tidak ada")
+    batch = s.store.get_batch(lap["batch_id"])
+    rubrik = s.rubrics.get(batch["modul"])
+    if rubrik is None:
+        raise HTTPException(404, "rubrik tidak dimuat")
+    return lap, batch, rubrik
+
+
+@router.get("/laporan/{laporan_id}")
+def detail(request: Request, laporan_id: int):
+    s = request.app.state
+    store = s.store
+    lap, batch, rubrik = _lap_rubrik(s, laporan_id)
+    butir = {b["butir_id"]: b for b in store.butir_laporan(laporan_id)}
+    jawaban = store.jawaban_laporan(laporan_id)
+    item = []
+    for bag in rubrik.bagian:
+        for bt in bag.butir:
+            r = butir.get(bt.id)
+            desk = {k.id: k.deskripsi for k in bt.kriteria}
+            krit = [{**k, "deskripsi": desk.get(k.get("id"), "")} for k in (r["kriteria"] if r else [])]
+            item.append({"butir": bt, "bagian": bag.judul, "r": r, "krit": krit,
+                         "jawab": jawaban.get(bt.id), "perlu": perlu_dicek(r)})
+    perlu = [x["butir"].id for x in item if x["perlu"]]
+    ids = [x["id"] for x in store.laporan_batch(lap["batch_id"])]
+    i = ids.index(laporan_id)
+    return s.render(request, "detail.html", lap=lap, batch=batch, rubrik=rubrik, item=item,
+                    ringkas=ringkas_laporan(lap, butir, rubrik),
+                    prev_id=ids[i - 1] if i > 0 else None,
+                    next_id=ids[i + 1] if i + 1 < len(ids) else None,
+                    next_perlu=perlu[0] if perlu else None, jumlah_perlu=len(perlu),
+                    penjelasan_flag=PENJELASAN_FLAG,
+                    galat=request.query_params.get("galat"))
+
+
+def _butir_ada(s, laporan_id: int, butir_id: str):
+    lap, batch, rubrik = _lap_rubrik(s, laporan_id)
+    bt = next((b for b in rubrik.semua_butir() if b.id == butir_id), None)
+    row = next((b for b in s.store.butir_laporan(laporan_id) if b["butir_id"] == butir_id), None)
+    if bt is None or row is None:
+        raise HTTPException(404, "butir tidak ada")
+    return bt, row
+
+
+@router.post("/laporan/{laporan_id}/butir/{butir_id}")
+def override(request: Request, laporan_id: int, butir_id: str, skor: str = Form(""),
+             feedback: str = Form(""), disetujui: str = Form("")):
+    s = request.app.state
+    bt, row = _butir_ada(s, laporan_id, butir_id)
+    nilai = None
+    if skor.strip():
+        try:
+            nilai = _bisa_float(skor)
+        except ValueError:
+            raise HTTPException(400, "skor harus angka")
+        if not 0 <= nilai <= bt.bobot:
+            raise HTTPException(400, f"skor harus 0..{bt.bobot:g}")
+    if disetujui and nilai is None and row["skor_akhir"] is None:
+        raise HTTPException(400, "butir belum bernilai; isi skor override untuk menyetujui")
+    efektif = row["feedback_override"] if row["feedback_override"] is not None else row["feedback"]
+    fb = feedback.replace("\r\n", "\n")
+    fb_baru = fb if fb != (efektif or "") else None
+    s.store.set_override(laporan_id, butir_id, nilai, fb_baru, bool(disetujui))
+    return RedirectResponse(f"/laporan/{laporan_id}#b-{butir_id}", status_code=303)
+
+
+@router.post("/laporan/{laporan_id}/butir/{butir_id}/reset")
+def reset(request: Request, laporan_id: int, butir_id: str):
+    s = request.app.state
+    _butir_ada(s, laporan_id, butir_id)
+    s.store.hapus_override(laporan_id, butir_id)
+    return RedirectResponse(f"/laporan/{laporan_id}#b-{butir_id}", status_code=303)
+
+
+# ---- gambar (hanya di dalam kerja) ----
+@router.get("/gambar/{path:path}")
+def gambar(request: Request, path: str):
+    kerja = request.app.state.kerja
+    try:
+        dasar = kerja.resolve()
+        target = (dasar / path).resolve()
+        ok = target.is_relative_to(dasar) and target.is_file()
+    except (OSError, ValueError):
+        ok = False
+    if not ok or target.suffix.lower() not in EKSTENSI_GAMBAR:
+        raise HTTPException(404, "tidak ada")
+    return FileResponse(target, media_type=EKSTENSI_GAMBAR[target.suffix.lower()])
