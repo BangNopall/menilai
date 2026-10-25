@@ -320,7 +320,7 @@ def log_cmd(
         # cuplikan awal dan titik mulai mengikuti dari satu pembacaan yang sama: tanpa dobel
         isi = path.read_bytes()
         mulai = isi.rfind(b"\n") + 1
-        awal = [e for e in map(urai_baris, isi[:mulai].decode("utf-8", errors="replace").splitlines())
+        awal = [e for e in map(urai_baris, isi[:mulai].decode("utf-8", errors="replace").split("\n"))
                 if e is not None and (not errors or e.get("level") == "error")]
         for e in (awal[-tail:] if tail > 0 else []):
             cetak(e)

@@ -615,3 +615,19 @@ def test_log_terbaru_memilih_berkas_bersufiks_yang_lebih_akhir(tmp_path):
         _tulis_log(d / nama, [{"jenis": "ingest_ok", "berkas": nama}])
     assert cli._log_terbaru(d).name == "grade-20261025-010000-02.jsonl"
     assert cli._log_batch(d, 99) is None
+
+
+def test_log_follow_tail_tidak_memecah_event_pada_pemisah_unicode(tmp_path, monkeypatch):
+    p = tmp_path / "data" / "log" / "grade-20261025-030405.jsonl"
+    p.parent.mkdir(parents=True)
+    e = {"t": "2026-10-25T03:04:05.000+00:00", "level": "warn", "jenis": "agy_gagal",
+         "stderr_tail": "baris dua\x0btiga\x85empat"}
+    p.write_text(json.dumps(e, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def ikut(path, berhenti, *a, **kw):
+        return iter(())
+
+    monkeypatch.setattr(cli, "ikuti_log", ikut)
+    r = runner.invoke(cli.app, ["log", "--follow", "--tail", "5", "--data-dir", str(tmp_path / "data")])
+    assert r.exit_code == 0, r.output
+    assert r.stdout.count("agy_gagal") == 1
