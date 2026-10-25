@@ -20,6 +20,10 @@
 {% endfor %}
 </tbody></table>
 </div>
+<p class="kecil ekspor-modul"><strong>Ekspor batch terakhir per modul:</strong>
+{% for m in batches|map(attribute='modul')|unique|sort %}
+  Modul {{ m }} <a href="/ekspor/modul/{{ m }}.csv">CSV</a> <a href="/ekspor/modul/{{ m }}.xlsx">XLSX</a>{% if not loop.last %}; {% endif %}
+{% endfor %}</p>
 {% else %}
 <div class="kosong-ajakan">
   <p><strong>Belum ada batch.</strong> Unggah laporan di samping untuk mulai menilai.</p>
