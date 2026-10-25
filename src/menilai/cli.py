@@ -11,7 +11,7 @@ import typer
 
 from menilai.agy_runner import AgyPenilai, cek_agy
 from menilai.export import export_rows, tulis_csv, tulis_xlsx
-from menilai.jejak import Jejak, baca_log, format_baris, ikuti_log, urai_baris
+from menilai.jejak import TAMPIL_LIVE, Jejak, baca_log, format_baris, ikuti_log, urai_baris
 from menilai.penilai import AgyError, CachedPenilai
 from menilai.rubrik import RubrikTidakValid, muat_semua
 from menilai.service import grade_folder
@@ -64,10 +64,6 @@ def _store(data_dir: Path) -> Store:
 # --- live log -----------------------------------------------------------------
 
 # event info yang dicetak live secara default (warn/error selalu dicetak)
-TAMPIL_LIVE = frozenset({
-    "batch_mulai", "ingest_ok", "ingest_gagal", "segmentasi_selesai", "agy_mulai", "agy_selesai",
-    "cache_hit", "butir_selesai", "batch_selesai", "agy_menunggu",
-})
 TAMPIL_RINCI = TAMPIL_LIVE | {"cache_miss", "seg_cache_hit", "seg_cache_miss"}
 HAPUS_BARIS = "\r\x1b[K"
 

@@ -29,6 +29,42 @@ def _bersihkan(nilai):
     return nilai[:BATAS_KOLOM]
 
 
+def _hitungan_baru() -> dict:
+    return {"panggilan": 0, "cache_hit": 0, "retry": 0, "error": 0, "token": 0, "durasi_ms": 0}
+
+
+def _hitung_event(hitung: dict, event: dict) -> None:
+    jenis = event.get("jenis")
+    if jenis == "agy_selesai":
+        hitung["panggilan"] += 1
+        # agy_runner memancarkan `tokens`; `token` diterima juga
+        for kunci, sumber in (("token", ("tokens", "token")), ("durasi_ms", ("durasi_ms",))):
+            v = next((event[k] for k in sumber if k in event), None)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                hitung[kunci] += int(v)
+    elif jenis == "cache_hit":
+        hitung["cache_hit"] += 1
+    elif jenis == "agy_retry":
+        hitung["retry"] += 1
+    if event.get("level") == "error":
+        hitung["error"] += 1
+
+
+def ringkas_event(events) -> dict:
+    """Hitung ringkasan dari daftar event (aturan sama dengan Jejak.ringkasan)."""
+    hitung = _hitungan_baru()
+    for e in events:
+        _hitung_event(hitung, e)
+    return hitung
+
+
+# jenis event yang ditampilkan live (CLI dan server web); warn/error selalu ditampilkan
+TAMPIL_LIVE = frozenset({
+    "batch_mulai", "ingest_ok", "ingest_gagal", "segmentasi_selesai", "agy_mulai", "agy_selesai",
+    "cache_hit", "butir_selesai", "batch_selesai", "agy_menunggu",
+})
+
+
 class Jejak:
     def __init__(
         self,
@@ -45,7 +81,7 @@ class Jejak:
         self._jam = jam
         self._kunci = threading.Lock()
         self.path: Path | None = None
-        self._hitung = {"panggilan": 0, "cache_hit": 0, "retry": 0, "error": 0, "token": 0, "durasi_ms": 0}
+        self._hitung = _hitungan_baru()
 
     def catat(self, jenis: str, level: str = "info", **kolom) -> None:
         """Catat satu event. Tidak pernah raise; thread-safe."""
@@ -84,20 +120,7 @@ class Jejak:
                     pass
 
     def _hitung_event(self, event: dict) -> None:
-        jenis = event["jenis"]
-        if jenis == "agy_selesai":
-            self._hitung["panggilan"] += 1
-            # agy_runner memancarkan `tokens`; `token` diterima juga
-            for kunci, sumber in (("token", ("tokens", "token")), ("durasi_ms", ("durasi_ms",))):
-                v = next((event[k] for k in sumber if k in event), None)
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    self._hitung[kunci] += int(v)
-        elif jenis == "cache_hit":
-            self._hitung["cache_hit"] += 1
-        elif jenis == "agy_retry":
-            self._hitung["retry"] += 1
-        if event["level"] == "error":
-            self._hitung["error"] += 1
+        _hitung_event(self._hitung, event)
 
     def ringkasan(self) -> dict:
         with self._kunci:

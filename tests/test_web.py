@@ -549,3 +549,93 @@ def test_perintah_lanjut_memuat_model_dan_paksa_modul():
     cmd = perintah_lanjut({**b, "paksa": 0, "model": "m 1"})
     assert "--model 'm 1'" in cmd and "--paksa-modul" not in cmd
     assert "--model" not in perintah_lanjut({k: v for k, v in b.items() if k != "model"})
+
+
+# ---- log agy per batch ----
+def _tulis_log(ctx, events, nama="grade-20260101-000000.jsonl"):
+    import json
+    logd = ctx["kerja"].parent / "log"
+    logd.mkdir(exist_ok=True)
+    p = logd / nama
+    p.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+    ctx["st"].set_batch_log(ctx["bid"], str(p))
+    return p
+
+
+EVENTS = [
+    {"t": "2026-01-01T00:00:00+00:00", "level": "info", "jenis": "batch_mulai", "batch": 1},
+    {"t": "2026-01-01T00:00:01+00:00", "level": "info", "jenis": "agy_selesai", "tokens": 10, "durasi_ms": 5},
+    {"t": "2026-01-01T00:00:02+00:00", "level": "info", "jenis": "cache_hit"},
+    {"t": "2026-01-01T00:00:03+00:00", "level": "warn", "jenis": "agy_retry", "percobaan": 1},
+    {"t": "2026-01-01T00:00:04+00:00", "level": "error", "jenis": "butir_gagal", "pesan": "kuota"},
+]
+
+
+def test_rute_log_mengembalikan_event_batch(ctx):
+    _tulis_log(ctx, EVENTS)
+    r = ctx["client"].get(f"/batch/{ctx['bid']}/log")
+    assert r.status_code == 200
+    d = r.json()
+    assert len(d["event"]) == 5
+    assert d["ringkasan"]["panggilan"] == 1 and d["ringkasan"]["cache_hit"] == 1
+    assert d["ringkasan"]["retry"] == 1 and d["ringkasan"]["error"] == 1 and d["ringkasan"]["token"] == 10
+    e = ctx["client"].get(f"/batch/{ctx['bid']}/log?errors=1").json()
+    assert [x["jenis"] for x in e["event"]] == ["butir_gagal"]
+    t = ctx["client"].get(f"/batch/{ctx['bid']}/log?tail=2").json()
+    assert [x["jenis"] for x in t["event"]] == ["agy_retry", "butir_gagal"]
+
+
+def test_rute_log_404_untuk_batch_tanpa_log(ctx):
+    assert ctx["client"].get(f"/batch/{ctx['bid']}/log").status_code == 404
+    assert ctx["client"].get("/batch/9999/log").status_code == 404
+    ctx["st"].set_batch_log(ctx["bid"], str(ctx["kerja"].parent / "log" / "hilang.jsonl"))
+    assert ctx["client"].get(f"/batch/{ctx['bid']}/log").status_code == 404
+
+
+def test_rute_log_menolak_jalur_di_luar_log_dir(ctx):
+    luar = ctx["tmp"] / "rahasia.jsonl"
+    luar.write_text('{"level":"info","jenis":"x"}\n')
+    ctx["st"].set_batch_log(ctx["bid"], str(luar))
+    assert ctx["client"].get(f"/batch/{ctx['bid']}/log").status_code == 404
+
+
+def test_rute_log_id_non_numerik_422_bukan_500(ctx):
+    assert ctx["client"].get("/batch/abc/log").status_code == 422
+    _tulis_log(ctx, EVENTS)
+    for q in ("tail=0", "tail=1001", "tail=abc"):
+        assert ctx["client"].get(f"/batch/{ctx['bid']}/log?{q}").status_code == 422
+
+
+def test_panel_log_meng_escape_nama_berkas_berbahaya(ctx):
+    _tulis_log(ctx, EVENTS + [{"t": "2026-01-01T00:00:05+00:00", "level": "error", "jenis": "ingest_gagal",
+                               "berkas": "<script>alert(7)</script>.pdf", "alasan": "<b>x</b>"}])
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "panel-log" in t and "Buka log lengkap" in t and f"/batch/{ctx['bid']}/log" in t
+    assert "<script>alert(7)" not in t and "&lt;script&gt;alert(7)" in t
+
+
+def test_panel_log_tidak_ada_tanpa_log(ctx):
+    assert "panel-log" not in ctx["client"].get(f"/batch/{ctx['bid']}").text
+
+
+def test_unggahan_membuat_log_untuk_batch(ctx, rubrics):
+    ids = [b.id for b in rubrics[2].semua_butir()]
+    fake = FakePenilai({i: HasilAgy([], ["b"], 0.9, "f", 1) for i in ids})
+    fake.model = "fake-m"
+    got = {}
+
+    def factory(m, jejak=None):
+        got["jejak"] = jejak
+        return fake
+    app = create_app(ctx["st"], rubrics, ctx["kerja"], factory)
+    c = TestClient(app, base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "1"},
+               files=[("files", ("lap.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    assert got["jejak"] is not None
+    lp = ctx["st"].get_batch(bid)["log_path"]
+    assert lp and Path(lp).parent == ctx["kerja"].parent / "log" and Path(lp).exists()
+    d = c.get(f"/batch/{bid}/log").json()
+    assert any(e["jenis"] == "batch_mulai" for e in d["event"])

@@ -1,11 +1,13 @@
 """Web UI review (spec 5.8): FastAPI + Jinja2 + JS vanila, hanya 127.0.0.1, tanpa aset eksternal."""
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import re
 import shlex
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -14,13 +16,14 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.background import BackgroundTask
 
+from menilai.jejak import TAMPIL_LIVE, Jejak, baca_log, format_baris, ringkas_event
 from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
 from menilai.penilai import AgyError, Penilai
 from menilai.rubrik import Rubrik
@@ -91,9 +94,27 @@ def _bisa_float(s: str) -> float:
     return v
 
 
+def _cetak_event(e: dict) -> None:
+    """Baris live ke terminal server (gaya non-TTY seperti CLI: satu baris per event)."""
+    if e.get("level") not in ("warn", "error") and e.get("jenis") not in TAMPIL_LIVE:
+        return
+    print(format_baris(e), file=sys.stderr, flush=True)
+
+
+def _terima_jejak(factory) -> bool:
+    """True bila factory menerima argumen kedua (jejak); factory lama satu argumen tetap jalan."""
+    try:
+        params = inspect.signature(factory).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    posisi = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(posisi) >= 2 or any(p.kind == p.VAR_POSITIONAL for p in params)
+
+
 def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
-               penilai_factory: Callable[[str], Penilai]) -> FastAPI:
+               penilai_factory: Callable[..., Penilai], log_dir: Path | None = None) -> FastAPI:
     kerja = Path(kerja)
+    log_dir = Path(log_dir) if log_dir is not None else kerja.parent / "log"
     app = FastAPI(title="MENILAI", docs_url=None, redoc_url=None, openapi_url=None,
                   dependencies=[Depends(_cek_origin)])
 
@@ -125,11 +146,22 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         def cb(done: int, total: int):
             with kunci:
                 progres[bid].update(done=done, total=total)
+        # Jalur log dicatat ke DB pada event pertama (path Jejak sudah terisi saat tampil dipanggil);
+        # id batch sudah diketahui di sini, jadi tak perlu menunggu batch_mulai.
+        dicatat = []
+        jejak: Jejak | None = None
+
+        def tampil(e: dict):
+            _cetak_event(e)
+            if not dicatat and jejak is not None and jejak.path is not None:
+                dicatat.append(True)
+                store.set_batch_log(bid, str(jejak.path))
+        jejak = Jejak(log_dir, tampil=tampil)
         try:
-            penilai = penilai_factory(model)
+            penilai = penilai_factory(model, jejak) if _terima_jejak(penilai_factory) else penilai_factory(model)
             # grade_folder menulis status 'selesai' beserta ringkasan laporan bermasalah
             grade_folder(folder, modul, store, penilai, rubrics, kerja, model,
-                         jobs=jobs, progress=cb, batch_id=bid, paksa_modul=paksa)
+                         jobs=jobs, progress=cb, batch_id=bid, paksa_modul=paksa, jejak=jejak)
             with kunci:
                 progres[bid]["state"] = "selesai"
         except Exception as e:
@@ -179,6 +211,34 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         threading.Thread(target=_jalankan, args=(bid, folder, modul, model, jobs, bool(paksa_modul)),
                          daemon=True).start()
         return RedirectResponse(f"/batch/{bid}", status_code=303)
+
+    def _log_batch(batch: dict | None) -> Path | None:
+        """Berkas log batch dari kolom DB; None bila tak ada/di luar log_dir/bukan berkas."""
+        lp = (batch or {}).get("log_path")
+        if not lp:
+            return None
+        try:
+            p = Path(lp).resolve()
+            if p.is_relative_to(log_dir.resolve()) and p.is_file():
+                return p
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def _baca(p: Path, **kw) -> list[dict] | None:
+        try:
+            return baca_log(p, **kw)
+        except OSError:
+            return None
+
+    @app.get("/batch/{batch_id}/log")
+    def log_batch(batch_id: int, errors: int = 0, tail: int = Query(200, ge=1, le=1000)):
+        p = _log_batch(store.get_batch(batch_id))
+        semua = _baca(p) if p else None
+        if semua is None:
+            raise HTTPException(404, "log batch tidak ada")
+        event = [e for e in semua if e.get("level") == "error"] if errors else semua
+        return {"event": event[-tail:], "ringkasan": ringkas_event(semua)}
 
     @app.get("/batch/{batch_id}/progress")
     def progress(batch_id: int):
@@ -245,7 +305,14 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                    "masalah": sum(1 for b in baris if b["masalah"])}
         with kunci:
             p = dict(progres.get(batch_id) or {})
-        return render(request, "tabel.html", batch=batch, rubrik=rubrik, baris=baris,
+        log = None
+        lp = _log_batch(batch)
+        semua_log = _baca(lp) if lp else None
+        if semua_log is not None:
+            log = {"ringkasan": ringkas_event(semua_log),
+                   "masalah": [dict(e, baris=format_baris(e)) for e in semua_log
+                               if e.get("level") in ("warn", "error")][-20:]}
+        return render(request, "tabel.html", log=log, batch=batch, rubrik=rubrik, baris=baris,
                       filt={"perlu_dicek": perlu_dicek, "masalah": masalah, "urut": urut},
                       ringkas=ringkas, progres=p if p.get("state") == "berjalan" else None,
                       perintah=perintah_lanjut(batch, data_dir))

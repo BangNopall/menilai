@@ -19,6 +19,26 @@
   <span id="teks-progres">{{ progres.done }}/{{ progres.total }} butir</span>
 </div>
 {% endif %}
+{% if log %}
+<details class="panel-log">
+  <summary>Log agy: {{ log.ringkasan.panggilan }} panggilan, {{ log.ringkasan.cache_hit }} dari cache, {{ log.ringkasan.retry }} ulang, {{ log.ringkasan.error }} galat</summary>
+  <ul>
+    <li>Panggilan agy: {{ log.ringkasan.panggilan }}</li>
+    <li>Cache hit: {{ log.ringkasan.cache_hit }}</li>
+    <li>Percobaan ulang: {{ log.ringkasan.retry }}</li>
+    <li>Galat: {{ log.ringkasan.error }}</li>
+    <li>Token: {{ log.ringkasan.token }}</li>
+    <li>Durasi agy: {{ '%.1f'|format(log.ringkasan.durasi_ms / 1000) }} d</li>
+  </ul>
+  {% if log.masalah %}
+  <p class="kecil">{{ log.masalah|length }} peringatan/galat terakhir:</p>
+  <ul class="log-masalah">
+    {% for e in log.masalah %}<li><code>{{ e.baris }}</code></li>{% endfor %}
+  </ul>
+  {% else %}<p class="kecil">Tidak ada peringatan atau galat.</p>{% endif %}
+  <p><a href="/batch/{{ batch.id }}/log">Buka log lengkap</a></p>
+</details>
+{% endif %}
 <div class="filter">
   <a class="{{ 'aktif' if not (filt.perlu_dicek or filt.masalah or filt.urut) }}" href="/batch/{{ batch.id }}">Semua ({{ ringkas.laporan }})</a>
   <a class="{{ 'aktif' if filt.perlu_dicek }}" href="?perlu_dicek=1">Perlu dicek saja</a>
