@@ -300,3 +300,79 @@
   var awal = location.hash && document.getElementById(location.hash.slice(1));
   if (awal && butir.indexOf(awal) !== -1) awal.focus({ preventScroll: true });
 })();
+
+// Form aksi job (data-kirim-js): dikirim lewat fetch dengan header X-Menilai: 1, karena server
+// menolak POST pemicu job tanpa header itu (form lintas situs tidak bisa memasangnya).
+// Sukses -> pindah ke halaman tujuan redirect; galat HTML (form 400) -> halaman diganti;
+// galat JSON (409 dan lainnya) -> pesan di [data-galat-aksi] form itu.
+(function () {
+  if (!window.fetch || !window.FormData) return;
+  var tampilGalat = function (form, pesan) {
+    var el = form.querySelector("[data-galat-aksi]");
+    if (!el) { window.alert(pesan); return; }
+    el.textContent = pesan;
+    el.hidden = false;
+  };
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form || !form.matches || !form.matches("form[data-kirim-js]")) return;
+    e.preventDefault();
+    if (form.dataset.mengirim) return; // klik ganda: satu permintaan saja
+    form.dataset.mengirim = "1";
+    var tombol = Array.prototype.slice.call(form.querySelectorAll('button[type="submit"]'));
+    tombol.forEach(function (b) { b.disabled = true; });
+    var galat = form.querySelector("[data-galat-aksi]");
+    if (galat) galat.hidden = true;
+    var lepas = function () {
+      delete form.dataset.mengirim;
+      tombol.forEach(function (b) { b.disabled = false; });
+    };
+    fetch(form.action, {
+      method: "POST", body: new FormData(form), credentials: "same-origin",
+      headers: { "X-Menilai": "1", Accept: "text/html, application/json" }
+    }).then(function (res) {
+      if (res.ok) { location.assign(res.url); return; }
+      var jenis = res.headers.get("content-type") || "";
+      if (jenis.indexOf("text/html") === 0) {
+        return res.text().then(function (html) { document.open(); document.write(html); document.close(); });
+      }
+      return res.json().catch(function () { return {}; }).then(function (d) {
+        tampilGalat(form, (d && typeof d.detail === "string") ? d.detail : "Gagal (" + res.status + ").");
+        lepas();
+      });
+    }).catch(function () {
+      tampilGalat(form, "Server tidak bisa dihubungi.");
+      lepas();
+    });
+  });
+})();
+
+// Tab sumber laporan pada form batch: "Unggah" / "Folder di komputer ini".
+// Panel yang tidak aktif dinonaktifkan (fieldset disabled) agar isiannya tidak ikut terkirim.
+(function () {
+  var daftar = document.querySelector("[data-tab-sumber]");
+  if (!daftar) return;
+  var tab = Array.prototype.slice.call(daftar.querySelectorAll("[data-tab]"));
+  var pilih = function (nama, fokus) {
+    tab.forEach(function (t) {
+      var aktif = t.dataset.tab === nama;
+      t.setAttribute("aria-selected", aktif ? "true" : "false");
+      t.tabIndex = aktif ? 0 : -1;
+      var panel = document.getElementById(t.getAttribute("aria-controls"));
+      if (panel) { panel.hidden = !aktif; panel.disabled = !aktif; }
+      if (aktif && fokus) t.focus();
+    });
+  };
+  tab.forEach(function (t, i) {
+    t.addEventListener("click", function () { pilih(t.dataset.tab, false); });
+    t.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      var j = (i + (e.key === "ArrowRight" ? 1 : tab.length - 1)) % tab.length;
+      pilih(tab[j].dataset.tab, true);
+    });
+  });
+  daftar.hidden = false;
+  var awal = tab.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tab[0];
+  pilih(awal.dataset.tab, false);
+})();

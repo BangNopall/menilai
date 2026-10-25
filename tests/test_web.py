@@ -13,6 +13,7 @@ from menilai.store import Store
 from menilai.web import create_app, uvicorn_args
 
 ROOT = Path(__file__).resolve().parent.parent
+H = {"X-Menilai": "1"}  # POST /batch memulai job: wajib header (Task 6)
 
 
 @pytest.fixture
@@ -201,14 +202,14 @@ def test_export_xlsx(ctx):
 
 
 def test_upload_modul_tidak_dikenal_ditolak_400(ctx):
-    r = ctx["client"].post("/batch", data={"modul": "99", "model": "m", "jobs": "1"},
+    r = ctx["client"].post("/batch", headers=H, data={"modul": "99", "model": "m", "jobs": "1"},
                            files=[("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))])
     assert r.status_code == 400
     assert not (ctx["kerja"].parent / "uploads").exists()
 
 
 def test_upload_tanpa_file_valid_400(ctx):
-    r = ctx["client"].post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = ctx["client"].post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                            files=[("files", ("a.exe", b"x", "application/octet-stream"))])
     assert r.status_code == 400
 
@@ -228,7 +229,7 @@ def test_upload_menjalankan_batch_dan_progress(ctx, rubrics):
     fake.model = "fake-m"
     app = create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: fake)
     c = TestClient(app, base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "2"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "fake-m", "jobs": "2"},
                files=[("files", ("../../evil/lap.pdf", _pdf(), "application/pdf"))],
                follow_redirects=False)
     assert r.status_code == 303
@@ -253,7 +254,7 @@ def test_upload_ditolak_400_bila_pemeriksaan_agy_gagal(ctx, rubrics):
     app = create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: Tolak({}))
     c = TestClient(app, base_url="http://localhost")
     n = len(ctx["st"].daftar_batch())
-    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                files=[("files", ("a.pdf", _pdf(), "application/pdf"))])
     assert r.status_code == 400 and "conflicts with --effort=medium" in r.text
     assert len(ctx["st"].daftar_batch()) == n  # tidak ada batch/folder unggahan yang dibuat
@@ -265,7 +266,7 @@ def test_progress_melaporkan_gagal_bila_thread_error(ctx, rubrics):
         raise RuntimeError("boom-penilai")
     app = create_app(ctx["st"], rubrics, ctx["kerja"], factory)
     c = TestClient(app, base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                files=[("files", ("a.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
     with c.stream("GET", f"/batch/{bid}/progress") as s:
@@ -371,7 +372,7 @@ def test_total_tidak_parsial(ctx):
 
 
 def test_model_diawali_minus_ditolak(ctx):
-    r = ctx["client"].post("/batch", data={"modul": "2", "model": "-x", "jobs": "1"},
+    r = ctx["client"].post("/batch", headers=H, data={"modul": "2", "model": "-x", "jobs": "1"},
                            files=[("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))])
     assert r.status_code == 400
 
@@ -394,7 +395,7 @@ def test_gagal_tersimpan_dan_tampil_setelah_create_app_baru(ctx, rubrics):
     def factory(m):
         raise RuntimeError("boom-persist")
     c = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], factory), base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                files=[("files", ("a.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
     with c.stream("GET", f"/batch/{bid}/progress") as s:
@@ -471,7 +472,7 @@ def test_form_upload_punya_paksa_modul_dan_dipakai(ctx, rubrics):
     fake = FakePenilai({b.id: HasilAgy([HasilKriteria(k.id, True, "") for k in b.kriteria], ["b"], 0.9, "f", 1)
                         for b in rubrics[2].semua_butir()})
     c = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: fake), base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1", "paksa_modul": "on"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1", "paksa_modul": "on"},
                files=[("files", ("255150301111009_a.pdf", _pdf(5), "application/pdf"))],
                follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
@@ -484,7 +485,7 @@ def test_form_upload_punya_paksa_modul_dan_dipakai(ctx, rubrics):
 def test_batch_selesai_menampilkan_pesan_laporan_bermasalah(ctx, rubrics):
     c = TestClient(create_app(ctx["st"], rubrics, ctx["kerja"], lambda m: FakePenilai({})),
                    base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "m", "jobs": "1"},
                files=[("files", ("255150301111009_a.pdf", _pdf(5), "application/pdf"))],
                follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
@@ -630,7 +631,7 @@ def test_unggahan_membuat_log_untuk_batch(ctx, rubrics):
         return fake
     app = create_app(ctx["st"], rubrics, ctx["kerja"], factory)
     c = TestClient(app, base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "fake-m", "jobs": "1"},
                files=[("files", ("lap.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
     with c.stream("GET", f"/batch/{bid}/progress") as s:
@@ -658,7 +659,7 @@ def test_log_path_dicoba_ulang_bila_tulis_db_pertama_gagal(ctx, rubrics):
     st.set_batch_log = rewel
     app = create_app(st, rubrics, ctx["kerja"], lambda m, jejak=None: fake)
     c = TestClient(app, base_url="http://localhost")
-    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "1"},
+    r = c.post("/batch", headers=H, data={"modul": "2", "model": "fake-m", "jobs": "1"},
                files=[("files", ("lap.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
     bid = int(r.headers["location"].rsplit("/", 1)[1])
     with c.stream("GET", f"/batch/{bid}/progress") as s:

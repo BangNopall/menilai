@@ -484,10 +484,14 @@ def serve(
     store = _store(data_dir)
     versi = hashlib.sha256("".join(r.versi() for _, r in sorted(semua.items())).encode()).hexdigest()
 
-    def factory(model: str, jejak: Jejak | None = None):
+    bawaan_timeout = timeout
+
+    def factory(model: str, jejak: Jejak | None = None, timeout: float | None = None):
+        """``timeout``: batas per batch dari form web; None -> nilai --timeout serve."""
+        t = bawaan_timeout if timeout is None else timeout
         if jejak is None:
-            return CachedPenilai(AgyPenilai(model=model, timeout=timeout), data_dir / "cache", versi)
-        return CachedPenilai(AgyPenilai(model=model, jejak=jejak, timeout=timeout), data_dir / "cache", versi, jejak=jejak)
+            return CachedPenilai(AgyPenilai(model=model, timeout=t), data_dir / "cache", versi)
+        return CachedPenilai(AgyPenilai(model=model, jejak=jejak, timeout=t), data_dir / "cache", versi, jejak=jejak)
 
     web = create_app(store, semua, data_dir / "kerja", factory,
                      daftar_model=lambda: cek_agy()["model"])
