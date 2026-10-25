@@ -349,3 +349,8 @@ def test_bilah_tinjau_tidak_menutupi_fokus():
     css = CSS.read_text(encoding="utf-8")
     assert re.search(r"\.bilah-tinjau\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0", css)
     assert re.search(r"scroll-padding-bottom", css), "fokus/lompatan tidak boleh tertutup bilah bawah"
+
+
+def test_base_html_punya_ikon_data_uri_agar_tak_ada_404_favicon():
+    base = (ROOT / "src" / "menilai" / "web" / "templates" / "base.html").read_text(encoding="utf-8")
+    assert '<link rel="icon" href="data:,">' in base

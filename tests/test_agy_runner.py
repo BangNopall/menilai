@@ -655,7 +655,7 @@ def test_panggilan_cepat_tidak_memancarkan_detak(butir):
 
 def test_thread_detak_berhenti_setelah_panggilan_raise(butir):
     j = _Rekam()
-    awal = threading.active_count()
+    awal = set(threading.enumerate())
 
     def meledak(argv, **kw):
         time.sleep(0.15)
@@ -663,7 +663,7 @@ def test_thread_detak_berhenti_setelah_panggilan_raise(butir):
 
     with pytest.raises(AgyError):
         _pj(meledak, j, detak_s=0.05, retries=0).nilai(_req(butir))
-    assert threading.active_count() == awal
+    assert set(threading.enumerate()) <= awal  # tak ada thread baru yang tersisa
 
 
 # --- privasi: keluaran model tidak boleh bocor ke event log -----------------
