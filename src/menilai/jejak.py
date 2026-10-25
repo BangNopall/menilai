@@ -287,6 +287,10 @@ def _detail(e: dict) -> str:
         return f"{g('pesan')}"
     if j == "batch_selesai":
         return f"batch {g('batch')}: {g('ringkasan')}"
+    if j == "konsol_mulai":
+        return f"perintah {g('perintah')}"
+    if j in ("konsol_keluaran", "konsol_selesai"):
+        return f"{g('pesan') or ''}"
     sisa = [f"{k}={v}" for k, v in e.items() if k not in _KERANGKA and k not in _RINCI]
     return " ".join(sisa)
 
