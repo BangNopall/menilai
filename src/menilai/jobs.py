@@ -13,6 +13,10 @@ class JobBentrok(Exception):
     """Sudah ada job berjalan untuk batch yang sama."""
 
 
+class JobDibatalkan(Exception):
+    """Dilempar fungsi job bila pembatalan benar-benar menghentikan pekerjaan (pesan = ringkasan)."""
+
+
 class JobManager:
     def __init__(self, store: Store, log_dir: Path):
         self.store = store
@@ -37,6 +41,10 @@ class JobManager:
             if jenis != "grade":  # grade memakai penamaan bawaan Jejak (grade-<stempel>.jsonl)
                 self.log_dir.mkdir(parents=True, exist_ok=True)
                 jejak.path = self.log_dir / f"job-{job_id}.jsonl"
+                jejak.path.touch()
+            else:
+                jejak.klaim_berkas_awal()
+            if jejak.path is not None:  # path diketahui dan tersimpan sebelum job mulai berjalan
                 self.store.set_job(job_id, "berjalan", None, str(jejak.path))
             threading.Thread(target=self._jalankan, args=(job_id, fungsi, jejak, batal),
                              name=f"job-{job_id}", daemon=True).start()
@@ -54,15 +62,20 @@ class JobManager:
         status, pesan = "selesai", None
         try:
             pesan = fungsi(jejak, batal)
+        except JobDibatalkan as e:
+            status, pesan = "dibatalkan", str(e) or None
         except BaseException as e:  # job apa pun tidak boleh mematikan manager
             status, pesan = "gagal", str(e) or type(e).__name__
-        if status == "selesai" and batal.is_set():
-            status = "dibatalkan"
         log = str(jejak.path) if jejak.path is not None else None
         try:
-            self.store.set_job(job_id, status, pesan, log)
-        except Exception:
-            pass
+            for percobaan in (1, 2):
+                try:
+                    self.store.set_job(job_id, status, pesan, log)
+                    break
+                except Exception as e:
+                    if percobaan == 2:
+                        jejak.catat("job_status_gagal_disimpan", "warn", job=job_id,
+                                    status=status, pesan=str(e) or type(e).__name__)
         finally:
             with self._kunci:
                 self._aktif.pop(job_id, None)

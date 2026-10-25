@@ -626,3 +626,27 @@ def test_grade_folder_batal_menghentikan_butir_baru(tmp_path, store, rubrics):
     b = store.get_batch(bid)
     assert b["status"] == "dibatalkan"
     assert b["pesan"] == f"dibatalkan; lanjutkan dengan --batch {bid}"
+
+
+def test_grade_folder_batal_di_tengah_jalan(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    batal = threading.Event()
+    asli = _fake(rubrics[2])
+
+    class PenilaiBatal(FakePenilai):
+        def nilai(self, req):
+            hasil = super().nilai(req)
+            batal.set()  # batal diminta saat butir pertama sedang dikerjakan
+            return hasil
+
+    fake = PenilaiBatal(asli.hasil)
+    grade_folder(d, 2, store, fake, rubrics, tmp_path / "kerja", "m", jobs=1, batal=batal)
+    assert len(fake.panggilan) == 1
+    bid = store.batch_terakhir(2)
+    b = store.get_batch(bid)
+    assert b["status"] == "dibatalkan" and b["pesan"] == f"dibatalkan; lanjutkan dengan --batch {bid}"
+    lap = store.laporan_batch(bid)[0]
+    disimpan = {r["butir_id"] for r in store.butir_laporan(lap["id"])}
+    assert fake.panggilan[0].butir.id in disimpan
