@@ -25,20 +25,23 @@ class LaporanKalibrasi:
     butir_tidak_ada: list[str] = field(default_factory=list)
     nim_tanpa_pasangan: list[str] = field(default_factory=list)
     nim_ganda_batch: list[str] = field(default_factory=list)
+    total_gold: list[dict] = field(default_factory=list)
+    mae_total_gold: float | None = None
+    total_tidak_lengkap: list[str] = field(default_factory=list)
 
 
 MIN_SAMPEL_SARAN = 3
 _HINT_FORMAT = "file gold harus CSV UTF-8 dengan pemisah ',' atau ';'; simpan ulang sebagai CSV UTF-8"
 
 
-def _baca_gold(gold_csv: Path, butir_ids: set[str]) -> dict[str, dict[str, float]]:
+def _baca_gold(gold_csv: Path, butir_ids: set[str]) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
     try:
         return _baca_gold_(gold_csv, butir_ids)
     except (csv.Error, UnicodeDecodeError) as e:
         raise ValueError(f"{_HINT_FORMAT} ({e})") from None
 
 
-def _baca_gold_(gold_csv: Path, butir_ids: set[str]) -> dict[str, dict[str, float]]:
+def _baca_gold_(gold_csv: Path, butir_ids: set[str]) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
     with open(gold_csv, newline="", encoding="utf-8-sig") as f:
         teks = f.read()
     baris_pertama = teks.splitlines()[0] if teks.strip() else ""
@@ -49,9 +52,10 @@ def _baca_gold_(gold_csv: Path, butir_ids: set[str]) -> dict[str, dict[str, floa
         raise ValueError("Kolom pertama CSV gold harus 'nim' (pemisah ',' atau ';', encoding UTF-8)")
     kolom = [h.strip() for h in header[1:]]
     for k in kolom:
-        if k not in butir_ids:
+        if k != "total" and k not in butir_ids:
             raise ValueError(f"Kolom butir tidak dikenal di rubrik: {k}")
     gold: dict[str, dict[str, float]] = {}
+    total: dict[str, float] = {}
     for no, row in enumerate(rd, start=2):
         if not any(c.strip() for c in row):
             continue
@@ -72,9 +76,12 @@ def _baca_gold_(gold_csv: Path, butir_ids: set[str]) -> dict[str, dict[str, floa
                 raise ValueError(f"Skor bukan angka di baris {no}, kolom {k}: {sel!r}") from None
             if not math.isfinite(v):
                 raise ValueError(f"Skor tidak berhingga di baris {no}, kolom {k}: {sel!r}")
-            skor[k] = v
+            if k == "total":
+                total[nim] = v
+            else:
+                skor[k] = v
         gold[nim] = skor
-    return gold
+    return gold, total
 
 
 def _saran(pasangan: list[tuple[float | None, float, float]]) -> float | None:
@@ -95,7 +102,7 @@ def _saran(pasangan: list[tuple[float | None, float, float]]) -> float | None:
 
 def bandingkan(gold_csv: Path, store: Store, batch_id: int, rubrik: Rubrik) -> LaporanKalibrasi:
     bobot = {b.id: b.bobot for b in rubrik.semua_butir()}
-    gold = _baca_gold(Path(gold_csv), set(bobot))
+    gold, gold_total = _baca_gold(Path(gold_csv), set(bobot))
 
     per_nim: dict[str, dict[str, dict]] = {}
     jumlah: dict[str, int] = {}
@@ -119,9 +126,22 @@ def bandingkan(gold_csv: Path, store: Store, batch_id: int, rubrik: Rubrik) -> L
     butir_tidak_ada: list[str] = []
     tanpa_pasangan: list[str] = []
     galat_total: list[float] = []
+    total_rows: list[dict] = []
+    total_tidak_lengkap: list[str] = []
 
     for nim, skor in gold.items():
         if nim not in per_nim:
+            continue
+        if nim in gold_total:
+            butir_nim = per_nim[nim]
+            nilai = [b["skor_otomatis"] for b in butir_nim.values()]
+            if len(nilai) < len(bobot) or any(v is None for v in nilai):
+                total_tidak_lengkap.append(nim)
+            else:
+                sistem = float(sum(nilai))
+                total_rows.append({"nim": nim, "gold": gold_total[nim], "sistem": sistem,
+                                   "selisih": sistem - gold_total[nim]})
+        if not skor:
             continue
         sum_gold = sum_auto = 0.0
         ada = False
@@ -155,4 +175,8 @@ def bandingkan(gold_csv: Path, store: Store, batch_id: int, rubrik: Rubrik) -> L
         butir_tidak_ada=butir_tidak_ada,
         nim_tanpa_pasangan=tanpa_pasangan,
         nim_ganda_batch=nim_ganda,
+        total_gold=total_rows,
+        mae_total_gold=(sum(abs(r["selisih"]) for r in total_rows) / len(total_rows)
+                        if total_rows else None),
+        total_tidak_lengkap=total_tidak_lengkap,
     )
