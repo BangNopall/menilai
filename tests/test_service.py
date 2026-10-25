@@ -382,6 +382,18 @@ def test_grade_folder_menyimpan_jawaban_untuk_ui(rubrics, store, tmp_path):
             assert not Path(g).is_absolute() and (kerja / g).is_file()
 
 
+def test_service_meneruskan_halaman_ke_store(rubrics, store, tmp_path):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    bid = grade_folder(d, 2, store, _fake(rubrics[2]), rubrics, tmp_path / "kerja", "m", jobs=1)
+    lid = store.laporan_batch(bid)[0]["id"]
+    j = store.jawaban_laporan(lid)
+    hal = [v["halaman"] for k, v in sorted(j.items()) if v["terpetakan"]]
+    assert hal and all(isinstance(h, int) and h >= 1 for h in hal)
+    assert len(set(hal)) > 1  # jawaban tersebar di beberapa halaman
+
+
 # --- final fix wave: C1/I1 lengkap & total_sementara, I2/I3/I4/I7, M-sel -------------
 
 class FbM4:

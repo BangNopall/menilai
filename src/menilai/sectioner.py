@@ -54,6 +54,7 @@ class JawabanButir:
     gambar: list[Path] = field(default_factory=list)
     terpetakan: bool = True
     sumber: str = "heading"   # "heading" | "agy" (dipetakan oleh fallback segmentasi agy)
+    halaman: int | None = None   # halaman blok teks/gambar pertama pada butir (untuk penampil PDF)
 
 
 def jawaban_dari_peta(dok: Dokumen, rubrik: Rubrik,
@@ -63,13 +64,18 @@ def jawaban_dari_peta(dok: Dokumen, rubrik: Rubrik,
     for b in rubrik.semua_butir():
         teks: list[str] = []
         gambar: list[Path] = []
+        hal: int | None = None
         for i in peta.get(b.id, []):
             blk = dok.blok[i]
             if blk.jenis == "teks" and (blk.teks or "").strip():
                 teks.append(blk.teks.strip())
             elif blk.jenis == "gambar" and blk.gambar is not None:
                 gambar.append(blk.gambar)
-        hasil[b.id] = JawabanButir(b.id, "\n".join(teks), gambar, bool(teks or gambar))
+            else:
+                continue
+            if hal is None:
+                hal = blk.halaman
+        hasil[b.id] = JawabanButir(b.id, "\n".join(teks), gambar, bool(teks or gambar), halaman=hal)
     return hasil
 
 
@@ -161,17 +167,22 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
     ada_jawab: set[str] = set()
     terakhir: str | None = None
     gambar: dict[str, list[Path]] = {}
+    hal_jawab: dict[str, int] = {}   # halaman blok pertama (jawaban/gambar) per butir
+    hal_pra: dict[str, int] = {}     # halaman blok pertama soal/instruksi (dipakai bila tanpa "Jawab:")
+    hal_kini = 0                     # halaman blok yang sedang diproses
 
     prefix: str | None = None
     kunci: str | None = None     # butir aktif
     dari_soal = False            # kunci berasal dari heading "Soal N"
     wilayah_jawab = False        # sedang di area jawaban (setelah "Jawab:")
-    tertunda: list[Path] = []    # gambar di bawah nomor tak terpetakan
+    tertunda: list[tuple[Path, int]] = []    # (gambar, halaman) di bawah nomor tak terpetakan
 
     def tutup():
         nonlocal tertunda
         if tertunda and terakhir is not None:
-            gambar[terakhir].extend(tertunda)
+            for g, h in tertunda:
+                gambar[terakhir].append(g)
+                hal_jawab.setdefault(terakhir, h)
         tertunda = []
 
     def mulai(k: str):
@@ -181,7 +192,9 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
         teks.setdefault(k, [])
         gambar.setdefault(k, [])
         if tertunda:
-            gambar[k].extend(tertunda)
+            for g, h in tertunda:
+                gambar[k].append(g)
+                hal_jawab.setdefault(k, h)
             tertunda = []
 
     def proses(t: str):
@@ -216,9 +229,11 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
             if kunci:
                 if dari_soal and kunci not in ada_jawab:
                     pra[kunci] = []  # soal/instruksi yang diulang bukan jawaban
+                    hal_pra.pop(kunci, None)
                 ada_jawab.add(kunci)
                 if sisa:
                     teks[kunci].append(sisa)
+                    hal_jawab.setdefault(kunci, hal_kini)
             return
         m = _RE_NOMOR.match(pertama)
         if m and wilayah_jawab and not dari_soal:
@@ -227,20 +242,25 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
             if kunci:
                 mulai(kunci)
                 teks[kunci].append(t)
+                hal_jawab.setdefault(kunci, hal_kini)
             return
         if kunci and wilayah_jawab:
             teks[kunci].append(t)
+            hal_jawab.setdefault(kunci, hal_kini)
         elif kunci and dari_soal:
             pra[kunci].append(t)
+            hal_pra.setdefault(kunci, hal_kini)
 
     for b in dok.blok:
+        hal_kini = b.halaman
         if b.jenis == "gambar":
             if prefix is None or b.gambar is None:
                 continue
             if kunci is not None:
                 gambar[kunci].append(b.gambar)
+                hal_jawab.setdefault(kunci, b.halaman)
             else:
-                tertunda.append(b.gambar)
+                tertunda.append((b.gambar, b.halaman))
             continue
         t0 = (b.teks or "").strip()
         if not t0 or _RE_HEADER.match(t0) or nomor_halaman(b):
@@ -250,11 +270,15 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
     tutup()
 
     for k, ts in teks.items():
-        if k not in ada_jawab:
+        pakai_pra = k not in ada_jawab
+        if pakai_pra:
             ts = pra.get(k, []) + ts
         gs = gambar.get(k, [])
         if ts or gs:
-            hasil[k] = JawabanButir(k, "\n".join(ts).strip(), gs, True)
+            kand = [h for h in (hal_pra.get(k) if pakai_pra and pra.get(k) else None, hal_jawab.get(k))
+                    if h is not None]
+            hasil[k] = JawabanButir(k, "\n".join(ts).strip(), gs, True,
+                                    halaman=min(kand) if kand else None)
     return hasil
 
 
