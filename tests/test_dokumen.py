@@ -85,3 +85,44 @@ def test_bukan_pdf_ditolak(tmp_path):
     (folder / "g.png").write_bytes(b"\x89PNG")
     r = c.get(f"/dokumen/{lid}.pdf")
     assert r.status_code == 404 and "alasan" in r.json()
+
+
+def test_id_raksasa_404_bukan_500(tmp_path):
+    c, *_ = _app(tmp_path, "a.pdf")
+    r = c.get("/dokumen/99999999999999999999.pdf")
+    assert r.status_code == 404 and "alasan" in r.json()
+    assert c.get("/laporan/99999999999999999999").status_code == 404
+
+
+def test_nama_dengan_dua_titik_di_tengah_dilayani(tmp_path):
+    c, folder, _, lid, _ = _app(tmp_path, "laporan..final.pdf")
+    pdf_modul2(folder / "laporan..final.pdf")
+    assert c.get(f"/dokumen/{lid}.pdf").status_code == 200
+
+
+def test_docx_konversi_mendukung_range(tmp_path):
+    c, folder, kerja, lid, _ = _app(tmp_path, "b.docx")
+    pdf = pdf_konversi(folder / "b.docx", kerja)
+    pdf.parent.mkdir(parents=True)
+    pdf_modul2(pdf)
+    r = c.get(f"/dokumen/{lid}.pdf", headers={"Range": "bytes=0-49"})
+    assert r.status_code == 206 and len(r.content) == 50
+
+
+def test_folder_kosong_none(tmp_path):
+    assert berkas_pdf({"file": "a.pdf"}, {"folder": None}, tmp_path) is None
+
+
+def test_berkas_hilang_setelah_cek_tetap_404(tmp_path, monkeypatch):
+    c, folder, _, lid, _ = _app(tmp_path, "a.pdf")
+    pdf_modul2(folder / "a.pdf")
+    import menilai.web.routes.dokumen as rd
+    asli = rd.cari_pdf
+
+    def hapus_dulu(*a):
+        p, al = asli(*a)
+        p.unlink()
+        return p, al
+    monkeypatch.setattr(rd, "cari_pdf", hapus_dulu)
+    r = c.get(f"/dokumen/{lid}.pdf")
+    assert r.status_code == 404 and "alasan" in r.json()

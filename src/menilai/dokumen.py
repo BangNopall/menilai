@@ -21,7 +21,7 @@ def _aman(p: Path, akar: Path) -> bool:
 def cari_pdf(laporan: dict, batch: dict, kerja: Path) -> tuple[Path | None, str]:
     """(path, "") bila ada dan aman; (None, alasan) bila tidak."""
     nama = str(laporan.get("file") or "")
-    if not nama or "\x00" in nama or "/" in nama or "\\" in nama or nama in (".", "..") or ".." in nama:
+    if not nama or "\x00" in nama or "/" in nama or "\\" in nama or nama in (".", ".."):
         return None, ALASAN_TIDAK_AMAN
     folder = str(batch.get("folder") or "")
     if not folder:
