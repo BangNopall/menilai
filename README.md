@@ -205,7 +205,7 @@ Gunakan `--data-dir` atau variabel lingkungan `MENILAI_DATA` untuk mengubahnya. 
 | `data/uploads/` | Laporan yang diunggah lewat Web UI (satu subfolder per unggahan) |
 | `data/cache/` | Cache hasil `agy` per butir dan cache segmentasi (`seg-*.json`) |
 | `data/export/` | Hasil `menilai export` bila `--out` tidak diberikan |
-| `data/log/` | Log proses `agy` per run `grade` (`grade-YYYYMMDD-HHMMSS.jsonl`, waktu UTC) |
+| `data/log/` | Log proses `agy` per run `grade` (`grade-YYYYMMDD-HHMMSS.jsonl`, waktu UTC; akhiran `-02`, `-03`, ... bila beberapa run dimulai pada detik yang sama) |
 
 Folder rubrik dicari dengan urutan berikut: `--rubrics` atau `MENILAI_RUBRICS`, lalu
 `./rubrics`, lalu folder `rubrics/` di repo MENILAI (untuk instalasi `pip install -e`). Bila

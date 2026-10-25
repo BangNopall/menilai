@@ -607,3 +607,11 @@ def test_serve_factory_menerima_jejak(tmp_path, r2dir, monkeypatch):
     assert ditangkap["f"]("m").inner.jejak is JEJAK_KOSONG
     monkeypatch.setattr(cli, "cek_agy", lambda: {"model": ["m1", "m2"]})
     assert ditangkap["kw"]["daftar_model"]() == ["m1", "m2"]
+
+
+def test_log_terbaru_memilih_berkas_bersufiks_yang_lebih_akhir(tmp_path):
+    d = tmp_path / "log"
+    for nama in ("grade-20261025-010000.jsonl", "grade-20261025-010000-02.jsonl"):
+        _tulis_log(d / nama, [{"jenis": "ingest_ok", "berkas": nama}])
+    assert cli._log_terbaru(d).name == "grade-20261025-010000-02.jsonl"
+    assert cli._log_batch(d, 99) is None

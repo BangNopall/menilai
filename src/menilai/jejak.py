@@ -107,8 +107,8 @@ class Jejak:
                 try:
                     if self.path is None:
                         stempel = datetime.fromtimestamp(sekarang, timezone.utc).strftime("%Y%m%d-%H%M%S")
-                        self.path = self._log_dir / f"grade-{stempel}.jsonl"
                         self._log_dir.mkdir(parents=True, exist_ok=True)
+                        self.path = self._klaim_berkas(stempel)
                     with open(self.path, "a", encoding="utf-8") as f:
                         f.write(json.dumps(event, ensure_ascii=False) + "\n")
                 except Exception:
@@ -118,6 +118,19 @@ class Jejak:
                     self._tampil(event)
                 except Exception:
                     pass
+
+    def _klaim_berkas(self, stempel: str) -> Path:
+        """Buat berkas log baru secara eksklusif; tambahkan -NN bila nama sudah dipakai run lain."""
+        n = 1
+        while True:
+            nama = f"grade-{stempel}.jsonl" if n == 1 else f"grade-{stempel}-{n:02d}.jsonl"
+            kandidat = self._log_dir / nama
+            try:
+                with open(kandidat, "x", encoding="utf-8"):
+                    pass
+                return kandidat
+            except FileExistsError:
+                n += 1
 
     def _hitung_event(self, event: dict) -> None:
         _hitung_event(self._hitung, event)

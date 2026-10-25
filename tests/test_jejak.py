@@ -204,3 +204,32 @@ def test_ringkasan_menghitung_tokens_dari_agy_selesai():
     j = Jejak()
     j.catat("agy_selesai", tokens=40, durasi_ms=10)
     assert j.ringkasan()["token"] == 40
+
+
+# ---- nama berkas unik per run ----
+def test_dua_jejak_di_detik_sama_mendapat_berkas_berbeda(tmp_path):
+    FIXED = 1_761_350_400.0
+    a = Jejak(tmp_path, jam=lambda: FIXED)
+    b = Jejak(tmp_path, jam=lambda: FIXED)
+    a.catat("satu")
+    b.catat("dua")
+    a.catat("tiga")
+    assert a.path != b.path and a.path.exists() and b.path.exists()
+    assert b.path.stem.endswith("-02")
+    assert [e["jenis"] for e in baca_log(a.path)] == ["satu", "tiga"]
+    assert [e["jenis"] for e in baca_log(b.path)] == ["dua"]
+    c = Jejak(tmp_path, jam=lambda: FIXED)
+    c.catat("x")
+    assert c.path.stem.endswith("-03")
+
+
+def test_path_tetap_none_bila_dir_gagal_dibuat_lalu_pulih(tmp_path):
+    rintangan = tmp_path / "rintangan"
+    rintangan.write_text("berkas, bukan folder")
+    j = Jejak(rintangan / "log", jam=lambda: 1_761_350_400.0)
+    j.catat("satu")
+    assert j.path is None
+    rintangan.unlink()
+    j.catat("dua")
+    assert j.path is not None and j.path.exists()
+    assert [e["jenis"] for e in baca_log(j.path)] == ["dua"]

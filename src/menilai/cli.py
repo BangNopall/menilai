@@ -255,7 +255,7 @@ def grade(
 
 def _log_terbaru(folder: Path) -> Path | None:
     # nama berkas memuat cap waktu UTC mulai run -> urutan nama = urutan mulai
-    semua = sorted(folder.glob("grade-*.jsonl"), key=lambda p: p.name) if folder.is_dir() else []
+    semua = sorted(folder.glob("grade-*.jsonl"), key=lambda p: p.stem) if folder.is_dir() else []
     return semua[-1] if semua else None
 
 
@@ -263,7 +263,7 @@ def _log_batch(folder: Path, batch_id: int) -> Path | None:
     """Run log (terbaru dulu) yang memuat event batch_mulai untuk batch ini."""
     if not folder.is_dir():
         return None
-    for p in sorted(folder.glob("grade-*.jsonl"), key=lambda p: p.name, reverse=True):
+    for p in sorted(folder.glob("grade-*.jsonl"), key=lambda p: p.stem, reverse=True):
         try:
             events = baca_log(p)
         except OSError:
