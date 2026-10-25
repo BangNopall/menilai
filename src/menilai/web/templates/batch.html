@@ -9,10 +9,14 @@
 {% if batches %}
 <div class="gulir">
 <table class="polos">
-<thead><tr><th>Batch</th><th>Modul</th><th>Model</th><th>Dibuat</th><th>Status</th></tr></thead>
+<thead><tr><th>Batch</th><th>Modul</th><th>Model</th><th>Dibuat</th><th class="angka">Laporan</th><th>Perlu dicek</th><th>Bermasalah</th><th>Status</th></tr></thead>
 <tbody>
 {% for b in batches %}
-<tr><td class="nowrap"><a href="/batch/{{ b.id }}">Batch {{ b.id }}</a></td><td class="nowrap">Modul {{ b.modul }}</td><td>{{ b.model }}</td><td class="nowrap">{{ b.dibuat }}</td><td>{% if b.status %}<span class="lencana" data-status="{{ b.status }}">{{ b.status }}</span>{% if b.pesan %} <span class="kecil alasan">{{ b.pesan }}</span>{% endif %}{% endif %}</td></tr>
+<tr data-batch="{{ b.id }}"><td class="nowrap"><a href="/batch/{{ b.id }}">Batch {{ b.id }}</a></td><td class="nowrap">Modul {{ b.modul }}</td><td>{{ b.model }}</td><td class="nowrap">{{ b.dibuat }}</td>
+<td class="angka nowrap">{{ b.n_laporan }} laporan</td>
+<td class="nowrap">{% if b.n_perlu %}<strong><span aria-hidden="true">⚑</span> {{ b.n_perlu }} perlu dicek</strong>{% else %}<span class="redup">0 perlu dicek</span>{% endif %}</td>
+<td class="nowrap">{% if b.bermasalah %}<strong><span aria-hidden="true">✕</span> {{ b.bermasalah|length }} bermasalah</strong>{% else %}<span class="redup">0 bermasalah</span>{% endif %}</td>
+<td>{% if b.status %}<span class="lencana" data-status="{{ b.status }}">{{ b.status }}</span>{% if b.pesan %} <span class="kecil alasan">{{ b.pesan }}</span>{% endif %}{% endif %}{% if b.job %} <span class="kecil redup">job {{ b.job.status }}</span>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table>
 </div>

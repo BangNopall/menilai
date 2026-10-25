@@ -385,3 +385,22 @@ window.Menilai.kirim = function (url, opsi) {
   var awal = tab.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tab[0];
   pilih(awal.dataset.tab, false);
 })();
+
+// Halaman Sistem: periksa ulang daftar model (POST bertajuk X-Menilai lewat Menilai.kirim).
+(function () {
+  var tombol = document.querySelector("[data-segarkan]");
+  if (!tombol) return;
+  var info = document.querySelector("[data-segarkan-status]");
+  tombol.hidden = false;
+  tombol.addEventListener("click", function () {
+    tombol.disabled = true;
+    if (info) info.textContent = "Memeriksa ulang...";
+    window.Menilai.kirim("/sistem/segarkan").then(function (r) {
+      if (!r.ok) throw new Error("gagal");
+      location.reload();
+    }).catch(function () {
+      tombol.disabled = false;
+      if (info) info.textContent = "Gagal memeriksa ulang. Coba lagi.";
+    });
+  });
+})();
