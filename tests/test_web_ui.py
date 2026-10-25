@@ -246,3 +246,46 @@ def test_galat_tipe_berkas_ditampilkan_di_form(client):
     r = client.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
                     files=[("files", ("a.exe", b"x", "application/octet-stream"))])
     assert r.status_code == 400 and 'role="alert"' in r.text and ".pdf" in r.text
+
+
+def test_daftar_model_lambat_tidak_memblokir_permintaan_lain(tmp_path):
+    import threading
+    mulai, lepas = threading.Event(), threading.Event()
+
+    def lambat():
+        mulai.set()
+        lepas.wait(5)
+        return ["m-lambat"]
+    c, _ = _c(tmp_path, daftar_model=lambat, jam=lambda: 1000.0)
+    hasil = {}
+    t = threading.Thread(target=lambda: hasil.update(r=c.get("/")))
+    t.start()
+    assert mulai.wait(5)
+    # permintaan kedua saat agy masih lambat: segera dilayani dengan fallback
+    sel = threading.Thread(target=lambda: hasil.update(r2=c.get("/")))
+    sel.start()
+    sel.join(2)
+    assert not sel.is_alive(), "permintaan kedua terblokir menunggu daftar_model"
+    assert hasil["r2"].status_code == 200 and 'name="model"' in hasil["r2"].text
+    assert "agy belum terpasang" in hasil["r2"].text
+    lepas.set()
+    t.join(5)
+    assert 'value="m-lambat"' in hasil["r"].text
+
+
+def test_kegagalan_daftar_model_dicache_pendek_lalu_dicoba_lagi(tmp_path):
+    waktu = [1000.0]
+    n = []
+
+    def daftar():
+        n.append(1)
+        if len(n) == 1:
+            raise RuntimeError("agy belum login")
+        return ["pulih-1"]
+    c, _ = _c(tmp_path, daftar_model=daftar, jam=lambda: waktu[0])
+    assert 'value="pulih-1"' not in c.get("/").text and len(n) == 1
+    waktu[0] += 9
+    assert 'value="pulih-1"' not in c.get("/").text and len(n) == 1  # masih dalam 10 s
+    waktu[0] += 2
+    t = c.get("/").text
+    assert len(n) == 2 and 'value="pulih-1"' in t and re.search(r'<select[^>]*name="model"', t)

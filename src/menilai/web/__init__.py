@@ -36,6 +36,7 @@ EKSTENSI_GAMBAR = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jp
 MODEL_DEFAULT = "gemini-3.8-flash-medium"
 MODEL_LAIN = "__lain__"  # nilai opsi "Model lain..." pada select model
 CACHE_MODEL_DETIK = 60
+CACHE_MODEL_GAGAL_DETIK = 10
 _MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\-]{0,79}$")
 HOST_OK = {"localhost", "127.0.0.1", "[::1]"}
 PESAN_TERPUTUS = "proses terhenti, lanjutkan dengan `{perintah}`"
@@ -141,21 +142,32 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
         return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
     # Daftar model agy di-cache sebentar supaya halaman tidak memanggil agy tiap dimuat.
-    cache_model: dict = {"sampai": None, "isi": []}
+    cache_model: dict = {"sampai": None, "isi": [], "menyegarkan": False}
     kunci_model = threading.Lock()
 
     def _model_tersedia() -> list[str]:
+        """Kunci hanya menjaga entri cache; daftar_model() (bisa puluhan detik) dipanggil di luar kunci.
+        Satu pemanggil menyegarkan, yang lain langsung memakai nilai lama (atau kosong = fallback)."""
         if daftar_model is None:
             return []
         with kunci_model:
             if cache_model["sampai"] is not None and jam() < cache_model["sampai"]:
                 return cache_model["isi"]
+            if cache_model["menyegarkan"]:
+                return cache_model["isi"]
+            cache_model["menyegarkan"] = True
+        try:
             try:
                 isi = [m for m in daftar_model() if isinstance(m, str) and _MODEL_OK.match(m)]
             except Exception:
                 isi = []
-            cache_model.update(sampai=jam() + CACHE_MODEL_DETIK, isi=isi)
-            return isi
+        finally:
+            with kunci_model:
+                cache_model["menyegarkan"] = False
+        with kunci_model:
+            # sukses 60 s; gagal/kosong hanya 10 s agar cepat pulih
+            cache_model.update(sampai=jam() + (CACHE_MODEL_DETIK if isi else CACHE_MODEL_GAGAL_DETIK), isi=isi)
+        return isi
 
     def _halaman_batch(request: Request, status_code: int = 200, galat: str | None = None,
                        pilihan: dict | None = None):
