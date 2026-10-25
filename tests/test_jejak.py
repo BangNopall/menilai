@@ -85,3 +85,13 @@ def test_catat_menerima_bytes_non_utf8_pada_kolom(tmp_path):
     j.catat("x", mentah=b"\xff\xfe abc", obj=object())
     e = _baris(j.path)[0]
     assert isinstance(e["mentah"], str) and isinstance(e["obj"], str)
+
+
+def test_jejak_kosong_tidak_mengumpulkan_hitungan():
+    for _ in range(3):
+        JEJAK_KOSONG.catat("agy_selesai", token=5, durasi_ms=10)
+    JEJAK_KOSONG.catat("lain", level="error")
+    assert JEJAK_KOSONG.ringkasan() == {
+        "panggilan": 0, "cache_hit": 0, "retry": 0, "error": 0, "token": 0, "durasi_ms": 0,
+    }
+    assert JEJAK_KOSONG.path is None

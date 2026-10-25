@@ -35,7 +35,11 @@ class Jejak:
         log_dir: Path | None = None,
         tampil: Callable[[dict], None] | None = None,
         jam: Callable[[], float] = time.time,
+        *,
+        nulo: bool = False,
     ):
+        # nulo: instance no-op bersama (tanpa hitungan, tanpa kunci, tanpa berkas/sink).
+        self._nulo = nulo
         self._log_dir = Path(log_dir) if log_dir is not None else None
         self._tampil = tampil
         self._jam = jam
@@ -45,6 +49,8 @@ class Jejak:
 
     def catat(self, jenis: str, level: str = "info", **kolom) -> None:
         """Catat satu event. Tidak pernah raise; thread-safe."""
+        if self._nulo:
+            return
         try:
             self._catat(jenis, level, kolom)
         except Exception:
@@ -119,4 +125,4 @@ def baca_log(path: Path, hanya_error: bool = False, batas: int | None = None) ->
     return hasil
 
 
-JEJAK_KOSONG = Jejak()
+JEJAK_KOSONG = Jejak(nulo=True)
