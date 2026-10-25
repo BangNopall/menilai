@@ -46,6 +46,13 @@ function pesan(teks, galat) {
 
 function gagal(teks) {
   if (alat) alat.hidden = true;
+  // tanpa penampil: teks jawaban hasil ekstraksi dibuka, tombol lompat/sorot dimatikan
+  Array.prototype.forEach.call(document.querySelectorAll("details.teks-jawaban"), (d) => { d.open = true; });
+  Array.prototype.forEach.call(document.querySelectorAll(".ke-halaman"), (b) => { b.hidden = true; });
+  Array.prototype.forEach.call(document.querySelectorAll(".bukti-lompat"), (b) => {
+    b.disabled = true;
+    b.removeAttribute("title");
+  });
   if (wadah) {
     Array.prototype.forEach.call(wadah.querySelectorAll(".pdf-lembaran"), (el) => el.remove());
     wadah.classList.add("gagal");
@@ -88,12 +95,17 @@ function tampilZoom() {
 
 function aturSkala(z, lebar) {
   const jangkar = hal.length ? posisiBaca() : null;
-  zoom = Math.min(3, Math.max(0.4, z));
+  const baru = Math.min(3, Math.max(0.4, z));
   modeLebar = !!lebar;
-  generasi++;
+  // skala sama (ResizeObserver awal, laci konsol, koreksi ukuran halaman): ukuran saja, tanpa membatalkan
+  // render yang sedang berjalan; generasi hanya naik bila skala benar-benar berubah
+  if (Math.abs(baru - zoom) > 1e-4) {
+    zoom = baru;
+    generasi++;
+    hal.forEach((h) => { if (h.tugas) { h.tugas.cancel(); h.tugas = null; } });
+  }
   const s = zoom * SKALA_CSS;
   hal.forEach((h) => {
-    if (h.tugas) { h.tugas.cancel(); h.tugas = null; }
     h.el.style.width = Math.floor(h.w * s) + "px";
     h.el.style.height = Math.floor(h.h * s) + "px";
     h.el.style.setProperty("--scale-factor", String(s));
@@ -126,12 +138,15 @@ async function renderBerikut() {
   if (merender || !pdf) return;
   const s = zoom * SKALA_CSS;
   // halaman terlihat yang belum (atau basi) dirender, terdekat dengan halaman sekarang dulu
-  const calon = hal.filter((h) => h.terlihat && h.skala !== s)
+  const calon = hal.filter((h) => h.terlihat && h.skala !== s && h.gagal !== s)
     .sort((a, b) => Math.abs(a.nomor - kini) - Math.abs(b.nomor - kini));
   if (!calon.length) return;
   merender = true;
   try {
     await renderHalaman(calon[0]);
+  } catch (e) {
+    // galat render nyata (bukan pembatalan): tandai halaman ini di skala ini, lanjut ke halaman lain
+    calon[0].gagal = s;
   } finally {
     merender = false;
   }
@@ -166,8 +181,9 @@ async function renderHalaman(h) {
   if (gen !== generasi) return;
   h.kanvas.replaceWith(kanvas); // tukar setelah selesai: tidak ada kedipan putih
   h.kanvas = kanvas;
-  h.skala = s;
-  // lapisan teks untuk seleksi, pencarian, dan sorotan
+  h.terisi = true;
+  // h.skala baru diisi setelah lapisan teks terpasang: setiap keluar lebih awal di bawah ini membuat
+  // halaman tetap "belum selesai" sehingga renderBerikut mengulanginya (sorotan/cari butuh lapisan teks)
   const isi = await teksHalaman(h.nomor);
   if (gen !== generasi) return;
   const lapisan = document.createElement("div");
@@ -176,9 +192,11 @@ async function renderHalaman(h) {
   try {
     await tl.render();
   } catch (e) {
-    return; // lapisan teks opsional; kanvas sudah tampil
+    if (gen === generasi) h.skala = s; // lapisan teks opsional; kanvas sudah tampil, jangan diulang terus
+    return;
   }
   if (gen !== generasi) return;
+  h.skala = s;
   h.lapisan.replaceWith(lapisan);
   h.lapisan = lapisan;
   h.tl = tl;
@@ -189,8 +207,9 @@ async function renderHalaman(h) {
 function lepasJauh() {
   // kanvas jauh dari layar dilepas agar laporan panjang tidak menumpuk memori
   hal.forEach((h) => {
-    if (h.terlihat || Math.abs(h.nomor - kini) <= 3 || h.skala === null) return;
+    if (h.terlihat || Math.abs(h.nomor - kini) <= 3 || !h.terisi) return;
     if (h.tugas) { h.tugas.cancel(); h.tugas = null; }
+    h.kanvas.width = h.kanvas.height = 0; // lepaskan memori kanvas segera
     const kosong = document.createElement("canvas");
     kosong.setAttribute("aria-hidden", "true");
     h.kanvas.replaceWith(kosong);
@@ -201,6 +220,7 @@ function lepasJauh() {
     h.lapisan = l;
     h.tl = null;
     h.skala = null;
+    h.terisi = false;
   });
 }
 
@@ -310,10 +330,15 @@ function terapkanSorot(m) {
   return true;
 }
 
+// hanya permintaan sorot/cari terbaru yang boleh menerapkan hasilnya (pencarian bisa lambat)
+let tokenSorot = 0;
+
 async function sorot(kutipan, petunjuk) {
+  const token = ++tokenSorot;
   const p = parseInt(petunjuk, 10) || kini;
   for (const c of calonKutipan(kutipan)) {
     const [m] = await cariSemua(c, p, true);
+    if (token !== tokenSorot) return false;
     if (m) {
       if (m.nomor !== kini || !hal[m.nomor - 1].tl) lompat(m.nomor);
       terapkanSorot(m);
@@ -356,8 +381,10 @@ function pasangCoretan() {
     label.className = "coretan-label";
     label.textContent = id + " / " + (s.dataset.bobot || "?");
     b.append(angka, label);
+    const kataStatus = { perlu_dicek: "perlu dicek", override: "override", menunggu: "menunggu",
+      kosong: "belum dinilai", gagal: "gagal", otomatis: "otomatis" }[s.dataset.kelas] || "";
     b.setAttribute("aria-label", "Butir " + id + ": skor " + (s.dataset.skor || "belum ada") +
-      " dari " + (s.dataset.bobot || "?") + ". Buka penilaiannya.");
+      " dari " + (s.dataset.bobot || "?") + (kataStatus ? ", " + kataStatus : "") + ". Buka penilaiannya.");
     b.addEventListener("click", () => {
       s.scrollIntoView({ behavior: gulirHalus(), block: "start" });
       s.focus({ preventScroll: true });
@@ -442,8 +469,9 @@ function pasangAlat() {
       if (padat(q).length < 3) { pesanCari("Ketik minimal 3 huruf."); return; }
       // satu janji per kueri: Enter berulang selama pencarian berjalan menunggu hasil yang sama
       if (q !== kueriLama) { kueriLama = q; temuan = cariSemua(q, 1, false); ke = -1; pesanCari("Mencari..."); }
+      const token = ++tokenSorot;
       const daftar = await temuan;
-      if (q !== kueriLama) return; // kueri sudah diganti
+      if (q !== kueriLama || token !== tokenSorot) return; // kueri atau permintaan sudah diganti
       if (!daftar.length) { hapusSorot(); pesanCari("Tidak ditemukan."); return; }
       ke = (ke + 1) % daftar.length;
       const m = daftar[ke];

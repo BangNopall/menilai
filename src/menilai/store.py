@@ -322,6 +322,16 @@ class Store:
                 "gambar=excluded.gambar, terpetakan=excluded.terpetakan, halaman=excluded.halaman",
                 (laporan_id, butir_id, teks, json.dumps(gambar), int(terpetakan), halaman))
 
+    def sisip_jawaban_bila_tiada(self, laporan_id: int, butir_id: str, teks: str, gambar: list[str],
+                                 terpetakan: bool, halaman: int | None = None) -> None:
+        """Resume laporan sangat lama tanpa baris jawaban: sisipkan teks/gambar/halaman dari segmentasi
+        baru. Baris yang sudah ada tidak pernah ditimpa; tabel nilai tidak disentuh."""
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO jawaban(laporan_id, butir_id, teks, gambar, terpetakan, halaman) "
+                "VALUES (?,?,?,?,?,?) ON CONFLICT(laporan_id, butir_id) DO NOTHING",
+                (laporan_id, butir_id, teks, json.dumps(gambar), int(terpetakan), halaman))
+
     def isi_halaman_jawaban(self, laporan_id: int, butir_id: str, halaman: int | None) -> None:
         """Backfill halaman untuk jawaban lama (NULL); tidak pernah menimpa nilai yang sudah ada."""
         if halaman is None:

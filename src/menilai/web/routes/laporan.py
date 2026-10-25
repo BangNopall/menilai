@@ -44,7 +44,8 @@ def detail(request: Request, laporan_id: int):
     diketahui = [x["halaman"] for x in item if x["halaman"]]
     awal_perlu = [x["halaman"] for x in item if x["perlu"] and x["halaman"]]
     # Laporan lama (dinilai sebelum halaman disimpan): butir terpetakan tanpa halaman, atau tanpa baris
-    # jawaban sama sekali padahal sudah dinilai. "Lanjutkan" pada batch mengisinya tanpa mengubah nilai.
+    # jawaban sama sekali padahal sudah dinilai. Melanjutkan batch (service.grade_folder) menyisipkan baris
+    # yang hilang dan mengisi halaman NULL tanpa mengubah nilai.
     tanpa_halaman = any(x["jawab"]["terpetakan"] and not x["halaman"] if x["jawab"] else bool(x["r"])
                         for x in item)
     ids = [x["id"] for x in store.laporan_batch(lap["batch_id"])]
@@ -58,6 +59,7 @@ def detail(request: Request, laporan_id: int):
                     galat=request.query_params.get("galat"),
                     pdf_ada=pdf_path is not None, pdf_alasan=pdf_alasan, pdf_url=f"/dokumen/{lap['id']}.pdf",
                     halaman_awal=(awal_perlu or diketahui or [1])[0], tanpa_halaman=tanpa_halaman,
+                    ada_halaman=bool(diketahui),
                     perintah=perintah_lanjut(batch, s.data_dir))
 
 

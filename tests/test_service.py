@@ -413,6 +413,31 @@ def test_resume_mengisi_halaman_null_tanpa_mengubah_teks_dan_skor(rubrics, store
     assert any(v["halaman"] for v in sebelum.values())
 
 
+
+def test_resume_membuat_ulang_baris_jawaban_yang_hilang_tanpa_mengubah_skor(rubrics, store, tmp_path):
+    """Laporan sangat lama tanpa baris jawaban: melanjutkan batch menyisipkan teks/gambar/halaman
+    dari segmentasi baru (agar tautan halaman terisi), skor dan status tidak disentuh."""
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    fake = _fake(rubrics[2])
+    bid = _run(d, tmp_path, store, rubrics, fake)
+    lid = store.laporan_batch(bid)[0]["id"]
+    sebelum = store.jawaban_laporan(lid)
+    butir = [(r["butir_id"], r["skor_otomatis"], r["status"]) for r in store.butir_laporan(lid)]
+    with sqlite3.connect(store.path) as c:
+        c.execute("DELETE FROM jawaban")
+        c.execute("UPDATE butir_nilai SET skor_override=4, disetujui=1 WHERE butir_id='t1'")
+    assert store.jawaban_laporan(lid) == {}
+    n_panggil = len(fake.panggilan)
+    _run(d, tmp_path, store, rubrics, fake, batch_id=bid)
+    assert store.jawaban_laporan(lid) == sebelum
+    assert len(fake.panggilan) == n_panggil  # tidak ada butir yang dinilai ulang
+    assert [(r["butir_id"], r["skor_otomatis"], r["status"]) for r in store.butir_laporan(lid)] == butir
+    t1 = next(r for r in store.butir_laporan(lid) if r["butir_id"] == "t1")
+    assert t1["skor_override"] == 4 and t1["disetujui"]
+
+
 # --- final fix wave: C1/I1 lengkap & total_sementara, I2/I3/I4/I7, M-sel -------------
 
 class FbM4:

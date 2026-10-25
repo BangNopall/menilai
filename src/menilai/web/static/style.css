@@ -754,6 +754,8 @@ ul.bukti li { margin: .15rem 0; }
   font-family: var(--huruf-kode); font-size: .87em; word-break: break-word;
 }
 .bukti-lompat:hover { color: var(--pensil); border-bottom-style: solid; }
+.bukti-lompat:disabled { opacity: 1; cursor: text; border-bottom: 0; color: var(--tinta); }
+.bukti-lompat:disabled::after { content: none; }
 .bukti-lompat::after { content: " \2197"; content: " \2197" / ""; color: var(--pensil); font-family: var(--huruf); }
 
 @media (max-width: 900px) {
