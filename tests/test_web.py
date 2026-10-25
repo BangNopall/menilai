@@ -567,7 +567,8 @@ EVENTS = [
     {"t": "2026-01-01T00:00:01+00:00", "level": "info", "jenis": "agy_selesai", "tokens": 10, "durasi_ms": 5},
     {"t": "2026-01-01T00:00:02+00:00", "level": "info", "jenis": "cache_hit"},
     {"t": "2026-01-01T00:00:03+00:00", "level": "warn", "jenis": "agy_retry", "percobaan": 1},
-    {"t": "2026-01-01T00:00:04+00:00", "level": "error", "jenis": "butir_gagal", "pesan": "kuota"},
+    {"t": "2026-01-01T00:00:04+00:00", "level": "error", "jenis": "agy_gagal", "pesan": "kuota"},
+    {"t": "2026-01-01T00:00:05+00:00", "level": "error", "jenis": "butir_gagal", "pesan": "kuota"},
 ]
 
 
@@ -576,13 +577,13 @@ def test_rute_log_mengembalikan_event_batch(ctx):
     r = ctx["client"].get(f"/batch/{ctx['bid']}/log")
     assert r.status_code == 200
     d = r.json()
-    assert len(d["event"]) == 5
+    assert len(d["event"]) == 6
     assert d["ringkasan"]["panggilan"] == 1 and d["ringkasan"]["cache_hit"] == 1
     assert d["ringkasan"]["retry"] == 1 and d["ringkasan"]["error"] == 1 and d["ringkasan"]["token"] == 10
     e = ctx["client"].get(f"/batch/{ctx['bid']}/log?errors=1").json()
-    assert [x["jenis"] for x in e["event"]] == ["butir_gagal"]
+    assert [x["jenis"] for x in e["event"]] == ["agy_gagal", "butir_gagal"]
     t = ctx["client"].get(f"/batch/{ctx['bid']}/log?tail=2").json()
-    assert [x["jenis"] for x in t["event"]] == ["agy_retry", "butir_gagal"]
+    assert [x["jenis"] for x in t["event"]] == ["agy_gagal", "butir_gagal"]
 
 
 def test_rute_log_404_untuk_batch_tanpa_log(ctx):

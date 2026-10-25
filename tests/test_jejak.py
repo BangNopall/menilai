@@ -233,3 +233,10 @@ def test_path_tetap_none_bila_dir_gagal_dibuat_lalu_pulih(tmp_path):
     j.catat("dua")
     assert j.path is not None and j.path.exists()
     assert [e["jenis"] for e in baca_log(j.path)] == ["dua"]
+
+
+def test_agy_gagal_dan_butir_gagal_dihitung_satu_error():
+    from menilai.jejak import ringkas_event
+    pasangan = [{"level": "error", "jenis": "agy_gagal"}, {"level": "error", "jenis": "butir_gagal"}]
+    assert ringkas_event(pasangan)["error"] == 1
+    assert ringkas_event([{"level": "error", "jenis": "ingest_gagal"}])["error"] == 1

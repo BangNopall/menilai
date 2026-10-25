@@ -46,7 +46,8 @@ def _hitung_event(hitung: dict, event: dict) -> None:
         hitung["cache_hit"] += 1
     elif jenis == "agy_retry":
         hitung["retry"] += 1
-    if event.get("level") == "error":
+    # butir_gagal adalah gema agy_gagal (satu kegagalan, dua event): jangan dihitung dua kali
+    if event.get("level") == "error" and jenis != "butir_gagal":
         hitung["error"] += 1
 
 
