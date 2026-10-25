@@ -198,6 +198,7 @@ def _segment_heading(dok: Dokumen, rubrik: Rubrik) -> dict[str, JawabanButir]:
             tertunda = []
 
     def proses(t: str):
+        # hal_kini (closure) = halaman blok yang sedang dipecah; diset di loop blok di bawah
         nonlocal prefix, kunci, dari_soal, wilayah_jawab, terakhir
         baris = t.splitlines()
         pertama = baris[0].strip()
