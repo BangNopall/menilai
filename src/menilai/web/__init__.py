@@ -211,9 +211,10 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
 
         def tampil(e: dict):
             _cetak_event(e)
-            if not dicatat and jejak is not None and jejak.path is not None:
-                dicatat.append(True)
+            if not dicatat and jejak is not None and jejak.path is not None and jejak.path.exists():
+                # tandai berhasil hanya setelah tulis DB sukses; bila raise, event berikutnya mencoba lagi
                 store.set_batch_log(bid, str(jejak.path))
+                dicatat.append(True)
         jejak = Jejak(log_dir, tampil=tampil)
         try:
             penilai = penilai_factory(model, jejak) if _terima_jejak(penilai_factory) else penilai_factory(model)

@@ -641,6 +641,31 @@ def test_unggahan_membuat_log_untuk_batch(ctx, rubrics):
     assert any(e["jenis"] == "batch_mulai" for e in d["event"])
 
 
+def test_log_path_dicoba_ulang_bila_tulis_db_pertama_gagal(ctx, rubrics):
+    ids = [b.id for b in rubrics[2].semua_butir()]
+    fake = FakePenilai({i: HasilAgy([], ["b"], 0.9, "f", 1) for i in ids})
+    fake.model = "fake-m"
+    st = ctx["st"]
+    asli = st.set_batch_log
+    panggilan = []
+
+    def rewel(bid, path):
+        panggilan.append(bid)
+        if len(panggilan) == 1:
+            raise RuntimeError("database is locked")
+        return asli(bid, path)
+    st.set_batch_log = rewel
+    app = create_app(st, rubrics, ctx["kerja"], lambda m, jejak=None: fake)
+    c = TestClient(app, base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "1"},
+               files=[("files", ("lap.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    assert len(panggilan) >= 2
+    assert st.get_batch(bid)["log_path"]
+
+
 # ---- Task 9: halaman tabel batch ----
 import re  # noqa: E402
 
