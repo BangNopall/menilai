@@ -6,6 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable
 
+from menilai.jejak import JEJAK_KOSONG, Jejak
 from menilai.heuristik import hitung_sinyal, kemiripan
 from menilai.ingest import Dokumen, GagalIngest, ingest_docx, ingest_pdf
 from menilai.merger import SkorButir, gabung
@@ -73,6 +74,7 @@ def grade_folder(
     progress: Callable[[int, int], None] | None = None,
     batch_id: int | None = None,
     paksa_modul: bool = False,
+    jejak: Jejak = JEJAK_KOSONG,
 ) -> int:
     """Nilai semua .pdf/.docx di ``folder``. ``paksa_modul``: nilai dengan rubrik ``modul``
     walau modul terdeteksi berbeda (dicatat "modul-dipaksa: ..." di alasan).
@@ -93,6 +95,10 @@ def grade_folder(
             hasil_ingest.append((p, None, e.alasan))
         except Exception as e:  # jaring pengaman: satu file tidak boleh menghentikan batch
             hasil_ingest.append((p, None, f"ingest gagal: {e}"))
+        if hasil_ingest[-1][1] is None:
+            jejak.catat("ingest_gagal", "warn", berkas=p.name, alasan=hasil_ingest[-1][2])
+        else:
+            jejak.catat("ingest_ok", berkas=p.name)
 
     if modul is None:
         modul = next((d.modul for _, d, _ in hasil_ingest if d is not None and d.modul), None)
@@ -107,6 +113,8 @@ def grade_folder(
         store.set_batch_folder(batch_id, str(folder.resolve()))
         if paksa_modul:
             store.set_batch_paksa(batch_id)
+    jejak.catat("batch_mulai", batch=batch_id, modul=modul, model=model_efektif,
+                folder=str(folder), n_berkas=len(files))
 
     # 2. simpan laporan, segmentasi
     graded: list[tuple[int, Dokumen, dict[str, JawabanButir]]] = []
@@ -126,20 +134,27 @@ def grade_folder(
             catatan.insert(0, f"modul-dipaksa: terdeteksi {d.modul}, diminta {modul}")
         fb = None
         seg_err: list[str] = []
+        via_agy: list[bool] = []
         if fallback is not None:
-            def fb(dok, rb, _f=fallback, _c=catatan, _e=seg_err):
+            def fb(dok, rb, _f=fallback, _c=catatan, _e=seg_err, _v=via_agy, _n=p.name):
+                _v.append(True)
                 try:
                     return _f(dok, rb)
                 except AgyError as e:
+                    jejak.catat("segmentasi_gagal", "warn", berkas=_n, pesan=str(e) or type(e).__name__)
                     _e.append(str(e)[:150] or type(e).__name__)
                     _c.append(f"segmentasi agy gagal: {_e[0][:100]}")
                     return {}
         try:
             jawab = segment(d, rubrik, fallback=fb)
         except Exception as e:
+            jejak.catat("segmentasi_gagal", "warn", berkas=p.name, pesan=str(e) or type(e).__name__)
             store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "gagal-nilai",
                                  f"segmentasi gagal: {str(e)[:200]}")
             continue
+        jejak.catat("segmentasi_selesai", berkas=p.name,
+                    n_terpetakan=sum(1 for j in jawab.values() if j.terpetakan),
+                    via="agy" if via_agy else "heuristik")
         lid = store.simpan_laporan(batch_id, d.nim, d.nama, p.name, "dinilai",
                                    "; ".join(catatan) or None)
         graded.append((lid, d, jawab))
@@ -196,6 +211,9 @@ def grade_folder(
             [asdict(k) for k in hasil.kriteria] if hasil else [],
             hasil.tokens if hasil else 0,
         )
+        jejak.catat("butir_selesai", batch=batch_id, laporan=d.path.name, butir=b.id,
+                    skor=None if sb.skor is None else round(sb.skor, 2),
+                    status=sb.status, token=hasil.tokens if hasil else 0)
 
     for lid, d, jawab in graded:
         try:
@@ -218,16 +236,20 @@ def grade_folder(
     if progress:
         progress(0, total)
 
-    def kerjakan(b, jw):
-        req = PermintaanNilai(butir=b, teks=jw.teks, gambar=list(jw.gambar), model=model_efektif)
+    def kerjakan(b, jw, d):
+        konteks = f"{d.nim or '-'}/{b.id} {d.path.name}"
+        req = PermintaanNilai(butir=b, teks=jw.teks, gambar=list(jw.gambar), model=model_efektif,
+                              konteks=konteks)
         try:
             return penilai.nilai(req), None
         except Exception as e:  # kegagalan apa pun pada satu butir tidak boleh membatalkan batch
-            return None, str(e) or type(e).__name__
+            pesan = str(e) or type(e).__name__
+            jejak.catat("butir_gagal", "error", butir=b.id, berkas=d.path.name, pesan=pesan)
+            return None, pesan
 
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futs = {pool.submit(kerjakan, butir_by[bid], jw): (lid, d, bid, jw)
+        futs = {pool.submit(kerjakan, butir_by[bid], jw, d): (lid, d, bid, jw)
                 for lid, d, bid, jw in tugas}
         for f in as_completed(futs):
             lid, d, bid, jw = futs[f]
@@ -244,5 +266,7 @@ def grade_folder(
         ada = {r["butir_id"]: r["status"] for r in store.butir_laporan(lid)}
         if any(ada.get(b.id, "menunggu") == "menunggu" for b in rubrik.semua_butir()):
             store.simpan_laporan(batch_id, d.nim, d.nama, d.path.name, "sebagian", alasan_map[lid])
-    store.set_batch_status(batch_id, "selesai", ringkas_perhatian(store.laporan_batch(batch_id)))
+    ringkasan = ringkas_perhatian(store.laporan_batch(batch_id))
+    store.set_batch_status(batch_id, "selesai", ringkasan)
+    jejak.catat("batch_selesai", batch=batch_id, ringkasan=ringkasan)
     return batch_id

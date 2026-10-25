@@ -1,6 +1,9 @@
 {% extends "base.html" %}
+{% set aktif = "batch" %}
 {% block title %}Batch {{ batch.id }}{% endblock %}
 {% block isi %}
+{% from "_lencana.html" import lencana %}
+{%- set status_lencana = {"gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
 <div class="judul-baris">
   <h1>Batch {{ batch.id }} <span class="redup">Modul {{ batch.modul }} - {{ rubrik.judul }}</span></h1>
   <div class="aksi">
@@ -13,29 +16,74 @@
 {% elif batch.status == 'selesai' and batch.pesan %}<p class="peringatan">Batch selesai: {{ batch.pesan }}</p>
 {% elif batch.status == 'berjalan' and not progres %}<p class="peringatan">Batch sedang berjalan.</p>{% endif %}
 {% if rubrik.sumber_bobot == "default" %}<p class="peringatan">Bobot modul ini belum disahkan rapat.</p>{% endif %}
-{% if progres %}
-<div class="progres" id="progres" data-url="/batch/{{ batch.id }}/progress">
-  <progress id="bar" max="{{ progres.total or 1 }}" value="{{ progres.done }}"></progress>
-  <span id="teks-progres">{{ progres.done }}/{{ progres.total }} butir</span>
-</div>
+
+<section class="strip-ringkasan" aria-label="Ringkasan batch" data-log-url="/batch/{{ batch.id }}/log"
+  {%- if progres %} id="progres" data-url="/batch/{{ batch.id }}/progress"{% endif %}>
+  <dl>
+    <div><dt>laporan</dt><dd data-angka="laporan">{{ ringkas.laporan }}</dd></div>
+    <div data-tindakan="{{ ringkas.perlu }}"><dt>perlu dicek</dt><dd data-angka="perlu">{{ ringkas.perlu }}</dd></div>
+    <div data-tindakan="{{ ringkas.masalah }}"><dt>bermasalah</dt><dd data-angka="masalah">{{ ringkas.masalah }}</dd></div>
+    <div{% if log %} data-tindakan="{{ log.ringkasan.error }}"{% endif %}><dt>error agy</dt>
+      {%- if log %}<dd data-angka="error">{{ log.ringkasan.error }}</dd>
+      {%- else %}<dd data-angka="error" title="Log agy batch ini belum ada">-</dd>{% endif %}</div>
+  </dl>
+  {% if progres %}
+  <div class="strip-progres">
+    <progress id="bar" max="{{ progres.total or 1 }}" value="{{ progres.done }}" aria-labelledby="teks-progres"></progress>
+    <span>Sedang menilai: <span id="teks-progres">{{ progres.done }}/{{ progres.total }} butir</span></span>
+  </div>
+  {% endif %}
+</section>
+
+{% if log %}
+<details class="panel-log" data-log-url="/batch/{{ batch.id }}/log">
+  <summary>Log agy: <span data-log-ringkas>{{ log.ringkasan.panggilan }} panggilan, {{ log.ringkasan.cache_hit }} dari cache, {{ log.ringkasan.retry }} ulang, {{ log.ringkasan.error }} galat</span></summary>
+  <dl class="log-angka">
+    <div><dt>Panggilan agy</dt><dd data-log-n="panggilan">{{ log.ringkasan.panggilan }}</dd></div>
+    <div><dt>Cache hit</dt><dd data-log-n="cache_hit">{{ log.ringkasan.cache_hit }}</dd></div>
+    <div><dt>Percobaan ulang</dt><dd data-log-n="retry">{{ log.ringkasan.retry }}</dd></div>
+    <div><dt>Galat</dt><dd data-log-n="error">{{ log.ringkasan.error }}</dd></div>
+    <div><dt>Token</dt><dd data-log-n="token">{{ log.ringkasan.token }}</dd></div>
+    <div><dt>Durasi agy</dt><dd data-log-n="durasi_ms">{{ '%.1f'|format(log.ringkasan.durasi_ms / 1000) }} d</dd></div>
+  </dl>
+  <div class="log-alat">
+    <p class="kecil" data-log-jumlah>{% if log.masalah %}{{ log.masalah|length }} peringatan/galat terakhir{% else %}Tidak ada peringatan atau galat.{% endif %}</p>
+    <button type="button" class="tombol-kecil" data-hanya-error aria-pressed="false" hidden>Hanya error</button>
+  </div>
+  <ul class="log-masalah" data-log-daftar>
+    {% for e in log.masalah %}<li data-level="{{ e.level }}"><code>{{ e.baris }}</code></li>{% endfor %}
+  </ul>
+  <p><a href="/batch/{{ batch.id }}/log">Buka log lengkap</a> <span class="kecil redup">(JSON)</span></p>
+</details>
 {% endif %}
+
 <div class="filter">
   <a class="{{ 'aktif' if not (filt.perlu_dicek or filt.masalah or filt.urut) }}" href="/batch/{{ batch.id }}">Semua ({{ ringkas.laporan }})</a>
   <a class="{{ 'aktif' if filt.perlu_dicek }}" href="?perlu_dicek=1">Perlu dicek saja</a>
   <a class="{{ 'aktif' if filt.masalah }}" href="?masalah=1">Laporan bermasalah</a>
   <a class="{{ 'aktif' if filt.urut == 'kemiripan' }}" href="?urut=kemiripan">Urut kemiripan</a>
-  <span class="legenda">
-    <i class="sel st-otomatis">otomatis</i><i class="sel st-perlu_dicek">perlu dicek</i>
-    <i class="sel st-override">override</i><i class="sel st-menunggu">menunggu</i>
-  </span>
+  {% if baris %}
+  <div class="cari" data-cari-wadah hidden>
+    <label class="visually-hidden" for="cari-laporan">Cari laporan menurut NIM, nama, atau berkas</label>
+    <input type="search" id="cari-laporan" placeholder="Cari NIM, nama, berkas" autocomplete="off" spellcheck="false">
+    <p class="kecil redup" data-hasil-cari aria-live="polite"></p>
+  </div>
+  {% endif %}
 </div>
-<div class="gulir">
+<ul class="legenda" aria-label="Arti tanda pada sel nilai">
+  <li><i class="sel st-otomatis" aria-hidden="true">8.0</i> dinilai otomatis</li>
+  <li><i class="sel st-perlu_dicek" aria-hidden="true">6.0</i> perlu dicek (garis bergelombang)</li>
+  <li><i class="sel st-override" aria-hidden="true">7.5</i> override asisten (garis putus)</li>
+  <li><i class="sel st-menunggu" aria-hidden="true">-</i> menunggu agy (arsir)</li>
+  <li><i class="sel st-otomatis" aria-hidden="true">7.0 ✓</i> disetujui</li>
+</ul>
+<div class="gulir gulir-tabel" tabindex="0" role="region" aria-label="Tabel nilai batch {{ batch.id }}">
 <table class="nilai">
 <thead>
 <tr>
-  <th rowspan="2" class="kiri">NIM</th><th rowspan="2" class="kiri">Nama / berkas</th><th rowspan="2" class="kiri">Status</th>
+  <th rowspan="2" class="kiri kol-nim" scope="col">NIM</th><th rowspan="2" class="kiri kol-nama" scope="col">Nama / berkas</th><th rowspan="2" class="kiri" scope="col">Status</th>
   {% for bag in rubrik.bagian %}<th colspan="{{ bag.butir|length }}" class="bag">{{ bag.judul }}</th>{% endfor %}
-  <th rowspan="2">Total</th>
+  <th rowspan="2" scope="col">Total</th>
 </tr>
 <tr>
   {% for bag in rubrik.bagian %}{% for bt in bag.butir %}<th title="{{ bt.judul }} (maks {{ '%g' % bt.bobot }})">{{ bt.id }}</th>{% endfor %}{% endfor %}
@@ -44,16 +92,16 @@
 <tbody>
 {% for b in baris %}
 {% set l = b.lap %}
-<tr data-baris class="baris{{ ' bermasalah' if b.masalah }}">
-  <td class="kiri">{{ l.nim or '-' }}</td>
-  <td class="kiri"><a href="/laporan/{{ l.id }}">{{ l.nama or l.file }}</a>
+<tr data-baris data-cari="{{ ((l.nim or '') ~ ' ' ~ (l.nama or '') ~ ' ' ~ l.file)|lower }}" class="baris{{ ' bermasalah' if b.masalah }}">
+  <td class="kiri kol-nim">{{ l.nim or '-' }}</td>
+  <td class="kiri kol-nama"><a href="/laporan/{{ l.id }}">{{ l.nama or l.file }}</a>
     {% if l.nama %}<div class="redup kecil">{{ l.file }}</div>{% endif %}
     {% if l.alasan %}<div class="alasan">{{ l.alasan }}</div>{% endif %}</td>
   <td class="kiri lencana-sel">
-    {% if l.status != 'dinilai' %}<span class="lencana lc-{{ l.status }}">{{ l.status }}</span>{% endif %}
-    {% for f in l.flag %}<span class="lencana lc-flag">{{ f }}</span>{% endfor %}
-    {% if b.perlu %}<span class="lencana lc-perlu">{{ b.perlu }} perlu dicek</span>{% endif %}
-    {% if b.mirip %}<span class="lencana lc-flag">mirip-tinggi</span>{% endif %}
+    {% if l.status != 'dinilai' %}{{ lencana(status_lencana.get(l.status, 'menunggu'), l.status) }}{% endif %}
+    {% for f in l.flag %}{{ lencana('flag', f) }}{% endfor %}
+    {% if b.perlu %}{{ lencana('perlu_dicek', b.perlu ~ ' perlu dicek') }}{% endif %}
+    {% if b.mirip %}{{ lencana('flag', 'mirip-tinggi') }}{% endif %}
   </td>
   {% for s in b.sel %}
   <td class="sel st-{{ s.kelas }}" title="{{ (s.flag or [])|join(', ') }}"><a href="/laporan/{{ l.id }}#b-{{ s.id }}">{{ '%.1f'|format(s.skor) if s.skor is not none else '-' }}{{ ' ✓' if s.disetujui }}</a></td>
@@ -62,8 +110,15 @@
   {% else %}<td class="total belum" title="{{ 'sementara: %.1f'|format(b.total) if b.total is not none else '' }}">belum lengkap</td>{% endif %}
 </tr>
 {% else %}
-<tr><td colspan="{{ 4 + rubrik.semua_butir()|length }}" class="kosong">Tidak ada laporan untuk filter ini.</td></tr>
+<tr><td colspan="{{ 4 + rubrik.semua_butir()|length }}" class="kosong">
+  {%- if ringkas.laporan == 0 %}Batch ini belum punya laporan.
+  {% if batch.status == 'berjalan' %}Laporan muncul di sini setelah selesai dibaca.{% else %}<a href="/#unggah">Unggah laporan</a> sebagai batch baru.{% endif %}
+  {%- else %}Tidak ada laporan untuk filter ini. <a href="/batch/{{ batch.id }}">Hapus filter</a> untuk melihat semua {{ ringkas.laporan }} laporan.{% endif -%}
+</td></tr>
 {% endfor %}
+{% if baris %}
+<tr data-kosong-cari hidden><td colspan="{{ 4 + rubrik.semua_butir()|length }}" class="kosong">Tidak ada laporan yang cocok dengan pencarian. <button type="button" class="tombol-kecil" data-hapus-cari>Hapus pencarian</button></td></tr>
+{% endif %}
 </tbody>
 </table>
 </div>

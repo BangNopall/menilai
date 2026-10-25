@@ -17,11 +17,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 from menilai.ingest import Dokumen
+from menilai.jejak import JEJAK_KOSONG, Jejak
 from menilai.penilai import (
     AgyKonfigurasiError,
     AgyError, HasilAgy, PermintaanNilai, SkemaTidakValid, bangun_prompt,
@@ -55,6 +57,23 @@ _RE_PAGAR = re.compile(r"^\s*```[a-zA-Z]*\s*\n?(.*?)\n?\s*```\s*$", re.S)
 class _Transport(Exception):
     """Kegagalan sementara (timeout, exit non-zero, status gagal): layak diulang dengan backoff."""
 
+    def __init__(self, pesan: str = "", alasan: str = "exit", stderr_tail: str = "",
+                 kode: int | None = None):
+        super().__init__(pesan)
+        self.alasan = alasan  # timeout | exit | status
+        self.stderr_tail = stderr_tail
+        self.kode = kode
+
+
+def _argv_tanpa_prompt(argv: list[str]) -> list[str]:
+    """Salinan argv dengan teks prompt (nilai setelah -p) diganti ringkasan panjangnya."""
+    hasil = list(argv)
+    for i, a in enumerate(hasil[:-1]):
+        if a == "-p":
+            hasil[i + 1] = f"<prompt {len(argv[i + 1])} karakter>"
+            break
+    return hasil
+
 
 def _ekstrak(envelope: dict) -> Any:
     so = envelope.get("structured_output")
@@ -70,7 +89,7 @@ def _ekstrak(envelope: dict) -> Any:
     try:
         return json.loads(teks)
     except (ValueError, RecursionError) as e:
-        raise SkemaTidakValid(f"respons agy bukan JSON: {teks[:80]!r}") from e
+        raise SkemaTidakValid(f"respons agy bukan JSON ({len(teks)} karakter)") from e
 
 
 def _tokens(envelope: dict) -> int:
@@ -82,13 +101,26 @@ def _tokens(envelope: dict) -> int:
 class AgyPenilai:
     def __init__(self, model: str = "gemini-3.8-flash-medium", effort: str | None = None,
                  timeout: float = 180, retries: int = 3,
-                 run: Callable = subprocess.run, sleep: Callable = time.sleep):
+                 run: Callable = subprocess.run, sleep: Callable = time.sleep,
+                 jejak: Jejak = JEJAK_KOSONG, detak_s: float = 15.0):
         self.model = model
         self.effort = effort
         self.timeout = timeout
         self.retries = retries
         self.run = run
         self.sleep = sleep
+        self.jejak = jejak
+        self.detak_s = detak_s
+        # konteks (mis. NIM/butir atau nama berkas) per thread agar --jobs tidak saling menimpa
+        self._lokal = threading.local()
+
+    @property
+    def _konteks(self) -> str:
+        return getattr(self._lokal, "konteks", "")
+
+    @_konteks.setter
+    def _konteks(self, nilai: str) -> None:
+        self._lokal.konteks = nilai
 
     def _effort_untuk(self, model: str) -> str | None:
         """effort eksplisit selalu dipakai; bila tidak ada: tidak dikirim untuk model yang
@@ -106,8 +138,14 @@ class AgyPenilai:
 
     # --- inti pemanggilan ---------------------------------------------------
 
+    def _detak(self, berhenti: threading.Event, model: str, konteks: str, awal: float) -> None:
+        """Pengawas: pancarkan agy_menunggu tiap detak_s detik selama panggilan belum kembali."""
+        while not berhenti.wait(self.detak_s):
+            self.jejak.catat("agy_menunggu", konteks=konteks, model=model,
+                             detik_berjalan=round(time.monotonic() - awal, 3))
+
     def _satu_panggilan(self, prompt: str, skema_path: Path | None, model: str,
-                        kerja: Path) -> dict:
+                        kerja: Path, percobaan: int = 1) -> dict:
         argv = ["agy", "-p", prompt, "--output-format", "json"]
         if skema_path is not None:
             argv += ["--json-schema", str(skema_path)]
@@ -116,23 +154,37 @@ class AgyPenilai:
         if effort is not None:
             argv += ["--effort", effort]
         argv += ["--mode", "plan", "--print-timeout", f"{max(1, int(self.timeout))}s"]
+        konteks = self._konteks
+        self._lokal.info_gagal = {}
+        self.jejak.catat("agy_mulai", model=model, effort=effort, percobaan=percobaan,
+                         konteks=konteks, argv_tanpa_prompt=_argv_tanpa_prompt(argv))
+        awal = time.monotonic()
+        berhenti = threading.Event()
+        pengawas = threading.Thread(
+            target=self._detak, args=(berhenti, model, konteks, awal), daemon=True)
+        pengawas.start()
         try:
             r = self.run(argv, cwd=str(kerja), capture_output=True, text=True,
                          timeout=self.timeout + 15)
         except subprocess.TimeoutExpired as e:
-            raise _Transport("timeout") from e
+            raise _Transport("timeout", alasan="timeout") from e
         except (FileNotFoundError, PermissionError) as e:
             raise AgyError(f"agy tidak bisa dijalankan: {e}") from e
         except (UnicodeEncodeError, ValueError, OSError) as e:
             raise AgyError(f"agy gagal dijalankan: {e}") from e
+        finally:
+            berhenti.set()
+            pengawas.join()
         if r.returncode != 0:
             err = (getattr(r, "stderr", "") or "")
+            self._lokal.info_gagal = {"stderr_tail": err[-2000:], "exit": r.returncode}
             for sumber in (err, getattr(r, "stdout", "") or ""):
                 if _RE_KONFIG.search(sumber):
                     raise AgyKonfigurasiError(
                         f"agy menolak konfigurasi (model={model!r}, effort={effort!r}): "
                         f"{sumber.strip()[:600]}")
-            raise _Transport(f"exit {r.returncode}: {err[:400]}")
+            raise _Transport(f"exit {r.returncode}: {err[:400]}", alasan="exit",
+                             stderr_tail=err[-2000:], kode=r.returncode)
         try:
             env = json.loads(r.stdout)
         except (TypeError, ValueError, RecursionError) as e:
@@ -146,7 +198,10 @@ class AgyPenilai:
             if _RE_KONFIG.search(pesan):
                 raise AgyKonfigurasiError(
                     f"agy menolak konfigurasi (model={model!r}, effort={effort!r}): {pesan[:600]}")
-            raise _Transport(f"status {env.get('status')!r} {pesan[:400]}".strip())
+            raise _Transport(f"status {env.get('status')!r} {pesan[:400]}".strip(),
+                             alasan="status", stderr_tail=pesan[-2000:])
+        self.jejak.catat("agy_selesai", model=model, durasi_ms=int((time.monotonic() - awal) * 1000),
+                         tokens=_tokens(env), percobaan=percobaan, konteks=konteks)
         return env
 
     def _jalankan(self, prompt: str, skema: dict, model: str, kerja: Path,
@@ -154,36 +209,64 @@ class AgyPenilai:
         """Panggil agy dengan retry; `parse` memvalidasi keluaran (raise SkemaTidakValid)."""
         skema_path = kerja / "skema.json"
         skema_path.write_text(json.dumps(skema, ensure_ascii=False), encoding="utf-8")
+        try:
+            return self._ulangi(prompt, skema_path, model, kerja, parse)
+        except Exception as e:
+            info = getattr(self._lokal, "info_gagal", {}) or {}
+            self.jejak.catat("agy_gagal", "error", kelas=type(e).__name__, pesan=str(e),
+                             stderr_tail=info.get("stderr_tail", ""), exit=info.get("exit"))
+            raise
+
+    def _ulangi(self, prompt: str, skema_path: Path, model: str, kerja: Path,
+                parse: Callable[[Any], Any]) -> tuple[Any, int]:
         gagal_transport = 0
         gagal_skema = 0
         while True:
             try:
-                env = self._satu_panggilan(prompt, skema_path, model, kerja)
+                env = self._satu_panggilan(prompt, skema_path, model, kerja,
+                                           gagal_transport + gagal_skema + 1)
                 try:
                     return parse(_ekstrak(env)), _tokens(env)
                 except SkemaTidakValid:
                     raise
                 except (OverflowError, UnicodeError, RecursionError, ValueError,
                         TypeError, KeyError, AttributeError) as e:
-                    raise SkemaTidakValid(f"keluaran tidak bisa diproses: {e}") from e
-            except SkemaTidakValid:
+                    raise SkemaTidakValid(f"keluaran tidak bisa diproses: {type(e).__name__}") from e
+            except SkemaTidakValid as e:
                 gagal_skema += 1
                 if gagal_skema >= 2:
                     raise
+                self.jejak.catat("agy_retry", "warn", alasan="skema",
+                                 percobaan=gagal_transport + gagal_skema, tunggu_s=0.0,
+                                 pesan=str(e), stderr_tail="")
             except _Transport as e:
                 if gagal_transport >= self.retries:
                     raise AgyError(f"agy gagal setelah {gagal_transport + 1} percobaan: {e}") from e
-                self.sleep(min(_BACKOFF_AWAL * 2 ** gagal_transport, _BACKOFF_MAKS))
+                tunggu = min(_BACKOFF_AWAL * 2 ** gagal_transport, _BACKOFF_MAKS)
+                self.jejak.catat("agy_retry", "warn", alasan=e.alasan,
+                                 percobaan=gagal_transport + gagal_skema + 1, tunggu_s=tunggu,
+                                 pesan=str(e), stderr_tail=e.stderr_tail)
+                self.sleep(tunggu)
                 gagal_transport += 1
 
     def cek_konfigurasi(self) -> None:
         """Satu panggilan kecil (tanpa data mahasiswa) untuk memastikan agy terpasang, login,
         dan menerima kombinasi model/effort ini. Raise AgyError/AgyKonfigurasiError bila gagal."""
         with tempfile.TemporaryDirectory(prefix="menilai-agy-") as tmp:
+            awal = time.monotonic()
+            self._konteks = "cek_konfigurasi"
             try:
                 self._satu_panggilan("Balas hanya dengan kata: ok", None, self.model, Path(tmp))
-            except _Transport as e:
-                raise AgyError(f"pemeriksaan agy gagal: {e}") from e
+            except Exception as e:
+                self.jejak.catat("agy_cek", "error", hasil="gagal", model=self.model,
+                                 durasi_ms=int((time.monotonic() - awal) * 1000), pesan=str(e))
+                if isinstance(e, _Transport):
+                    raise AgyError(f"pemeriksaan agy gagal: {e}") from e
+                raise
+            finally:
+                self._konteks = ""
+            self.jejak.catat("agy_cek", hasil="ok", model=self.model,
+                             durasi_ms=int((time.monotonic() - awal) * 1000))
 
     # --- Penilai ------------------------------------------------------------
 
@@ -206,10 +289,14 @@ class AgyPenilai:
             except (UnicodeError, OverflowError, ValueError) as e:
                 raise AgyError(f"payload tidak bisa dibangun menjadi prompt: {e}") from e
             prompt += _ARAHAN + (_ARAHAN_GAMBAR if aman else "")
-            hasil, tokens = self._jalankan(
-                prompt, skema_keluaran(req.butir), req.model or self.model, kerja,
-                lambda raw: validasi_hasil(raw, req.butir),
-            )
+            self._konteks = req.konteks
+            try:
+                hasil, tokens = self._jalankan(
+                    prompt, skema_keluaran(req.butir), req.model or self.model, kerja,
+                    lambda raw: validasi_hasil(raw, req.butir),
+                )
+            finally:
+                self._konteks = ""
         hasil.tokens = tokens
         return hasil
 
@@ -282,14 +369,14 @@ class AgyPenilai:
                     raise SkemaTidakValid("segmentasi: item bukan objek")
                 bid, blok = item.get("id"), item.get("blok")
                 if not isinstance(bid, str) or bid not in ids:
-                    raise SkemaTidakValid(f"segmentasi: id butir tidak dikenal {bid!r}")
+                    raise SkemaTidakValid("segmentasi: id butir tidak dikenal")
                 if bid in peta:
                     raise SkemaTidakValid(f"segmentasi: id butir duplikat {bid}")
                 if not isinstance(blok, list):
                     raise SkemaTidakValid("segmentasi: blok harus list")
                 for x in blok:
                     if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < n:
-                        raise SkemaTidakValid(f"segmentasi: indeks blok tidak ada {x!r}")
+                        raise SkemaTidakValid("segmentasi: indeks blok tidak valid")
                 peta[bid] = sorted(set(blok))
             pemilik: dict[int, str] = {}
             for bid, blok in peta.items():
@@ -310,7 +397,11 @@ class AgyPenilai:
             return peta
 
         with tempfile.TemporaryDirectory(prefix="menilai-agy-") as tmp:
-            return self._jalankan(prompt, skema, self.model, Path(tmp), parse)
+            self._konteks = dok.path.name
+            try:
+                return self._jalankan(prompt, skema, self.model, Path(tmp), parse)
+            finally:
+                self._konteks = ""
 
 
 # --- doctor ---------------------------------------------------------------

@@ -90,6 +90,8 @@ class Store:
             for kol in ("status", "pesan", "folder"):
                 if kol not in ada:
                     c.execute(f"ALTER TABLE batch ADD COLUMN {kol} TEXT")
+            if "log_path" not in ada:
+                c.execute("ALTER TABLE batch ADD COLUMN log_path TEXT")
             if "paksa" not in ada:
                 c.execute("ALTER TABLE batch ADD COLUMN paksa INTEGER NOT NULL DEFAULT 0")
             ada = {r["name"] for r in c.execute("PRAGMA table_info(override_log)").fetchall()}
@@ -124,6 +126,11 @@ class Store:
     def set_batch_paksa(self, batch_id: int) -> None:
         with self._tx() as c:
             c.execute("UPDATE batch SET paksa=1 WHERE id=?", (batch_id,))
+
+    def set_batch_log(self, batch_id: int, path: str) -> None:
+        """Catat jalur berkas log JSONL batch (diisi server, bukan input pengguna)."""
+        with self._tx() as c:
+            c.execute("UPDATE batch SET log_path=? WHERE id=?", (path, batch_id))
 
     def set_batch_folder(self, batch_id: int, folder: str) -> None:
         """Isi folder sumber batch bila belum tercatat (batch lama)."""

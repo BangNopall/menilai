@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Protocol
 
+from menilai.jejak import JEJAK_KOSONG, Jejak
 from menilai.rubrik import Butir
 
 VERSI_PROMPT = "1"
@@ -24,6 +25,8 @@ class PermintaanNilai:
     teks: str
     gambar: list[Path]
     model: str
+    # label untuk log saja (mis. "NIM/butir berkas"); tidak ikut kunci_cache
+    konteks: str = ""
 
 
 @dataclass
@@ -163,7 +166,7 @@ def validasi_hasil(raw: dict, butir: Butir) -> HasilAgy:
             raise SkemaTidakValid("item kriteria bukan objek")
         kid = item.get("id")
         if not isinstance(kid, str) or kid not in dikenal:
-            raise SkemaTidakValid(f"id kriteria tidak dikenal: {kid!r}")
+            raise SkemaTidakValid("id kriteria tidak dikenal")
         if kid in terlihat:
             raise SkemaTidakValid(f"id kriteria duplikat: {kid}")
         terlihat.add(kid)
@@ -180,7 +183,7 @@ def validasi_hasil(raw: dict, butir: Butir) -> HasilAgy:
         raise SkemaTidakValid("bukti harus list string")
     c = raw.get("confidence")
     if isinstance(c, bool) or not isinstance(c, (int, float)) or math.isnan(c) or not 0 <= c <= 1:
-        raise SkemaTidakValid(f"confidence harus angka 0-1, dapat {c!r}")
+        raise SkemaTidakValid("confidence harus angka 0-1")
     fb = raw.get("feedback")
     if not isinstance(fb, str):
         raise SkemaTidakValid("feedback harus string")
@@ -255,10 +258,14 @@ def _dari_dict(d: dict) -> HasilAgy:
 
 
 class CachedPenilai:
-    def __init__(self, inner: Penilai, cache_dir: Path, rubrik_versi: str):
+    def __init__(self, inner: Penilai, cache_dir: Path, rubrik_versi: str, jejak: Jejak = JEJAK_KOSONG):
         self.inner = inner
         self.cache_dir = Path(cache_dir)
         self.rubrik_versi = rubrik_versi
+        self.jejak = jejak
+        # satu sumber kebenaran: jejak penilai dalam diisi bila belum diatur secara eksplisit
+        if getattr(inner, "jejak", None) is JEJAK_KOSONG:
+            inner.jejak = jejak
 
     def cek_konfigurasi(self) -> None:
         """Teruskan pemeriksaan awal ke penilai dalam bila ada (FakePenilai: tidak ada)."""
@@ -269,9 +276,12 @@ class CachedPenilai:
     def nilai(self, req: PermintaanNilai) -> HasilAgy:
         path = self.cache_dir / f"{kunci_cache(req, self.rubrik_versi, getattr(self.inner, "cache_tag", ""))}.json"
         try:
-            return _dari_dict(json.loads(path.read_text(encoding="utf-8")))
+            hasil = _dari_dict(json.loads(path.read_text(encoding="utf-8")))
+            self.jejak.catat("cache_hit", butir=req.butir.id, konteks=req.konteks)
+            return hasil
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
+        self.jejak.catat("cache_miss", butir=req.butir.id, konteks=req.konteks)
         hasil = self.inner.nilai(req)
         _tulis_atomik(path, asdict(hasil))
         return hasil
@@ -300,9 +310,11 @@ class CachedPenilai:
                 d = json.loads(path.read_text(encoding="utf-8"))
                 peta = {str(k): [int(x) for x in v] for k, v in d["peta"].items()}
                 if d["n_blok"] == n and all(0 <= x < n for v in peta.values() for x in v):
+                    self.jejak.catat("seg_cache_hit", berkas=Path(dok.path).name)
                     return jawaban_dari_peta(dok, rubrik, peta)
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 pass
+        self.jejak.catat("seg_cache_miss", berkas=Path(dok.path).name)
         peta, tokens = self.inner.segmentasi_peta(dok, rubrik)
         if path is not None:
             try:

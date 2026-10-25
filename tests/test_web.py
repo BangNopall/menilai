@@ -549,3 +549,339 @@ def test_perintah_lanjut_memuat_model_dan_paksa_modul():
     cmd = perintah_lanjut({**b, "paksa": 0, "model": "m 1"})
     assert "--model 'm 1'" in cmd and "--paksa-modul" not in cmd
     assert "--model" not in perintah_lanjut({k: v for k, v in b.items() if k != "model"})
+
+
+# ---- log agy per batch ----
+def _tulis_log(ctx, events, nama="grade-20260101-000000.jsonl"):
+    import json
+    logd = ctx["kerja"].parent / "log"
+    logd.mkdir(exist_ok=True)
+    p = logd / nama
+    p.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+    ctx["st"].set_batch_log(ctx["bid"], str(p))
+    return p
+
+
+EVENTS = [
+    {"t": "2026-01-01T00:00:00+00:00", "level": "info", "jenis": "batch_mulai", "batch": 1},
+    {"t": "2026-01-01T00:00:01+00:00", "level": "info", "jenis": "agy_selesai", "tokens": 10, "durasi_ms": 5},
+    {"t": "2026-01-01T00:00:02+00:00", "level": "info", "jenis": "cache_hit"},
+    {"t": "2026-01-01T00:00:03+00:00", "level": "warn", "jenis": "agy_retry", "percobaan": 1},
+    {"t": "2026-01-01T00:00:04+00:00", "level": "error", "jenis": "agy_gagal", "pesan": "kuota"},
+    {"t": "2026-01-01T00:00:05+00:00", "level": "error", "jenis": "butir_gagal", "pesan": "kuota"},
+]
+
+
+def test_rute_log_mengembalikan_event_batch(ctx):
+    _tulis_log(ctx, EVENTS)
+    r = ctx["client"].get(f"/batch/{ctx['bid']}/log")
+    assert r.status_code == 200
+    d = r.json()
+    assert len(d["event"]) == 6
+    assert d["ringkasan"]["panggilan"] == 1 and d["ringkasan"]["cache_hit"] == 1
+    assert d["ringkasan"]["retry"] == 1 and d["ringkasan"]["error"] == 1 and d["ringkasan"]["token"] == 10
+    e = ctx["client"].get(f"/batch/{ctx['bid']}/log?errors=1").json()
+    assert [x["jenis"] for x in e["event"]] == ["agy_gagal", "butir_gagal"]
+    t = ctx["client"].get(f"/batch/{ctx['bid']}/log?tail=2").json()
+    assert [x["jenis"] for x in t["event"]] == ["agy_gagal", "butir_gagal"]
+
+
+def test_rute_log_404_untuk_batch_tanpa_log(ctx):
+    assert ctx["client"].get(f"/batch/{ctx['bid']}/log").status_code == 404
+    assert ctx["client"].get("/batch/9999/log").status_code == 404
+    ctx["st"].set_batch_log(ctx["bid"], str(ctx["kerja"].parent / "log" / "hilang.jsonl"))
+    assert ctx["client"].get(f"/batch/{ctx['bid']}/log").status_code == 404
+
+
+def test_rute_log_menolak_jalur_di_luar_log_dir(ctx):
+    luar = ctx["tmp"] / "rahasia.jsonl"
+    luar.write_text('{"level":"info","jenis":"x"}\n')
+    ctx["st"].set_batch_log(ctx["bid"], str(luar))
+    assert ctx["client"].get(f"/batch/{ctx['bid']}/log").status_code == 404
+
+
+def test_rute_log_id_non_numerik_422_bukan_500(ctx):
+    assert ctx["client"].get("/batch/abc/log").status_code == 422
+    _tulis_log(ctx, EVENTS)
+    for q in ("tail=0", "tail=1001", "tail=abc"):
+        assert ctx["client"].get(f"/batch/{ctx['bid']}/log?{q}").status_code == 422
+
+
+def test_panel_log_meng_escape_nama_berkas_berbahaya(ctx):
+    _tulis_log(ctx, EVENTS + [{"t": "2026-01-01T00:00:05+00:00", "level": "error", "jenis": "ingest_gagal",
+                               "berkas": "<script>alert(7)</script>.pdf", "alasan": "<b>x</b>"}])
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "panel-log" in t and "Buka log lengkap" in t and f"/batch/{ctx['bid']}/log" in t
+    assert "<script>alert(7)" not in t and "&lt;script&gt;alert(7)" in t
+
+
+def test_panel_log_tidak_ada_tanpa_log(ctx):
+    assert "panel-log" not in ctx["client"].get(f"/batch/{ctx['bid']}").text
+
+
+def test_unggahan_membuat_log_untuk_batch(ctx, rubrics):
+    ids = [b.id for b in rubrics[2].semua_butir()]
+    fake = FakePenilai({i: HasilAgy([], ["b"], 0.9, "f", 1) for i in ids})
+    fake.model = "fake-m"
+    got = {}
+
+    def factory(m, jejak=None):
+        got["jejak"] = jejak
+        return fake
+    app = create_app(ctx["st"], rubrics, ctx["kerja"], factory)
+    c = TestClient(app, base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "1"},
+               files=[("files", ("lap.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    assert got["jejak"] is not None
+    lp = ctx["st"].get_batch(bid)["log_path"]
+    assert lp and Path(lp).parent == ctx["kerja"].parent / "log" and Path(lp).exists()
+    d = c.get(f"/batch/{bid}/log").json()
+    assert any(e["jenis"] == "batch_mulai" for e in d["event"])
+
+
+def test_log_path_dicoba_ulang_bila_tulis_db_pertama_gagal(ctx, rubrics):
+    ids = [b.id for b in rubrics[2].semua_butir()]
+    fake = FakePenilai({i: HasilAgy([], ["b"], 0.9, "f", 1) for i in ids})
+    fake.model = "fake-m"
+    st = ctx["st"]
+    asli = st.set_batch_log
+    panggilan = []
+
+    def rewel(bid, path):
+        panggilan.append(bid)
+        if len(panggilan) == 1:
+            raise RuntimeError("database is locked")
+        return asli(bid, path)
+    st.set_batch_log = rewel
+    app = create_app(st, rubrics, ctx["kerja"], lambda m, jejak=None: fake)
+    c = TestClient(app, base_url="http://localhost")
+    r = c.post("/batch", data={"modul": "2", "model": "fake-m", "jobs": "1"},
+               files=[("files", ("lap.pdf", _pdf(), "application/pdf"))], follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    with c.stream("GET", f"/batch/{bid}/progress") as s:
+        "".join(s.iter_text())
+    assert len(panggilan) >= 2
+    assert st.get_batch(bid)["log_path"]
+
+
+# ---- Task 9: halaman tabel batch ----
+import re  # noqa: E402
+
+APP_JS = ROOT / "src" / "menilai" / "web" / "static" / "app.js"
+STYLE = ROOT / "src" / "menilai" / "web" / "static" / "style.css"
+
+
+def _strip(t):
+    m = re.search(r'<section class="strip-ringkasan"[^>]*>(.*?)</section>', t, re.S)
+    assert m, "strip-ringkasan tidak ada"
+    return {k: v.strip() for k, v in re.findall(r'<dd data-angka="(\w+)"[^>]*>(.*?)</dd>', m.group(1), re.S)}
+
+
+def test_strip_ringkasan_menampilkan_jumlah_perlu_dicek_dan_bermasalah(ctx):
+    c, bid = ctx["client"], ctx["bid"]
+    s = _strip(c.get(f"/batch/{bid}").text)
+    assert s == {"laporan": "5", "perlu": "2", "masalah": "3", "error": "-"}
+    # angka strip selalu untuk seluruh batch, tidak ikut menyempit oleh filter
+    assert _strip(c.get(f"/batch/{bid}?masalah=1").text) == s
+    t = c.get(f"/batch/{bid}").text
+    for label in ("laporan", "perlu dicek", "bermasalah", "error agy"):
+        assert re.search(rf"<dt[^>]*>\s*{label}\s*</dt>", t), label
+    _tulis_log(ctx, EVENTS)
+    assert _strip(c.get(f"/batch/{bid}").text)["error"] == "1"
+
+
+def test_baris_tabel_membawa_data_cari_nim_dan_nama(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert re.search(r'<tr data-baris[^>]*data-cari="111 ani pertama ani\.pdf"', t)
+    assert re.search(r'<tr data-baris[^>]*data-cari="  rusak\.pdf"', t)
+    assert t.count("data-cari=") == 5
+    inp = re.search(r'<input[^>]*type="search"[^>]*>', t)
+    assert inp, "kotak cari tidak ada"
+    idm = re.search(r'id="([\w-]+)"', inp.group(0))
+    assert idm and re.search(rf'<label[^>]*for="{idm.group(1)}"', t)
+    assert re.search(r'<[^>]*data-hasil-cari[^>]*aria-live="polite"|<[^>]*aria-live="polite"[^>]*data-hasil-cari', t)
+
+
+def test_lencana_status_punya_teks_dan_ikon_aria_hidden(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    tbody = t[t.index("<tbody>"):t.index("</tbody>")]
+    lencana = re.findall(r'<span class="lencana ber-glif" data-status="(\w+)">'
+                         r'<span class="glif" aria-hidden="true">([^<]+)</span>([^<]+)</span>', tbody)
+    assert len(lencana) == tbody.count('class="lencana'), "semua lencana tabel memakai glif + teks"
+    teks = {(s, x.strip()) for s, _, x in lencana}
+    assert ("gagal", "gagal-ingest") in teks and ("gagal", "modul-berbeda") in teks
+    assert ("perlu_dicek", "sebagian") in teks and ("perlu_dicek", "1 perlu dicek") in teks
+    assert ("flag", "mirip-tinggi") in teks
+    leg = re.search(r'<ul class="legenda"[^>]*>(.*?)</ul>', t, re.S)
+    assert leg, "legenda tidak ada"
+    for kata in ("bergelombang", "putus", "arsir", "disetujui"):
+        assert kata in leg.group(1)
+
+
+def test_panel_log_ada_dan_terhubung_ke_rute_log(ctx):
+    c, bid = ctx["client"], ctx["bid"]
+    _tulis_log(ctx, EVENTS)
+    t = c.get(f"/batch/{bid}").text
+    panel = re.search(r'<details class="panel-log"[^>]*data-log-url="/batch/(\d+)/log"[^>]*>(.*?)</details>', t, re.S)
+    assert panel and int(panel.group(1)) == bid
+    isi = panel.group(2)
+    summ = re.search(r"<summary>(.*?)</summary>", isi, re.S).group(1)
+    assert "1 galat" in summ and "1 ulang" in summ and "1 panggilan" in summ
+    assert re.search(r'<li data-level="error">', isi) and re.search(r'<li data-level="warn">', isi)
+    assert re.search(r'<button type="button"[^>]*data-hanya-error[^>]*aria-pressed="false"[^>]*>\s*Hanya error', isi)
+    assert f'href="/batch/{bid}/log"' in isi and "Buka log lengkap" in isi
+    d = c.get(f"/batch/{bid}/log").json()
+    assert len(d["baris"]) == len(d["event"]) and "butir_gagal" in d["baris"][-1]
+    js = APP_JS.read_text(encoding="utf-8")
+    assert "data-hanya-error" in js and "innerHTML" not in js
+
+
+def test_tabel_dalam_wadah_gulir_dengan_kolom_sticky_kelas(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert re.search(r'<div class="gulir gulir-tabel"[^>]*>\s*<table class="nilai"', t)
+    assert re.search(r'<th[^>]*class="[^"]*kol-nim', t) and re.search(r'<th[^>]*class="[^"]*kol-nama', t)
+    assert len(re.findall(r'<td class="[^"]*kol-nim', t)) == 5
+    assert len(re.findall(r'<td class="[^"]*kol-nama', t)) == 5
+    css = STYLE.read_text(encoding="utf-8")
+    for kol in ("kol-nim", "kol-nama"):
+        aturan = re.search(rf"\.nilai \.{kol}\s*\{{([^}}]*)\}}", css)
+        assert aturan, kol
+        assert "position: sticky" in aturan.group(1) and "left:" in aturan.group(1)
+    assert re.search(r"\.nilai thead\s*\{[^}]*position: sticky", css)
+    assert re.search(r"\.gulir-tabel\s*\{[^}]*overflow: auto", css)
+
+
+def test_batch_tanpa_laporan_menampilkan_keadaan_kosong_dengan_petunjuk(ctx):
+    c, st = ctx["client"], ctx["st"]
+    kosong = st.buat_batch(2, "m")
+    t = c.get(f"/batch/{kosong}").text
+    m = re.search(r'<td [^>]*class="kosong"[^>]*>(.*?)</td>', t, re.S)
+    assert m and "Batch ini belum punya laporan" in m.group(1) and 'href="/#unggah"' in m.group(1)
+    satu = st.buat_batch(2, "m")
+    st.simpan_laporan(satu, "1", "Ok", "ok.pdf", "dinilai")
+    t2 = c.get(f"/batch/{satu}?masalah=1").text
+    m2 = re.search(r'<td [^>]*class="kosong"[^>]*>(.*?)</td>', t2, re.S)
+    assert m2 and "Tidak ada laporan untuk filter ini" in m2.group(1)
+    assert f'href="/batch/{satu}"' in m2.group(1) and "Hapus filter" in m2.group(1)
+
+
+def test_nim_dan_nama_berbahaya_di_escape_di_tabel_dan_data_cari(ctx):
+    ctx["st"].simpan_laporan(ctx["bid"], "<script>n</script>", "<script>Nama</script>", "<b>.pdf", "dinilai")
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "<script>n" not in t and "<script>nama" not in t.lower() and "<b>.pdf" not in t
+    assert 'data-cari="&lt;script&gt;n&lt;/script&gt; &lt;script&gt;nama&lt;/script&gt; &lt;b&gt;.pdf"' in t
+
+
+# ---- Task 10: halaman detail, alur tinjau cepat ----
+def _bagian(t, sid):
+    """Isi <section> butir sid (sampai section berikutnya)."""
+    i = t.index(f'id="b-{sid}"')
+    return t[t.rindex("<section", 0, i):t.index("</section>", i)]
+
+
+def test_detail_menyediakan_tautan_butir_perlu_dicek_berikutnya(ctx):
+    st, la, ids = ctx["st"], ctx["la"], [b.id for b in ctx["rubrics"][2].semua_butir()]
+    # b1 otomatis, b2 perlu_dicek, ids[3] menunggu -> tautan menunjuk butir pertama yang perlu dicek
+    _butir(st, la, ids[3], None, status="menunggu", rasio=None, confidence=None)
+    t = ctx["client"].get(f"/laporan/{la}").text
+    assert f'<a href="#b-{ctx["b2"]}" class="lompat-perlu">Butir perlu dicek berikutnya</a>' in t
+    assert "2 butir perlu dicek" in t
+    assert "Semua butir sudah dicek" not in t
+    # butir yang sudah disetujui tidak lagi dihitung; tautan pindah ke butir menunggu
+    st.set_override(la, ctx["b2"], None, None, True)
+    t = ctx["client"].get(f"/laporan/{la}").text
+    assert f'<a href="#b-{ids[3]}" class="lompat-perlu">Butir perlu dicek berikutnya</a>' in t
+    assert "1 butir perlu dicek" in t
+
+
+def test_detail_tanpa_butir_perlu_dicek_tidak_menampilkan_tautan(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['lb']}").text
+    assert "lompat-perlu" not in t and "Semua butir sudah dicek" in t
+    ctx["st"].set_override(ctx["la"], ctx["b2"], None, None, True)
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert "lompat-perlu" not in t and "Semua butir sudah dicek" in t
+
+
+def test_detail_menandai_section_perlu_dicek_dengan_data_perlu(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert 'data-perlu="1"' in _bagian(t, ctx["b2"])
+    assert "data-perlu" not in _bagian(t, ctx["b1"])
+    assert t.count('data-perlu="1"') == 1
+    # semua section butir bisa difokus oleh JS (j/k)
+    assert t.count('<section class="butir"') == t.count('tabindex="-1" data-butir')
+    t = ctx["client"].get(f"/laporan/{ctx['le']}").text  # menunggu juga perlu dicek
+    assert 'data-perlu="1"' in _bagian(t, ctx["b1"])
+
+
+def test_flag_dikenal_dijelaskan_dan_flag_asing_tampil_apa_adanya(ctx):
+    from menilai.web import PENJELASAN_FLAG
+    dikenal = {"tidak-terpetakan", "mirip-tinggi", "tanpa-screenshot", "placeholder", "confidence-rendah",
+               "konflik-heuristik", "segmentasi-agy", "agy-gagal", "nim-ganda"}
+    assert dikenal <= set(PENJELASAN_FLAG)
+    assert all(isinstance(v, str) and len(v) > 15 for v in PENJELASAN_FLAG.values())
+    st, la, ids = ctx["st"], ctx["la"], [b.id for b in ctx["rubrics"][2].semua_butir()]
+    _butir(st, la, ids[2], 1.0, status="perlu_dicek", flag=["flag-asing-x", "placeholder"])
+    t = ctx["client"].get(f"/laporan/{la}").text
+    b2 = _bagian(t, ctx["b2"])
+    jelas = PENJELASAN_FLAG["mirip-tinggi"]
+    assert f'title="{jelas}"' in b2, "penjelasan sebagai title lencana"
+    assert re.search(r'<span class="penjelasan-flag">\s*' + re.escape(jelas) + r"\s*</span>", b2), \
+        "penjelasan juga tampil sebagai teks"
+    b3 = _bagian(t, ids[2])
+    assert "flag-asing-x" in b3 and PENJELASAN_FLAG["placeholder"] in b3
+    li_asing = re.search(r"<li[^>]*>((?:(?!</li>).)*flag-asing-x(?:(?!</li>).)*)</li>", b3, re.S)
+    assert li_asing and "penjelasan-flag" not in li_asing.group(1) and "title=" not in li_asing.group(1)
+
+
+def test_pintasan_papan_ketik_didokumentasikan_di_halaman(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    m = re.search(r'<details class="pintasan"[^>]*>(.*?)</details>', t, re.S)
+    assert m, "elemen bantuan pintasan tidak ada"
+    isi = m.group(1)
+    for kunci, arti in (("j", "butir berikutnya"), ("k", "butir sebelumnya"), ("n", "laporan berikutnya")):
+        assert re.search(rf"<kbd>{kunci}</kbd>.*?{arti}", isi, re.S | re.I), kunci
+    assert "kolom isian" in isi  # menjelaskan bahwa pintasan nonaktif saat mengetik
+
+
+def test_detail_bilah_aksi_tetap_berisi_total_dan_navigasi_laporan(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['lb']}").text  # lb: ada sebelumnya (la) dan berikutnya (lc)
+    m = re.search(r'<nav class="bilah-tinjau"[^>]*>(.*?)</nav>', t, re.S)
+    assert m, "bilah aksi tetap tidak ada"
+    bar = m.group(1)
+    assert "belum lengkap" in bar
+    assert f'href="/laporan/{ctx["la"]}"' in bar and f'href="/laporan/{ctx["lc"]}"' in bar
+    assert "data-laporan-berikut" in bar
+    assert "Simpan semua" not in t  # tidak ada simpan massal; tiap butir punya formnya sendiri
+
+
+def test_detail_lencana_memakai_data_status_dengan_glif_aria_hidden(ctx):
+    t = ctx["client"].get(f"/laporan/{ctx['la']}").text
+    assert "lc-" not in t
+    b2 = _bagian(t, ctx["b2"])
+    assert re.search(r'<span class="lencana ber-glif" data-status="perlu_dicek"><span class="glif" '
+                     r'aria-hidden="true">!</span>perlu_dicek</span>', b2)
+    assert re.search(r'data-status="flag"[^>]*><span class="glif" aria-hidden="true">', b2)
+    assert re.search(r'<p class="skor-akhir">.*?Skor akhir.*?6\.00', b2, re.S)
+
+
+@pytest.mark.parametrize("skor,kode", [("-0.01", 400), ("10.01", 400), ("1e9", 400), ("0", 303), ("10", 303)])
+def test_form_override_meng_escape_input_dan_menolak_skor_di_luar_rentang(ctx, skor, kode):
+    c, la, b2 = ctx["client"], ctx["la"], ctx["b2"]
+    bobot = next(b.bobot for b in ctx["rubrics"][2].semua_butir() if b.id == b2)
+    assert bobot == 10  # batas parametrisasi di atas mengikuti bobot butir ini
+    jahat = '</textarea><script>alert("x")</script>'
+    r = c.post(f"/laporan/{la}/butir/{b2}", data={"skor": skor, "feedback": jahat}, follow_redirects=False)
+    assert r.status_code == kode
+    row = next(x for x in ctx["st"].butir_laporan(la) if x["butir_id"] == b2)
+    if kode == 400:
+        assert "skor harus 0..10" in r.text
+        assert row["skor_override"] is None and row["feedback_override"] is None
+        return
+    assert r.headers["location"] == f"/laporan/{la}#b-{b2}"
+    assert row["skor_override"] == float(skor) and row["feedback_override"] == jahat
+    t = c.get(f"/laporan/{la}").text
+    assert '<script>alert("x")' not in t and "</textarea><script>" not in t
+    assert "&lt;/textarea&gt;&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in t

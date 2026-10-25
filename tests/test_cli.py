@@ -1,10 +1,15 @@
+import json
+import re
 import shutil
+import threading
+import time
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 import menilai.cli as cli
+from menilai.jejak import JEJAK_KOSONG
 from menilai.penilai import FakePenilai, HasilAgy, HasilKriteria
 from menilai.rubrik import muat_semua
 from menilai.service import grade_folder
@@ -364,3 +369,280 @@ def test_cli_grade_pemeriksaan_agy_lolos_lanjut(tmp_path, r2dir, monkeypatch):
                                 "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
     assert r.exit_code == 0, r.output
     assert dipanggil == ["gemini-3.8-flash-high"]
+
+
+# --- Task 5: live log, ringkasan, menilai log ---------------------------------
+
+class _AgyJejak(_AgyPalsu):
+    """Palsu yang memancarkan event seperti AgyPenilai (mulai, detak, selesai)."""
+
+    def __init__(self, model="m-uji", jejak=JEJAK_KOSONG, **kw):
+        super().__init__(model)
+        self.jejak = jejak
+
+    def nilai(self, req):
+        self.jejak.catat("agy_mulai", model=self.model, effort=None, percobaan=1, konteks=req.konteks,
+                         argv_tanpa_prompt=["agy", "--model", self.model])
+        self.jejak.catat("agy_menunggu", konteks=req.konteks, model=self.model, detik_berjalan=45.2)
+        h = super().nilai(req)
+        self.jejak.catat("agy_selesai", model=self.model, durasi_ms=1234, tokens=10, percobaan=1,
+                         konteks=req.konteks)
+        return h
+
+
+def _grade(tmp_path, r2dir, monkeypatch, *ekstra):
+    monkeypatch.setattr(cli, "AgyPenilai", _AgyJejak)
+    inp = tmp_path / "in"
+    inp.mkdir(exist_ok=True)
+    from sintetis import pdf_modul2
+    pdf_modul2(inp / "255150301111001_a.pdf")
+    data = tmp_path / "data"
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--model", "m-uji",
+                                "--rubrics", str(r2dir), "--data-dir", str(data), *ekstra])
+    return r, data
+
+
+def _log_files(d: Path) -> list[Path]:
+    return sorted(d.glob("grade-*.jsonl"))
+
+
+def _jenis(path: Path) -> list[str]:
+    return [json.loads(b)["jenis"] for b in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_grade_menulis_jsonl_dan_mencetak_ringkasan_log(tmp_path, r2dir, monkeypatch):
+    r, data = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    berkas = _log_files(data / "log")
+    assert len(berkas) == 1
+    jenis = _jenis(berkas[0])
+    assert "batch_mulai" in jenis and "butir_selesai" in jenis and "agy_selesai" in jenis
+    assert f"Log: {berkas[0]}" in r.output
+    m = re.search(r"(\d+) panggilan agy, (\d+) cache hit, (\d+) retry, (\d+) error, (\d+) token, \S", r.output)
+    assert m, r.output
+    n = jenis.count("agy_selesai")
+    assert int(m.group(1)) == n and int(m.group(5)) == 10 * n
+    # run kedua: semua dari cache
+    r = runner.invoke(cli.app, ["grade", str(tmp_path / "in"), "--modul", "2", "--model", "m-uji",
+                                "--rubrics", str(r2dir), "--data-dir", str(data)])
+    m = re.search(r"(\d+) panggilan agy, (\d+) cache hit", r.output)
+    assert m and m.group(1) == "0" and int(m.group(2)) == n
+
+
+def test_grade_live_default_mencetak_event_saat_terjadi_berurutan(tmp_path, r2dir, monkeypatch):
+    r, _ = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    err = r.stderr
+    assert "batch_mulai" in err and "butir_selesai" in err and "ingest_ok" in err
+    assert err.index("batch_mulai") < err.index("butir_selesai") < err.index("batch_selesai")
+    assert re.search(r"^\d\d:\d\d:\d\d \[INFO\] agy_selesai", err, re.M)
+    assert "cache_miss" not in err  # hanya dengan -v
+
+
+def test_grade_live_menampilkan_detak_agy_menunggu(tmp_path, r2dir, monkeypatch):
+    r, _ = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    assert "masih menunggu agy 45 d" in r.stderr
+
+
+def test_grade_tenang_tidak_mencetak_event_individual_tapi_tetap_menulis_jsonl(tmp_path, r2dir, monkeypatch):
+    r, data = _grade(tmp_path, r2dir, monkeypatch, "--tenang")
+    assert r.exit_code == 0, r.output
+    assert "butir_selesai" not in r.output and "batch_mulai" not in r.output
+    assert "butir_selesai" in _jenis(_log_files(data / "log")[0])
+    assert "panggilan agy" in r.output and "Log: " in r.output
+
+
+def test_grade_verbose_menambah_detail_model_dan_durasi(tmp_path, r2dir, monkeypatch):
+    r, _ = _grade(tmp_path, r2dir, monkeypatch)
+    baris = [b for b in r.stderr.splitlines() if "] agy_selesai" in b]
+    assert baris and all("m-uji" not in b and "1.2 d" not in b for b in baris)
+    sub = tmp_path / "v"
+    sub.mkdir()
+    r, _ = _grade(sub, r2dir, monkeypatch, "-v")
+    assert r.exit_code == 0, r.output
+    baris = [b for b in r.stderr.splitlines() if "] agy_selesai" in b]
+    assert baris and all("m-uji" in b and "1.2 d" in b for b in baris)
+    assert "cache_miss" in r.stderr
+    assert any("argv" in b and "--model" in b for b in r.stderr.splitlines() if "] agy_mulai" in b)
+
+
+def test_grade_non_tty_tidak_mencetak_karakter_carriage_return_progres(tmp_path, r2dir, monkeypatch):
+    r, _ = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    assert "\r" not in r.output and "\x1b" not in r.output
+    assert "Batch 1 selesai" in r.output
+
+
+def test_grade_tty_menghapus_dan_menggambar_ulang_progres(tmp_path, r2dir, monkeypatch):
+    monkeypatch.setattr(cli, "_stderr_tty", lambda: True)
+    r, _ = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    err = r.stderr
+    assert "\r\x1b[K" in err and re.search(r"\d+/\d+ butir", err)
+    # baris live diawali penghapus baris progres
+    assert re.search(r"\r\x1b\[K\d\d:\d\d:\d\d \[INFO\] butir_selesai", err)
+    assert "\r" not in r.stdout
+
+
+def test_grade_tetap_selesai_bila_log_dir_tidak_bisa_ditulis(tmp_path, r2dir, monkeypatch):
+    bukan_folder = tmp_path / "berkas-biasa"
+    bukan_folder.write_text("x")
+    r, _ = _grade(tmp_path, r2dir, monkeypatch, "--log-dir", str(bukan_folder))
+    assert r.exit_code == 0, r.output
+    assert r.output.count("Peringatan") == 1 and "log tidak bisa ditulis" in r.output
+    assert "Batch 1 selesai" in r.output and "panggilan agy" in r.output
+
+
+def _tulis_log(path: Path, events: list[dict]):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        for e in events:
+            f.write(json.dumps({"t": "2026-10-25T03:04:05.000+00:00", "level": "info", **e}) + "\n")
+
+
+def test_log_errors_hanya_menampilkan_level_error(tmp_path):
+    data = tmp_path / "data"
+    _tulis_log(data / "log" / "grade-20261025-030405.jsonl", [
+        {"jenis": "batch_mulai", "batch": 1},
+        {"jenis": "agy_gagal", "level": "error", "kelas": "AgyError", "pesan": "kuota habis"},
+        {"jenis": "agy_retry", "level": "warn", "alasan": "timeout"},
+        {"jenis": "butir_gagal", "level": "error", "butir": "t1", "pesan": "rusak"},
+    ])
+    r = runner.invoke(cli.app, ["log", "--errors", "--data-dir", str(data)])
+    assert r.exit_code == 0, r.output
+    baris = r.stdout.splitlines()
+    assert len(baris) == 2 and all("[ERROR]" in b for b in baris)
+    assert "kuota habis" in r.stdout and "batch_mulai" not in r.stdout
+    r = runner.invoke(cli.app, ["log", "--tail", "1", "--data-dir", str(data)])
+    assert r.exit_code == 0 and r.stdout.splitlines()[-1].endswith("rusak") and "batch_mulai" not in r.stdout
+
+
+def test_log_tanpa_berkas_exit_1_dengan_pesan(tmp_path):
+    r = runner.invoke(cli.app, ["log", "--data-dir", str(tmp_path / "data")])
+    assert r.exit_code == 1 and "Belum ada log" in r.output
+    r = runner.invoke(cli.app, ["log", "--berkas", str(tmp_path / "tidak.jsonl")])
+    assert r.exit_code == 1 and "tidak ditemukan" in r.output
+    _tulis_log(tmp_path / "data" / "log" / "grade-20261025-030405.jsonl", [{"jenis": "batch_mulai", "batch": 1}])
+    r = runner.invoke(cli.app, ["log", "--batch", "7", "--data-dir", str(tmp_path / "data")])
+    assert r.exit_code == 1 and "batch 7" in r.output.lower()
+
+
+def test_log_default_terbaru_dan_batch_tertentu(tmp_path):
+    data = tmp_path / "data"
+    _tulis_log(data / "log" / "grade-20261025-010000.jsonl", [{"jenis": "batch_mulai", "batch": 1},
+                                                               {"jenis": "ingest_ok", "berkas": "lama.pdf"}])
+    _tulis_log(data / "log" / "grade-20261025-020000.jsonl", [{"jenis": "batch_mulai", "batch": 2},
+                                                               {"jenis": "ingest_ok", "berkas": "baru.pdf"}])
+    r = runner.invoke(cli.app, ["log", "--data-dir", str(data)])
+    assert r.exit_code == 0 and "baru.pdf" in r.stdout and "lama.pdf" not in r.stdout
+    r = runner.invoke(cli.app, ["log", "--batch", "1", "--data-dir", str(data)])
+    assert r.exit_code == 0 and "lama.pdf" in r.stdout and "baru.pdf" not in r.stdout
+
+
+def test_log_follow_menampilkan_event_baru_yang_ditulis_setelah_mulai(tmp_path, monkeypatch):
+    import menilai.jejak as jejak_mod
+
+    p = tmp_path / "data" / "log" / "grade-20261025-030405.jsonl"
+    _tulis_log(p, [{"jenis": "batch_mulai", "batch": 1}])
+    asli = jejak_mod.ikuti_log
+    mulai = threading.Event()
+
+    def ikut(path, berhenti, tunggu_s=0.5, **kw):
+        mulai.set()
+        for e in asli(path, berhenti, 0.02, **kw):
+            yield e
+            if e["jenis"] == "butir_selesai":
+                berhenti.set()
+
+    def penulis():
+        mulai.wait(3)
+        time.sleep(0.1)
+        _tulis_log(p, [{"jenis": "butir_selesai", "laporan": "x.pdf", "butir": "t9", "skor": 1, "status": "ok"}])
+
+    monkeypatch.setattr(cli, "ikuti_log", ikut)
+    t = threading.Thread(target=penulis, daemon=True)
+    t.start()
+    r = runner.invoke(cli.app, ["log", "--follow", "--data-dir", str(tmp_path / "data")])
+    t.join(3)
+    assert r.exit_code == 0, r.output
+    assert r.stdout.index("batch_mulai") < r.stdout.index("butir_selesai") and "t9" in r.stdout
+
+
+def test_log_follow_ctrl_c_keluar_kode_0(tmp_path, monkeypatch):
+    _tulis_log(tmp_path / "data" / "log" / "grade-20261025-030405.jsonl", [{"jenis": "batch_mulai", "batch": 1}])
+
+    def ikut(path, berhenti, tunggu_s=0.5, **kw):
+        yield {"jenis": "batch_mulai", "level": "info", "batch": 1}
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "ikuti_log", ikut)
+    r = runner.invoke(cli.app, ["log", "-f", "--data-dir", str(tmp_path / "data")])
+    assert r.exit_code == 0, r.output
+    assert "batch_mulai" in r.stdout
+
+
+def test_serve_factory_menerima_jejak(tmp_path, r2dir, monkeypatch):
+    import uvicorn
+
+    import menilai.web as web
+    from menilai.jejak import Jejak
+
+    ditangkap = {}
+    asli = web.create_app
+
+    def tangkap(store, semua, kerja, factory, **kw):
+        ditangkap["f"] = factory
+        ditangkap["kw"] = kw
+        return asli(store, semua, kerja, factory, **kw)
+
+    monkeypatch.setattr(web, "create_app", tangkap)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    monkeypatch.setattr(cli, "AgyPenilai", _AgyJejak)
+    r = runner.invoke(cli.app, ["serve", "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
+    assert r.exit_code == 0, r.output
+    j = Jejak()
+    p = ditangkap["f"]("m", jejak=j)
+    assert p.jejak is j and p.inner.jejak is j
+    assert ditangkap["f"]("m").inner.jejak is JEJAK_KOSONG
+    monkeypatch.setattr(cli, "cek_agy", lambda: {"model": ["m1", "m2"]})
+    assert ditangkap["kw"]["daftar_model"]() == ["m1", "m2"]
+
+
+def test_log_terbaru_memilih_berkas_bersufiks_yang_lebih_akhir(tmp_path):
+    d = tmp_path / "log"
+    for nama in ("grade-20261025-010000.jsonl", "grade-20261025-010000-02.jsonl"):
+        _tulis_log(d / nama, [{"jenis": "ingest_ok", "berkas": nama}])
+    assert cli._log_terbaru(d).name == "grade-20261025-010000-02.jsonl"
+    assert cli._log_batch(d, 99) is None
+
+
+def test_log_follow_tail_tidak_memecah_event_pada_pemisah_unicode(tmp_path, monkeypatch):
+    p = tmp_path / "data" / "log" / "grade-20261025-030405.jsonl"
+    p.parent.mkdir(parents=True)
+    e = {"t": "2026-10-25T03:04:05.000+00:00", "level": "warn", "jenis": "agy_gagal",
+         "stderr_tail": "baris dua\x0btiga\x85empat"}
+    p.write_text(json.dumps(e, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def ikut(path, berhenti, *a, **kw):
+        return iter(())
+
+    monkeypatch.setattr(cli, "ikuti_log", ikut)
+    r = runner.invoke(cli.app, ["log", "--follow", "--tail", "5", "--data-dir", str(tmp_path / "data")])
+    assert r.exit_code == 0, r.output
+    assert r.stdout.count("agy_gagal") == 1
+
+
+def test_grade_cli_mencatat_log_path_batch_dan_rute_web_menyajikannya(tmp_path, r2dir, monkeypatch):
+    from fastapi.testclient import TestClient
+    from menilai.web import create_app
+    r, data = _grade(tmp_path, r2dir, monkeypatch)
+    assert r.exit_code == 0, r.output
+    berkas = _log_files(data / "log")
+    assert len(berkas) == 1
+    st = Store(data / "menilai.db")
+    bid = st.batch_terakhir(2)
+    assert st.get_batch(bid)["log_path"] == str(berkas[0])
+    app = create_app(st, muat_semua(r2dir), data / "kerja", lambda m, jejak=None: FakePenilai({}))
+    resp = TestClient(app, base_url="http://localhost").get(f"/batch/{bid}/log")
+    assert resp.status_code == 200 and any(e["jenis"] == "batch_mulai" for e in resp.json()["event"])

@@ -543,3 +543,72 @@ def test_batch_menyimpan_folder_sumber(tmp_path, store, rubrics):
     _modul2(d)
     bid = _run(d, tmp_path, store, rubrics, _fake(rubrics[2]))
     assert store.get_batch(bid)["folder"] == str(d.resolve())
+
+
+# --- event jejak ---
+
+def _jejak():
+    from menilai.jejak import Jejak
+    ev: list[dict] = []
+    return Jejak(tampil=ev.append), ev
+
+
+def test_event_ingest_gagal_untuk_pdf_rusak(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    (d / "255150301111002_rusak.pdf").write_bytes(b"bukan pdf")
+    jejak, ev = _jejak()
+    _run(d, tmp_path, store, rubrics, _fake(rubrics[2]), jejak=jejak)
+    gagal = [e for e in ev if e["jenis"] == "ingest_gagal"]
+    assert len(gagal) == 1
+    assert gagal[0]["berkas"] == "255150301111002_rusak.pdf" and gagal[0]["alasan"]
+    ok = [e for e in ev if e["jenis"] == "ingest_ok"]
+    assert [e["berkas"] for e in ok] == [f"{NIM}_a.pdf"]
+
+
+def test_event_butir_gagal_memuat_pesan_error_penuh_lebih_dari_200_karakter(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    panjang = "X" * 500
+    jejak, ev = _jejak()
+    bid = _run(d, tmp_path, store, rubrics,
+               GagalSekali(_fake(rubrics[2]).hasil, AgyError(panjang)), jejak=jejak)
+    gagal = [e for e in ev if e["jenis"] == "butir_gagal"]
+    assert len(gagal) == 1
+    assert gagal[0]["level"] == "error" and gagal[0]["butir"] == "t2"
+    assert gagal[0]["berkas"] == f"{NIM}_a.pdf"
+    assert panjang in gagal[0]["pesan"] and len(gagal[0]["pesan"]) > 200
+    lap = store.laporan_batch(bid)[0]
+    bukti = {b["butir_id"]: b for b in store.butir_laporan(lap["id"])}["t2"]["bukti"][0]
+    assert bukti == f"error: {panjang[:200]}"  # DB tetap dipotong 200 karakter
+    assert any(e["jenis"] == "butir_selesai" for e in ev)
+
+
+def test_event_batch_mulai_dan_batch_selesai_berurutan(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    jejak, ev = _jejak()
+    bid = _run(d, tmp_path, store, rubrics, _fake(rubrics[2]), jejak=jejak)
+    jenis = [e["jenis"] for e in ev]
+    assert jenis.index("ingest_ok") < jenis.index("batch_mulai") < jenis.index("segmentasi_selesai")
+    assert jenis[-1] == "batch_selesai" and jenis.count("batch_mulai") == 1
+    mulai = ev[jenis.index("batch_mulai")]
+    assert mulai["batch"] == bid and mulai["modul"] == 2 and mulai["model"] == "m" and mulai["n_berkas"] == 1
+    assert "segmentasi_selesai" in jenis
+    seg = next(e for e in ev if e["jenis"] == "segmentasi_selesai")
+    assert seg["via"] == "heuristik" and seg["berkas"] == f"{NIM}_a.pdf"
+    assert ev[-1]["batch"] == bid
+
+
+def test_konteks_permintaan_memuat_nim_butir_dan_berkas(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d)
+    fake = _fake(rubrics[2])
+    _run(d, tmp_path, store, rubrics, fake)
+    assert fake.panggilan
+    for r in fake.panggilan:
+        assert r.konteks == f"{NIM}/{r.butir.id} {NIM}_a.pdf"

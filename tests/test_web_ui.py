@@ -1,0 +1,356 @@
+"""Tes UI web: token warna (kontras WCAG), kerangka halaman, aksesibilitas dasar."""
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from menilai.penilai import FakePenilai
+from menilai.rubrik import muat_semua
+from menilai.store import Store
+from menilai.web import create_app
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "src" / "menilai" / "web"
+CSS = WEB / "static" / "style.css"
+
+STATUS_WAJIB = {"otomatis", "perlu_dicek", "override", "menunggu", "gagal"}
+
+
+def _luminans(hex_warna: str) -> float:
+    h = hex_warna.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    kanal = []
+    for i in (0, 2, 4):
+        c = int(h[i:i + 2], 16) / 255
+        kanal.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    r, g, b = kanal
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def kontras(hex_a: str, hex_b: str) -> float:
+    """Rasio kontras WCAG 2.x antara dua warna hex (#rrggbb atau #rgb)."""
+    la, lb = _luminans(hex_a), _luminans(hex_b)
+    terang, gelap = max(la, lb), min(la, lb)
+    return (terang + 0.05) / (gelap + 0.05)
+
+
+def test_kontras_rumus_wcag():
+    assert kontras("#000000", "#ffffff") == pytest.approx(21.0)
+    assert kontras("#fff", "#fff") == pytest.approx(1.0)
+    assert kontras("#777777", "#ffffff") == pytest.approx(4.48, abs=0.01)
+
+
+def _token_mode() -> dict[str, dict[str, str]]:
+    css = CSS.read_text(encoding="utf-8")
+    gelap = re.search(r"@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{\s*:root\s*\{([^}]*)\}", css)
+    terang = re.search(r":root\s*\{([^}]*)\}", css)
+    assert terang and gelap, "style.css harus punya :root dan :root di dalam prefers-color-scheme: dark"
+    assert terang.start() < gelap.start(), ":root terang harus berdiri sendiri sebelum blok gelap"
+
+    def ambil(isi: str) -> dict[str, str]:
+        return dict(re.findall(r"--([a-z0-9_-]+)\s*:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b", isi))
+
+    return {"terang": ambil(terang.group(1)), "gelap": ambil(gelap.group(1))}
+
+
+def test_token_status_memenuhi_kontras_4_5_mode_terang_dan_gelap():
+    for mode, tok in _token_mode().items():
+        status = {m.group(1) for k in tok if (m := re.fullmatch(r"status-([a-z_]+)-teks", k))}
+        assert STATUS_WAJIB <= status, f"{mode}: token status kurang {STATUS_WAJIB - status}"
+        for s in status:
+            teks, latar = tok[f"status-{s}-teks"], tok.get(f"status-{s}-latar")
+            assert latar, f"{mode}: --status-{s}-latar tidak ada"
+            assert kontras(teks, latar) >= 4.5, f"{mode} {s}: {teks} di {latar} = {kontras(teks, latar):.2f}"
+
+
+def test_token_teks_dasar_memenuhi_kontras_4_5():
+    for mode, tok in _token_mode().items():
+        for depan in ("tinta", "tinta-redup", "koreksi", "sah", "biru-pena"):
+            for latar in ("kertas", "lembar"):
+                r = kontras(tok[depan], tok[latar])
+                assert r >= 4.5, f"{mode}: --{depan} di --{latar} = {r:.2f}"
+
+
+def test_tidak_ada_aset_eksternal():
+    berkas = [p for p in WEB.rglob("*") if p.suffix in {".css", ".html", ".js"}]
+    assert berkas
+    for p in berkas:
+        teks = p.read_text(encoding="utf-8")
+        for pola in ("http://", "https://", "@import url("):
+            assert pola not in teks, f"{p.relative_to(WEB)} memuat {pola!r}"
+
+
+@pytest.fixture
+def client(tmp_path):
+    rubrics = muat_semua(ROOT / "rubrics")
+    st = Store(tmp_path / "data" / "m.db")
+    kerja = tmp_path / "data" / "kerja"
+    kerja.mkdir(parents=True)
+    app = create_app(st, rubrics, kerja, lambda m: FakePenilai({}))
+    return TestClient(app, base_url="http://localhost")
+
+
+@pytest.mark.parametrize("path,aktif", [("/", "Batch"), ("/rubrik", "Rubrik")])
+def test_halaman_memuat_lompat_ke_konten_dan_lang_id(client, path, aktif):
+    t = client.get(path).text
+    assert '<html lang="id">' in t
+    lompat = re.search(r'<a [^>]*href="#([\w-]+)"[^>]*>\s*Lompat ke konten\s*</a>', t)
+    assert lompat, "tautan 'Lompat ke konten' tidak ada"
+    assert t.index(lompat.group(0)) < t.index("<nav"), "tautan lompat harus sebelum navigasi"
+    assert re.search(rf'<main [^>]*id="{lompat.group(1)}"', t), "target lompat harus <main>"
+    terkini = re.findall(r'<a [^>]*aria-current="page"[^>]*>([^<]+)</a>', t)
+    assert terkini == [aktif]
+
+
+def test_fokus_terlihat_didefinisikan():
+    css = CSS.read_text(encoding="utf-8")
+    aturan = re.search(r":focus-visible\s*\{([^}]*)\}", css)
+    assert aturan and "outline" in aturan.group(1)
+
+
+def test_reduced_motion_dihormati():
+    css = CSS.read_text(encoding="utf-8")
+    assert re.search(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)", css)
+
+
+def test_kelas_komponen_dasar_tersedia():
+    css = CSS.read_text(encoding="utf-8")
+    for sel in (".bilah-atas", ".halaman", ".kartu", ".lencana[data-status", ".strip-ringkasan",
+                ".tombol", ".tombol-utama", ".visually-hidden"):
+        assert sel in css, f"{sel} tidak ada di style.css"
+
+
+# ---- Task 8: halaman Batch ----
+def _app(tmp_path, **kw):
+    rubrics = muat_semua(ROOT / "rubrics")
+    st = Store(tmp_path / "data" / "m.db")
+    kerja = tmp_path / "data" / "kerja"
+    kerja.mkdir(parents=True, exist_ok=True)
+    fp = kw.pop("penilai", lambda m: FakePenilai({}))
+    return create_app(st, rubrics, kerja, fp, **kw), st
+
+
+def _c(tmp_path, **kw):
+    app, st = _app(tmp_path, **kw)
+    return TestClient(app, base_url="http://localhost"), st
+
+
+def _pdf_kecil():
+    import pymupdf
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 100), "Laporan Praktikum Modul 2")
+    return d.tobytes()
+
+
+def test_form_memakai_select_model_dari_daftar_model(tmp_path):
+    from menilai.web import MODEL_DEFAULT
+    c, _ = _c(tmp_path, daftar_model=lambda: ["alfa-1", MODEL_DEFAULT, "beta-2"])
+    t = c.get("/").text
+    sel = re.search(r'<select[^>]*name="model"[^>]*>(.*?)</select>', t, re.S)
+    assert sel, "select name=model tidak ada"
+    opsi = sel.group(1)
+    assert 'value="alfa-1"' in opsi and 'value="beta-2"' in opsi
+    assert re.search(rf'<option value="{re.escape(MODEL_DEFAULT)}"[^>]*selected', opsi)
+    assert "Model lain" in opsi
+    assert 'name="model_lain"' in t
+    assert not re.search(r'<input[^>]*name="model"[^>]*>', t)  # tepat satu kendali bernama model
+
+
+@pytest.mark.parametrize("daftar", [None, lambda: [], lambda: (_ for _ in ()).throw(RuntimeError("agy mati"))])
+def test_form_jatuh_ke_input_teks_bila_daftar_kosong_dengan_catatan(tmp_path, daftar):
+    from menilai.web import MODEL_DEFAULT
+    c, _ = _c(tmp_path, daftar_model=daftar)
+    r = c.get("/")
+    assert r.status_code == 200
+    t = r.text
+    assert re.search(rf'<input[^>]*name="model"[^>]*value="{re.escape(MODEL_DEFAULT)}"', t)
+    assert not re.search(r'<select[^>]*name="model"', t)
+    live = re.search(r'<[^>]*aria-live="polite"[^>]*>(.*?)</', t, re.S)
+    assert live and "agy belum terpasang atau belum login" in t[live.start():live.start() + 400]
+
+
+def test_model_lain_dipakai_dan_tetap_divalidasi_regex_di_server(tmp_path):
+    c, st = _c(tmp_path, daftar_model=lambda: ["alfa-1"])
+    berkas = [("files", ("a.pdf", _pdf_kecil(), "application/pdf"))]
+    buruk = c.post("/batch", data={"modul": "2", "model": "__lain__", "model_lain": "x; rm -rf /",
+                                   "jobs": "1"}, files=berkas)
+    assert buruk.status_code == 400 and not st.daftar_batch()
+    buruk2 = c.post("/batch", data={"modul": "2", "model": "$(x)", "jobs": "1"}, files=berkas)
+    assert buruk2.status_code == 400
+    ok = c.post("/batch", data={"modul": "2", "model": "__lain__", "model_lain": "model-baru-9",
+                                "jobs": "1"}, files=berkas, follow_redirects=False)
+    assert ok.status_code == 303
+    assert st.daftar_batch()[-1]["model"] == "model-baru-9"
+
+
+def test_daftar_model_di_cache_60_detik_dan_diperbarui_sesudahnya(tmp_path):
+    waktu = [1000.0]
+    n = []
+
+    def daftar():
+        n.append(1)
+        return [f"m{len(n)}"]
+    c, _ = _c(tmp_path, daftar_model=daftar, jam=lambda: waktu[0])
+    assert 'value="m1"' in c.get("/").text
+    waktu[0] += 59
+    assert 'value="m1"' in c.get("/").text and len(n) == 1
+    waktu[0] += 2
+    assert 'value="m2"' in c.get("/").text and len(n) == 2
+
+
+def test_dropzone_punya_label_dan_input_file_terhubung(client):
+    t = client.get("/").text
+    inp = re.search(r'<input[^>]*type="file"[^>]*>', t)
+    assert inp and 'name="files"' in inp.group(0) and "multiple" in inp.group(0)
+    idm = re.search(r'id="([\w-]+)"', inp.group(0))
+    assert idm
+    lab = re.search(rf'<label[^>]*for="{idm.group(1)}"[^>]*>(.*?)</label>', t, re.S)
+    assert lab and "<input" in lab.group(1), "input file harus dibungkus label for=id"
+    assert "display:none" not in t.replace(" ", "")
+    assert 'data-daftar-berkas' in t and 'aria-live' in t
+
+
+def test_riwayat_batch_kosong_menampilkan_ajakan_unggah(client):
+    t = client.get("/").text
+    assert "Belum ada batch" in t
+    assert re.search(r'<a[^>]*href="#unggah"[^>]*>', t) and 'id="unggah"' in t
+
+
+def test_riwayat_batch_memakai_lencana_data_status(tmp_path):
+    c, st = _c(tmp_path)
+    bid = st.buat_batch(2, "m")
+    st.set_batch_status(bid, "selesai")
+    t = c.get("/").text
+    assert re.search(r'<span class="lencana" data-status="selesai"', t)
+    assert re.search(r'<td class="nowrap"><a href="/batch/\d+">Batch', t)
+
+
+def test_galat_pemeriksaan_agy_ditampilkan_di_form(tmp_path):
+    from menilai.penilai import AgyKonfigurasiError
+
+    class Tolak(FakePenilai):
+        def cek_konfigurasi(self):
+            raise AgyKonfigurasiError("agy belum login")
+    c, st = _c(tmp_path, penilai=lambda m: Tolak({}))
+    r = c.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+               files=[("files", ("a.pdf", _pdf_kecil(), "application/pdf"))])
+    assert r.status_code == 400
+    m = re.search(r'role="alert"[^>]*>(.*?)</', r.text, re.S)
+    assert m and "agy belum login" in m.group(1)
+    assert 'enctype="multipart/form-data"' in r.text  # halaman form utuh, bukan halaman kosong
+
+
+def test_galat_tipe_berkas_ditampilkan_di_form(client):
+    r = client.post("/batch", data={"modul": "2", "model": "m", "jobs": "1"},
+                    files=[("files", ("a.exe", b"x", "application/octet-stream"))])
+    assert r.status_code == 400 and 'role="alert"' in r.text and ".pdf" in r.text
+
+
+def test_daftar_model_lambat_tidak_memblokir_permintaan_lain(tmp_path):
+    import threading
+    mulai, lepas = threading.Event(), threading.Event()
+
+    def lambat():
+        mulai.set()
+        lepas.wait(5)
+        return ["m-lambat"]
+    c, _ = _c(tmp_path, daftar_model=lambat, jam=lambda: 1000.0)
+    hasil = {}
+    t = threading.Thread(target=lambda: hasil.update(r=c.get("/")))
+    t.start()
+    assert mulai.wait(5)
+    # permintaan kedua saat agy masih lambat: segera dilayani dengan fallback
+    sel = threading.Thread(target=lambda: hasil.update(r2=c.get("/")))
+    sel.start()
+    sel.join(2)
+    assert not sel.is_alive(), "permintaan kedua terblokir menunggu daftar_model"
+    assert hasil["r2"].status_code == 200 and 'name="model"' in hasil["r2"].text
+    assert "agy belum terpasang" in hasil["r2"].text
+    lepas.set()
+    t.join(5)
+    assert 'value="m-lambat"' in hasil["r"].text
+
+
+def test_kegagalan_daftar_model_dicache_pendek_lalu_dicoba_lagi(tmp_path):
+    waktu = [1000.0]
+    n = []
+
+    def daftar():
+        n.append(1)
+        if len(n) == 1:
+            raise RuntimeError("agy belum login")
+        return ["pulih-1"]
+    c, _ = _c(tmp_path, daftar_model=daftar, jam=lambda: waktu[0])
+    assert 'value="pulih-1"' not in c.get("/").text and len(n) == 1
+    waktu[0] += 9
+    assert 'value="pulih-1"' not in c.get("/").text and len(n) == 1  # masih dalam 10 s
+    waktu[0] += 2
+    t = c.get("/").text
+    assert len(n) == 2 and 'value="pulih-1"' in t and re.search(r'<select[^>]*name="model"', t)
+
+
+# ---- Task 9: hover baris tidak menghapus isian sel status ----
+def test_hover_baris_tidak_menghapus_isian_status_sel():
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+    hover = []
+    for sel, isi in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        for s in sel.split(","):
+            s = s.strip()
+            if ".nilai" in s and ":hover" in s and "background" in isi:
+                hover.append(s)
+    assert hover, "harus ada tint hover baris tabel nilai"
+    for s in hover:
+        # sel sasaran (bagian terakhir) wajib mengecualikan sel berkelas status st-*
+        target = s.split()[-1]
+        assert target.startswith("td") and ':not([class*="st-"])' in target, s
+
+
+def test_gulir_riwayat_batch_tidak_memakai_tinggi_maksimum(tmp_path):
+    """max-height/overflow:auto untuk header sticky hanya untuk tabel nilai (.gulir-tabel),
+    bukan .gulir polos yang juga dipakai daftar riwayat batch."""
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+    tinggi = [sel for sel, isi in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if "max-height" in isi]
+    for sel in tinggi:
+        for s in sel.split(","):
+            assert not re.search(r"\.gulir(?![\w-])", s.strip()), f"max-height mengenai .gulir polos: {s.strip()}"
+    assert any(".gulir-tabel" in sel for sel in tinggi), ".gulir-tabel harus punya max-height"
+    c, st = _c(tmp_path)
+    st.set_batch_status(st.buat_batch(2, "m"), "selesai")
+    t = c.get("/").text
+    wadah = re.search(r'<div class="(gulir[^"]*)"', t)
+    assert wadah and wadah.group(1) == "gulir", wadah and wadah.group(1)
+
+
+# ---- Task 10: halaman detail ----
+JS = WEB / "static" / "app.js"
+
+
+def test_pintasan_js_dilewati_saat_mengetik_atau_dengan_modifier():
+    js = JS.read_text(encoding="utf-8")
+    m = re.search(r"function abaikanPintasan\(e\)\s*\{(.*?)\n  \}", js, re.S)
+    assert m, "penjaga pintasan tidak ada"
+    jaga = m.group(1)
+    for kata in ("INPUT", "TEXTAREA", "SELECT", "isContentEditable", "ctrlKey", "metaKey", "altKey"):
+        assert kata in jaga, kata
+    for kunci in ('"j"', '"k"', '"n"'):
+        assert kunci in js
+    assert "abaikanPintasan(e)" in js
+    assert "prefers-reduced-motion" in js and "scrollIntoView" in js
+
+
+def test_js_tidak_memakai_innerhtml_untuk_nama_berkas_atau_jawaban():
+    js = JS.read_text(encoding="utf-8")
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "outerHTML" not in js
+
+
+def test_bilah_tinjau_tidak_menutupi_fokus():
+    css = CSS.read_text(encoding="utf-8")
+    assert re.search(r"\.bilah-tinjau\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0", css)
+    assert re.search(r"scroll-padding-bottom", css), "fokus/lompatan tidak boleh tertutup bilah bawah"
+
+
+def test_base_html_punya_ikon_data_uri_agar_tak_ada_404_favicon():
+    base = (ROOT / "src" / "menilai" / "web" / "templates" / "base.html").read_text(encoding="utf-8")
+    assert '<link rel="icon" href="data:,">' in base

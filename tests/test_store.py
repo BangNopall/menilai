@@ -245,3 +245,24 @@ def test_batch_menyimpan_paksa_dan_migrasi_idempoten(tmp_path):
     assert not st.get_batch(st.buat_batch(3, "m"))["paksa"]
     st.set_batch_paksa(1)
     assert st.get_batch(1)["paksa"] == 1
+
+
+def test_store_menyimpan_log_path_batch(tmp_path):
+    st = Store(tmp_path / "m.db")
+    b = st.buat_batch(2, "m")
+    assert st.get_batch(b)["log_path"] is None
+    st.set_batch_log(b, "/x/log/grade-1.jsonl")
+    assert st.get_batch(b)["log_path"] == "/x/log/grade-1.jsonl"
+
+
+def test_log_path_migrasi_db_lama(tmp_path):
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE batch (id INTEGER PRIMARY KEY AUTOINCREMENT, modul INTEGER NOT NULL, "
+                  "model TEXT NOT NULL, dibuat TEXT NOT NULL, status TEXT, pesan TEXT)")
+        c.execute("INSERT INTO batch(modul, model, dibuat) VALUES (2,'m','t')")
+    st = Store(p)
+    Store(p)  # idempoten
+    assert st.get_batch(1)["log_path"] is None
+    st.set_batch_log(1, "/x/y.jsonl")
+    assert st.get_batch(1)["log_path"] == "/x/y.jsonl"

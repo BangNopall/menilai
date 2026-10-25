@@ -1,12 +1,17 @@
 """CLI Typer (spec 5.7)."""
 from __future__ import annotations
 
+import sys
+import tempfile
+import threading
+import time
 from pathlib import Path
 
 import typer
 
 from menilai.agy_runner import AgyPenilai, cek_agy
 from menilai.export import export_rows, tulis_csv, tulis_xlsx
+from menilai.jejak import TAMPIL_LIVE, Jejak, baca_log, format_baris, ikuti_log, urai_baris
 from menilai.penilai import AgyError, CachedPenilai
 from menilai.rubrik import RubrikTidakValid, muat_semua
 from menilai.service import grade_folder
@@ -56,6 +61,91 @@ def _store(data_dir: Path) -> Store:
     return Store(data_dir / "menilai.db")
 
 
+# --- live log -----------------------------------------------------------------
+
+# event info yang dicetak live secara default (warn/error selalu dicetak)
+TAMPIL_RINCI = TAMPIL_LIVE | {"cache_miss", "seg_cache_hit", "seg_cache_miss"}
+HAPUS_BARIS = "\r\x1b[K"
+
+
+def _stderr_tty() -> bool:
+    try:
+        return sys.stderr.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+class _Layar:
+    """Baris live dan baris progres di stderr, lewat satu lock.
+
+    TTY: setiap baris live menghapus baris progres, mencetak dirinya, lalu menggambar ulang
+    progres. Bukan TTY: tanpa progres, tanpa \\r/ANSI; hanya baris live."""
+
+    def __init__(self, rinci: bool, tty: bool):
+        self.rinci = rinci
+        self.tty = tty
+        self.kunci = threading.Lock()
+        self.progres = ""
+
+    def _tulis(self, teks: str, nl: bool = True) -> None:
+        # color=True: click tidak membuang kode ANSI (hanya dipakai saat TTY)
+        typer.echo(teks, err=True, nl=nl, color=True if self.tty else None)
+
+    def event(self, e: dict) -> None:
+        jenis_tampil = TAMPIL_RINCI if self.rinci else TAMPIL_LIVE
+        if e.get("level") not in ("warn", "error") and e.get("jenis") not in jenis_tampil:
+            return
+        baris = format_baris(e, rinci=self.rinci)
+        with self.kunci:
+            if self.tty:
+                self._tulis(HAPUS_BARIS + baris)
+                if self.progres:
+                    self._tulis(self.progres, nl=False)
+            else:
+                self._tulis(baris)
+
+    def progress(self, done: int, total: int) -> None:
+        if not self.tty:
+            return
+        with self.kunci:
+            self.progres = f"{done}/{total} butir"
+            self._tulis(HAPUS_BARIS + self.progres, nl=False)
+
+    def tutup(self) -> None:
+        with self.kunci:
+            if self.tty and self.progres:
+                self._tulis("")
+            self.progres = ""
+
+
+def _siapkan_log_dir(log_dir: Path) -> Path | None:
+    """Pastikan folder log bisa ditulis; bila tidak: satu peringatan, lanjut tanpa berkas log."""
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=log_dir):
+            pass
+        return log_dir
+    except OSError as e:
+        typer.echo(f"Peringatan: log tidak bisa ditulis ke {log_dir} ({e}); "
+                   "penilaian tetap jalan tanpa berkas log", err=True)
+        return None
+
+
+def _durasi(detik: float) -> str:
+    if detik < 60:
+        return f"{detik:.1f} d"
+    m, d = divmod(int(detik), 60)
+    if m < 60:
+        return f"{m} m {d:02d} d"
+    j, m = divmod(m, 60)
+    return f"{j} j {m:02d} m"
+
+
+def _ringkasan_jejak(r: dict, detik: float) -> str:
+    return (f"{r['panggilan']} panggilan agy, {r['cache_hit']} cache hit, {r['retry']} retry, "
+            f"{r['error']} error, {r['token']} token, {_durasi(detik)}")
+
+
 @rubric_app.command("check")
 def rubric_check(modul: int = typer.Argument(None), rubrics: Path = RubricsDir):
     """Validasi rubrik dan tampilkan bobot beserta sumbernya."""
@@ -87,6 +177,11 @@ def grade(
     batch: int = typer.Option(None, "--batch", help="Lanjutkan batch ID ini (menyiratkan --resume)"),
     paksa_modul: bool = typer.Option(False, "--paksa-modul",
                                      help="Nilai dengan rubrik --modul walau modul di sampul berbeda"),
+    live: bool = typer.Option(True, "--live/--tenang",
+                              help="Cetak event penting ke stderr saat terjadi (default: live)"),
+    verbose: bool = typer.Option(False, "--verbose", "-v",
+                                 help="Live log rinci: model, durasi, token, argv, cache_miss"),
+    log_dir: Path = typer.Option(None, "--log-dir", help="Folder log JSONL (default: <data-dir>/log)"),
     data_dir: Path = DataDir,
     rubrics: Path = RubricsDir,
 ):
@@ -126,7 +221,11 @@ def grade(
         typer.echo("FOLDER wajib diisi (atau gunakan --batch ID dari batch yang menyimpan folder)", err=True)
         raise typer.Exit(2)
     model = model or "gemini-3.8-flash-medium"
-    penilai = CachedPenilai(AgyPenilai(model=model), data_dir / "cache", semua[modul].versi())
+    awal = time.monotonic()
+    layar = _Layar(rinci=verbose, tty=_stderr_tty())
+    jejak = Jejak(_siapkan_log_dir(log_dir or data_dir / "log"), tampil=layar.event if live else None)
+    penilai = CachedPenilai(AgyPenilai(model=model, jejak=jejak), data_dir / "cache",
+                            semua[modul].versi(), jejak=jejak)
     # Periksa model/login dulu: kombinasi yang ditolak agy tidak boleh baru ketahuan setelah
     # ratusan butir gagal dan berstatus "menunggu".
     typer.echo(f"Memeriksa agy (model {model})...")
@@ -135,17 +234,109 @@ def grade(
     except AgyError as e:
         typer.echo(f"agy tidak bisa dipakai: {e}", err=True)
         typer.echo("Jalankan `menilai doctor` untuk melihat model yang tersedia dan status login.", err=True)
+        if jejak.path is not None and jejak.path.exists():
+            typer.echo(f"Log: {jejak.path}", err=True)
         raise typer.Exit(1)
 
-    def prog(done: int, total: int):
-        typer.echo(f"\r{done}/{total} butir", nl=False)
-
-    bid = grade_folder(folder, modul, store, penilai, semua, data_dir / "kerja", model,
-                       jobs=jobs, progress=prog, batch_id=batch_id, paksa_modul=paksa_modul)
-    typer.echo(f"\nBatch {bid} selesai")
+    try:
+        bid = grade_folder(folder, modul, store, penilai, semua, data_dir / "kerja", model,
+                           jobs=jobs, progress=layar.progress, batch_id=batch_id,
+                           paksa_modul=paksa_modul, jejak=jejak)
+    finally:
+        layar.tutup()
+    if jejak.path is not None and jejak.path.exists():
+        try:
+            store.set_batch_log(bid, str(jejak.path))  # panel log Web UI juga melayani batch dari CLI
+        except Exception:
+            pass
+    typer.echo(f"Batch {bid} selesai")
     pesan = (store.get_batch(bid) or {}).get("pesan")
     if pesan:
         typer.echo(pesan)
+    if jejak.path is not None and jejak.path.exists():
+        typer.echo(f"Log: {jejak.path}")
+    typer.echo(_ringkasan_jejak(jejak.ringkasan(), time.monotonic() - awal))
+
+
+def _log_terbaru(folder: Path) -> Path | None:
+    # nama berkas memuat cap waktu UTC mulai run -> urutan nama = urutan mulai
+    semua = sorted(folder.glob("grade-*.jsonl"), key=lambda p: p.stem) if folder.is_dir() else []
+    return semua[-1] if semua else None
+
+
+def _log_batch(folder: Path, batch_id: int) -> Path | None:
+    """Run log (terbaru dulu) yang memuat event batch_mulai untuk batch ini."""
+    if not folder.is_dir():
+        return None
+    for p in sorted(folder.glob("grade-*.jsonl"), key=lambda p: p.stem, reverse=True):
+        try:
+            events = baca_log(p)
+        except OSError:
+            continue
+        if any(e.get("jenis") == "batch_mulai" and e.get("batch") == batch_id for e in events):
+            return p
+    return None
+
+
+@app.command("log")
+def log_cmd(
+    batch: int = typer.Option(None, "--batch", help="Log run terbaru dari batch ID ini"),
+    berkas: Path = typer.Option(None, "--berkas", help="Berkas log JSONL tertentu"),
+    errors: bool = typer.Option(False, "--errors", help="Hanya event bertingkat error"),
+    tail: int = typer.Option(None, "--tail", help="Hanya N event terakhir"),
+    follow: bool = typer.Option(False, "--follow", "-f", help="Ikuti log yang sedang ditulis (Ctrl+C keluar)"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Tampilkan detail (model, durasi, token, stderr)"),
+    log_dir: Path = typer.Option(None, "--log-dir", help="Folder log (default: <data-dir>/log)"),
+    data_dir: Path = DataDir,
+):
+    """Tampilkan log proses agy (default: run terbaru)."""
+    if batch is not None and berkas is not None:
+        typer.echo("Pilih salah satu: --batch atau --berkas", err=True)
+        raise typer.Exit(2)
+    folder = log_dir or data_dir / "log"
+    if berkas is not None:
+        path = berkas
+        if not path.is_file() and not follow:
+            typer.echo(f"Berkas log tidak ditemukan: {path}", err=True)
+            raise typer.Exit(1)
+    elif batch is not None:
+        path = _log_batch(folder, batch)
+        if path is None:
+            typer.echo(f"Log untuk batch {batch} tidak ditemukan di {folder}", err=True)
+            raise typer.Exit(1)
+    else:
+        path = _log_terbaru(folder)
+        if path is None:
+            typer.echo(f"Belum ada log di {folder}. Log dibuat saat `menilai grade` berjalan.", err=True)
+            raise typer.Exit(1)
+    typer.echo(f"Log: {path}", err=True)
+
+    def cetak(e: dict) -> None:
+        if not errors or e.get("level") == "error":
+            typer.echo(format_baris(e, rinci=verbose))
+
+    if not follow:
+        for e in baca_log(path, hanya_error=errors, batas=tail):
+            cetak(e)
+        return
+
+    mulai = 0
+    if tail is not None and path.is_file():
+        # cuplikan awal dan titik mulai mengikuti dari satu pembacaan yang sama: tanpa dobel
+        isi = path.read_bytes()
+        mulai = isi.rfind(b"\n") + 1
+        awal = [e for e in map(urai_baris, isi[:mulai].decode("utf-8", errors="replace").split("\n"))
+                if e is not None and (not errors or e.get("level") == "error")]
+        for e in (awal[-tail:] if tail > 0 else []):
+            cetak(e)
+    berhenti = threading.Event()
+    try:
+        for e in ikuti_log(path, berhenti, mulai=mulai):
+            cetak(e)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        berhenti.set()
 
 
 @app.command()
@@ -318,10 +509,13 @@ def serve(
     store = _store(data_dir)
     versi = hashlib.sha256("".join(r.versi() for _, r in sorted(semua.items())).encode()).hexdigest()
 
-    def factory(model: str):
-        return CachedPenilai(AgyPenilai(model=model), data_dir / "cache", versi)
+    def factory(model: str, jejak: Jejak | None = None):
+        if jejak is None:
+            return CachedPenilai(AgyPenilai(model=model), data_dir / "cache", versi)
+        return CachedPenilai(AgyPenilai(model=model, jejak=jejak), data_dir / "cache", versi, jejak=jejak)
 
-    web = create_app(store, semua, data_dir / "kerja", factory)
+    web = create_app(store, semua, data_dir / "kerja", factory,
+                     daftar_model=lambda: cek_agy()["model"])
     typer.echo(f"Data: {data_dir.resolve()}")
     typer.echo(f"MENILAI: http://127.0.0.1:{port}")
     uvicorn.run(web, **uvicorn_args(port))

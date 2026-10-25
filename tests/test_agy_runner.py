@@ -1,5 +1,7 @@
 import json
 import subprocess
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,7 +51,8 @@ class FakeRun:
         if isinstance(o, Exception):
             raise o
         if isinstance(o, tuple):
-            return SimpleNamespace(returncode=o[0], stdout=o[1], stderr="")
+            return SimpleNamespace(returncode=o[0], stdout=o[1],
+                                   stderr=o[2] if len(o) > 2 else "")
         return SimpleNamespace(returncode=0, stdout=o, stderr="")
 
 
@@ -481,3 +484,246 @@ def test_cek_konfigurasi_tidak_terpasang():
     run = FakeRun(FileNotFoundError("agy"))
     with pytest.raises(AgyError):
         _p(run).cek_konfigurasi()
+
+
+# --- jejak / log event --------------------------------------------------------
+
+class _Rekam:
+    """Jejak palsu: menampung event dalam list."""
+    def __init__(self):
+        self.events = []
+
+    def catat(self, jenis, level="info", **kolom):
+        self.events.append({"jenis": jenis, "level": level, **kolom})
+
+    def jenis(self, j):
+        return [e for e in self.events if e["jenis"] == j]
+
+
+def _pj(run, jejak, **kw):
+    return AgyPenilai(run=run, sleep=lambda s: None, jejak=jejak, **kw)
+
+
+def test_panggilan_sukses_mencatat_mulai_dan_selesai_dengan_token_dan_durasi(butir):
+    j = _Rekam()
+    req = _req(butir)
+    _pj(FakeRun(_env(_hasil(), tokens=777)), j).nilai(req)
+    mulai, selesai = j.jenis("agy_mulai"), j.jenis("agy_selesai")
+    assert len(mulai) == 1 and len(selesai) == 1
+    assert mulai[0]["model"] == "gemini-3.8-flash-low" and mulai[0]["percobaan"] == 1
+    assert "effort" in mulai[0] and "konteks" in mulai[0] and "argv_tanpa_prompt" in mulai[0]
+    assert selesai[0]["tokens"] == 777 and selesai[0]["durasi_ms"] >= 0
+    assert selesai[0]["model"] == "gemini-3.8-flash-low" and selesai[0]["percobaan"] == 1
+
+
+def test_argv_di_log_tidak_memuat_teks_prompt(butir):
+    j = _Rekam()
+    kalimat = "Kalimat-unik-xyzzy-plugh yang tidak boleh bocor ke log"
+    _pj(FakeRun(_env(_hasil())), j).nilai(_req(butir, teks=kalimat))
+    argv = j.jenis("agy_mulai")[0]["argv_tanpa_prompt"]
+    assert any(a.startswith("<prompt ") and a.endswith(" karakter>") for a in argv)
+    assert kalimat not in repr(j.events) and "xyzzy" not in repr(j.events)
+
+
+def test_konteks_dari_request_masuk_event(butir):
+    j = _Rekam()
+    req = _req(butir)
+    req.konteks = "255150/1.2 laporan.pdf"
+    _pj(FakeRun(_env(_hasil())), j).nilai(req)
+    assert j.jenis("agy_mulai")[0]["konteks"] == "255150/1.2 laporan.pdf"
+    assert j.jenis("agy_selesai")[0]["konteks"] == "255150/1.2 laporan.pdf"
+
+
+def test_konteks_per_thread_tidak_bocor_antar_thread(butir):
+    j = _Rekam()
+    jalan = threading.Barrier(2)
+
+    def lambat(argv, **kw):
+        jalan.wait(timeout=5)  # kedua thread sedang di dalam panggilan bersamaan
+        return FakeRun(_env(_hasil()))(argv, **kw)
+
+    p = _pj(lambat, j)
+
+    def kerja(label):
+        req = _req(butir)
+        req.konteks = label
+        p.nilai(req)
+
+    ts = [threading.Thread(target=kerja, args=(l,)) for l in ("A/1.1 a.pdf", "B/1.1 b.pdf")]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert sorted(e["konteks"] for e in j.jenis("agy_mulai")) == ["A/1.1 a.pdf", "B/1.1 b.pdf"]
+    assert sorted(e["konteks"] for e in j.jenis("agy_selesai")) == ["A/1.1 a.pdf", "B/1.1 b.pdf"]
+
+
+def test_segmentasi_konteks_nama_berkas(rubrik, dok):
+    j = _Rekam()
+    peta = {"butir": [{"id": "1.1", "blok": [0]}, {"id": "1.2", "blok": [2]}]}
+    _pj(FakeRun(_env(peta)), j).segmentasi_peta(dok, rubrik)
+    assert j.jenis("agy_mulai")[0]["konteks"] == "x.pdf"
+
+
+def test_timeout_mencatat_retry_lalu_sukses(butir):
+    j = _Rekam()
+    run = FakeRun(subprocess.TimeoutExpired("agy", 1), _env(_hasil()))
+    _pj(run, j).nilai(_req(butir))
+    r = j.jenis("agy_retry")
+    assert len(r) == 1 and r[0]["level"] == "warn"
+    assert r[0]["alasan"] == "timeout" and r[0]["percobaan"] == 1 and r[0]["tunggu_s"] == 2.0
+    assert "pesan" in r[0] and "stderr_tail" in r[0]
+    assert [e["percobaan"] for e in j.jenis("agy_mulai")] == [1, 2]
+    assert len(j.jenis("agy_selesai")) == 1
+
+
+def test_exit_nonzero_mencatat_stderr_tail_maks_2000(butir):
+    j = _Rekam()
+    err = "A" * 3000 + "AKHIR"
+    run = FakeRun((1, "", err), _env(_hasil()))
+    _pj(run, j).nilai(_req(butir))
+    r = j.jenis("agy_retry")[0]
+    assert r["alasan"] == "exit" and len(r["stderr_tail"]) == 2000
+    assert r["stderr_tail"].endswith("AKHIR")
+
+
+def test_konfigurasi_ditolak_mencatat_agy_gagal_dengan_kelas(butir):
+    from menilai.penilai import AgyKonfigurasiError
+    j = _Rekam()
+    with pytest.raises(AgyKonfigurasiError):
+        _pj(FakeRun((2, "", PESAN_KONFLIK)), j).nilai(_req(butir))
+    g = j.jenis("agy_gagal")
+    assert len(g) == 1 and g[0]["level"] == "error"
+    assert g[0]["kelas"] == "AgyKonfigurasiError" and "conflicts with" in g[0]["pesan"]
+    assert g[0]["exit"] == 2 and "conflicts with" in g[0]["stderr_tail"]
+    assert j.jenis("agy_retry") == []
+
+
+def test_agy_error_setelah_retry_habis_mencatat_gagal(butir):
+    j = _Rekam()
+    with pytest.raises(AgyError):
+        _pj(FakeRun((1, "", "boom")), j, retries=1).nilai(_req(butir))
+    g = j.jenis("agy_gagal")
+    assert len(g) == 1 and g[0]["kelas"] == "AgyError" and g[0]["exit"] == 1
+    assert len(j.jenis("agy_retry")) == 1
+
+
+def test_skema_tidak_valid_dua_kali_mencatat_gagal(butir):
+    j = _Rekam()
+    with pytest.raises(SkemaTidakValid):
+        _pj(FakeRun(_env(response="bukan json", structured=False)), j).nilai(_req(butir))
+    assert [e["alasan"] for e in j.jenis("agy_retry")] == ["skema"]
+    g = j.jenis("agy_gagal")
+    assert len(g) == 1 and g[0]["kelas"] == "SkemaTidakValid" and g[0]["level"] == "error"
+
+
+def test_cek_konfigurasi_mencatat_agy_cek():
+    j = _Rekam()
+    run = FakeRun(json.dumps({"status": "SUCCESS", "response": "ok",
+                              "usage": {"total_tokens": 10}}))
+    _pj(run, j, model="gemini-3.8-flash-high").cek_konfigurasi()
+    c = j.jenis("agy_cek")
+    assert len(c) == 1 and c[0]["hasil"] == "ok" and c[0]["model"] == "gemini-3.8-flash-high"
+    assert c[0]["durasi_ms"] >= 0
+    j2 = _Rekam()
+    with pytest.raises(AgyError):
+        _pj(_RunStderr(PESAN_KONFLIK), j2).cek_konfigurasi()
+    assert j2.jenis("agy_cek")[0]["hasil"] == "gagal"
+
+
+def test_panggilan_lambat_memancarkan_detak_agy_menunggu_berkala(butir):
+    j = _Rekam()
+    inner = FakeRun(_env(_hasil()))
+
+    def lambat(argv, **kw):
+        time.sleep(0.3)
+        return inner(argv, **kw)
+
+    _pj(lambat, j, detak_s=0.05).nilai(_req(butir))
+    w = j.jenis("agy_menunggu")
+    assert len(w) >= 3
+    d = [e["detik_berjalan"] for e in w]
+    assert d == sorted(d) and d[0] < d[-1]
+    assert all(e["model"] == "gemini-3.8-flash-low" and "konteks" in e for e in w)
+
+
+def test_panggilan_cepat_tidak_memancarkan_detak(butir):
+    j = _Rekam()
+    _pj(FakeRun(_env(_hasil())), j, detak_s=5).nilai(_req(butir))
+    assert j.jenis("agy_menunggu") == []
+
+
+def test_thread_detak_berhenti_setelah_panggilan_raise(butir):
+    j = _Rekam()
+    awal = set(threading.enumerate())
+
+    def meledak(argv, **kw):
+        time.sleep(0.15)
+        raise subprocess.TimeoutExpired("agy", 1)
+
+    with pytest.raises(AgyError):
+        _pj(meledak, j, detak_s=0.05, retries=0).nilai(_req(butir))
+    assert set(threading.enumerate()) <= awal  # tak ada thread baru yang tersisa
+
+
+# --- privasi: keluaran model tidak boleh bocor ke event log -----------------
+PENANDA = "RAHASIA-MAHASISWA-XYZ"
+
+
+def _semua_teks(x):
+    if isinstance(x, dict):
+        return " ".join(_semua_teks(v) for v in x.values())
+    if isinstance(x, (list, tuple)):
+        return " ".join(_semua_teks(v) for v in x)
+    return str(x)
+
+
+def _tanpa_penanda(j, penanda=PENANDA):
+    assert j.events
+    assert penanda not in _semua_teks(j.events)
+
+
+def test_respons_bukan_json_tidak_membocorkan_isi_ke_event(butir):
+    j = _Rekam()
+    run = FakeRun(_env(response=f"jawaban mahasiswa: {PENANDA} bukan json", structured=False))
+    with pytest.raises(AgyError) as ei:
+        _pj(run, j, retries=0).nilai(_req(butir))
+    _tanpa_penanda(j)
+    assert PENANDA not in str(ei.value)
+
+
+@pytest.mark.parametrize("ubah", [
+    lambda: _hasil(kriteria=[{"id": PENANDA, "terpenuhi": True, "catatan": "x"}]),
+    lambda: _hasil(confidence=PENANDA),
+    lambda: _hasil(confidence=[PENANDA]),
+])
+def test_json_tak_sesuai_skema_tidak_membocorkan_nilai_model(butir, ubah):
+    j = _Rekam()
+    run = FakeRun(_env(ubah()))
+    with pytest.raises(AgyError) as ei:
+        _pj(run, j, retries=0).nilai(_req(butir))
+    _tanpa_penanda(j)
+    assert PENANDA not in str(ei.value)
+
+
+def test_segmentasi_tak_valid_tidak_membocorkan_nilai_model(rubrik, dok):
+    for out in ({"butir": [{"id": PENANDA, "blok": [0]}]},
+                {"butir": [{"id": "1.1", "blok": [PENANDA]}]}):
+        j = _Rekam()
+        with pytest.raises(SkemaTidakValid) as ei:
+            _pj(FakeRun(_env(out)), j).segmentasi(dok, rubrik)
+        _tanpa_penanda(j)
+        assert PENANDA not in str(ei.value)
+
+
+def test_keluaran_tak_bisa_diproses_hanya_menyebut_tipe_galat(butir, monkeypatch):
+    import menilai.agy_runner as ar
+
+    def meledak(raw, b):
+        raise ValueError(f"nilai aneh {PENANDA}")
+    monkeypatch.setattr(ar, "validasi_hasil", meledak)
+    j = _Rekam()
+    with pytest.raises(AgyError) as ei:
+        _pj(FakeRun(_env(_hasil())), j, retries=0).nilai(_req(butir))
+    _tanpa_penanda(j)
+    assert PENANDA not in str(ei.value) and "ValueError" in str(ei.value)
