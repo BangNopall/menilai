@@ -155,3 +155,63 @@ def test_cached_penilai_versi_callable_per_modul(tmp_path, d):
     c2 = CachedPenilai(Dalam(), tmp_path / "c2", sem[2].versi())
     c2.nilai(r2)
     assert kunci_cache(r2, sem[2].versi()) in {p.stem for p in (tmp_path / "c2").glob("*.json")}
+
+
+# ---- Task 17: perbaikan bawaan dari tinjauan Task 16 ----
+def test_simpan_modul_berbeda_dari_yang_diedit_ditolak_tanpa_menyentuh_berkas(d):
+    sebelum2, sebelum3 = _h(d / "modul02.yaml"), _h(d / "modul03.yaml")
+    data = rubrik_io.muat_mentah(d / "modul03.yaml")  # isi modul 3 dikirim ke editor modul 2
+    with pytest.raises(RubrikTidakValid, match="modul"):
+        rubrik_io.simpan_rubrik(d, data, expected_modul=2)
+    assert _h(d / "modul02.yaml") == sebelum2 and _h(d / "modul03.yaml") == sebelum3
+    assert not (d / ".riwayat").exists()
+
+
+@pytest.mark.parametrize("nomor", [0, -1, 1000])
+def test_simpan_nomor_modul_di_luar_rentang_ditolak(d, nomor):
+    data = rubrik_io.muat_mentah(d / "modul02.yaml")
+    data["modul"] = nomor
+    with pytest.raises(RubrikTidakValid):
+        rubrik_io.simpan_rubrik(d, data)
+    assert sorted(p.name for p in d.glob("modul*.yaml")) == [f"modul0{i}.yaml" for i in range(1, 7)]
+
+
+def test_simpan_harus_baru_menolak_berkas_yang_sudah_ada(d):
+    sebelum = _h(d / "modul02.yaml")
+    with pytest.raises(RubrikTidakValid, match="sudah ada"):
+        rubrik_io.simpan_rubrik(d, rubrik_io.muat_mentah(d / "modul02.yaml"), harus_baru=True)
+    assert _h(d / "modul02.yaml") == sebelum
+
+
+def test_berkas_hasil_simpan_bermode_0644(d):
+    data = rubrik_io.muat_mentah(d / "modul02.yaml")
+    rubrik_io.simpan_rubrik(d, data)
+    assert (d / "modul02.yaml").stat().st_mode & 0o777 == 0o644
+
+
+def test_simpan_bersamaan_diserialkan(d, monkeypatch):
+    """Dua simpan serentak tidak saling menyela antara cadangan dan penggantian berkas."""
+    import threading
+    import time
+
+    aktif, puncak = [0], [0]
+    asli = rubrik_io._cadangkan
+
+    def lambat(*a, **k):
+        aktif[0] += 1
+        puncak[0] = max(puncak[0], aktif[0])
+        time.sleep(0.05)
+        try:
+            return asli(*a, **k)
+        finally:
+            aktif[0] -= 1
+
+    monkeypatch.setattr(rubrik_io, "_cadangkan", lambat)
+    data = rubrik_io.muat_mentah(d / "modul02.yaml")
+    t = [threading.Thread(target=rubrik_io.simpan_rubrik, args=(d, data)) for _ in range(4)]
+    for x in t:
+        x.start()
+    for x in t:
+        x.join()
+    assert puncak[0] == 1
+    assert len(list((d / ".riwayat").glob("modul02-*.yaml"))) == 4

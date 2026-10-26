@@ -18,7 +18,8 @@ from menilai.penilai import Penilai
 from menilai.rubrik import Rubrik
 from menilai.store import Store
 from menilai.web.keamanan import _cek_origin, _host_ok
-from menilai.web.routes import batch, batch_aksi, dokumen, kalibrasi, konsol, laporan, rubrik, sistem, tinjau
+from menilai.web.routes import (batch, batch_aksi, dokumen, kalibrasi, konsol, laporan, rubrik, rubrik_edit,
+                                sistem, tinjau)
 from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, FITUR_AKTIF, HERE, _MODEL_OK,
                               PESAN_TERPUTUS, perintah_lanjut)
 
@@ -27,7 +28,10 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
                penilai_factory: Callable[..., Penilai], log_dir: Path | None = None,
                daftar_model: Callable[[], list[str]] | None = None,
                jam: Callable[[], float] = time.monotonic,
-               jobs: JobManager | None = None) -> FastAPI:
+               jobs: JobManager | None = None, rubrics_dir: Path | None = None) -> FastAPI:
+    """``rubrics_dir``: folder ``modulNN.yaml`` yang dimuat; tanpa itu editor rubrik menolak menyimpan.
+    ``rubrics`` dipakai bersama: editor mengganti entrinya DI TEMPAT (dict yang sama), sehingga job
+    yang sudah memegang objek Rubrik lamanya tidak terpengaruh."""
     kerja = Path(kerja)
     log_dir = Path(log_dir) if log_dir is not None else kerja.parent / "log"
     app = FastAPI(title="MENILAI", docs_url=None, redoc_url=None, openapi_url=None,
@@ -89,6 +93,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     s = app.state
     s.store, s.rubrics, s.kerja = store, rubrics, kerja
     s.data_dir, s.log_dir = data_dir, log_dir
+    s.rubrics_dir = Path(rubrics_dir) if rubrics_dir is not None else None
     s.penilai_factory = penilai_factory
     s.jobs = jobs if jobs is not None else JobManager(store, log_dir)
     s.progres, s.kunci = {}, threading.Lock()
@@ -102,6 +107,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     app.include_router(kalibrasi.router)
     app.include_router(konsol.router)
     app.include_router(laporan.router)
+    app.include_router(rubrik_edit.router)  # /rubrik/baru sebelum rute berparameter lain
     app.include_router(rubrik.router)
     app.include_router(sistem.router)
     app.include_router(tinjau.router)

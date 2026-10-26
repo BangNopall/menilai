@@ -74,8 +74,19 @@
   {% else %}
   <p>Saran ambang confidence: <strong>{{ '%g' % lap.saran_ambang_confidence }}</strong></p>
   {% endif %}
+  {% set saran = lap.saran_ambang_confidence %}
+  {% if saran is not none and bisa_terapkan %}
+  <form class="terapkan-ambang" method="post" action="/kalibrasi/terapkan" data-kirim-js>
+    <input type="hidden" name="modul" value="{{ hasil.modul }}">
+    <input type="hidden" name="ambang_confidence" value="{{ '%g' % saran }}">
+    <button type="submit" aria-describedby="cat-terapkan">Terapkan saran ambang</button>
+    <span id="cat-terapkan" class="kecil redup">Ambang modul {{ hasil.modul }} sekarang {{ '%g' % rubrics[hasil.modul].ambang_confidence }}, menjadi {{ '%g' % saran }}. Hanya ambang yang berubah; berlaku untuk batch berikutnya.</span>
+    <p class="peringatan galat" data-galat-aksi role="alert" hidden></p>
+  </form>
+  {% else %}
   <p><button type="button" disabled aria-describedby="cat-terapkan">Terapkan saran ambang</button>
-  <span id="cat-terapkan" class="kecil redup">tersedia setelah editor rubrik</span></p>
+  <span id="cat-terapkan" class="kecil redup">{% if saran is none %}tidak ada saran untuk diterapkan{% else %}tidak tersedia: folder rubrik tidak diketahui, jalankan lewat <code>menilai serve</code>{% endif %}</span></p>
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

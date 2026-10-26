@@ -607,6 +607,8 @@ def test_serve_factory_menerima_jejak(tmp_path, r2dir, monkeypatch):
     assert ditangkap["f"]("m").inner.jejak is JEJAK_KOSONG
     monkeypatch.setattr(cli, "cek_agy", lambda: {"model": ["m1", "m2"]})
     assert ditangkap["kw"]["daftar_model"]() == ["m1", "m2"]
+    # editor rubrik web butuh folder yang dimuat (Task 17)
+    assert ditangkap["kw"]["rubrics_dir"] == r2dir
 
 
 def test_serve_factory_menerima_timeout_per_batch(tmp_path, r2dir, monkeypatch):

@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +22,14 @@ import yaml
 from pydantic import ValidationError
 
 from menilai.rubrik import Rubrik, RubrikTidakValid
+
+MODUL_MIN, MODUL_MAKS = 1, 999
+# Satu kunci per proses: cadangan + penggantian berkas dari dua simpan serentak tidak saling menyela.
+_KUNCI_SIMPAN = threading.Lock()
+
+
+def path_rubrik(dir: Path, modul: int) -> Path:
+    return Path(dir) / f"modul{int(modul):02d}.yaml"
 
 
 def muat_mentah(path: Path) -> dict:
@@ -55,25 +64,38 @@ def _cadangkan(dir: Path, lama: Path, nomor: int) -> None:
     shutil.copy2(lama, tujuan)
 
 
-def simpan_rubrik(dir: Path, data: dict) -> Rubrik:
+def simpan_rubrik(dir: Path, data: dict, expected_modul: int | None = None,
+                  harus_baru: bool = False) -> Rubrik:
+    """Validasi lalu tulis ``modulNN.yaml`` (cadangan dulu bila ada; atomik; mode 0644).
+
+    ``expected_modul``: modul yang sedang diedit; isi dengan modul lain ditolak.
+    ``harus_baru``: tolak bila berkas modul itu sudah ada (modul baru dari salinan)."""
     try:
         r = Rubrik.model_validate(data)
     except ValidationError as e:
         raise RubrikTidakValid(str(e)) from e
+    if not MODUL_MIN <= r.modul <= MODUL_MAKS:
+        raise RubrikTidakValid(f"nomor modul {r.modul} harus {MODUL_MIN}..{MODUL_MAKS}")
+    if expected_modul is not None and r.modul != expected_modul:
+        raise RubrikTidakValid(f"isi rubrik untuk modul {r.modul}, bukan modul {expected_modul} yang diedit")
     dir = Path(dir)
-    tujuan = dir / f"modul{int(r.modul):02d}.yaml"  # nama dari int tervalidasi: tak bisa keluar dir
+    tujuan = path_rubrik(dir, r.modul)  # nama dari int tervalidasi: tak bisa keluar dir
     teks = yaml_dari_rubrik(r)
-    if tujuan.exists():
-        _cadangkan(dir, tujuan, r.modul)
-    fd, tmp = tempfile.mkstemp(dir=dir, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(teks)
-        os.replace(tmp, tujuan)
-    except BaseException:
+    with _KUNCI_SIMPAN:
+        if tujuan.exists():
+            if harus_baru:
+                raise RubrikTidakValid(f"rubrik modul {r.modul} sudah ada ({tujuan.name})")
+            _cadangkan(dir, tujuan, r.modul)
+        fd, tmp = tempfile.mkstemp(dir=dir, suffix=".tmp")
         try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(teks)
+            os.chmod(tmp, 0o644)  # mkstemp memberi 0600; rubrik biasa dibaca siapa saja
+            os.replace(tmp, tujuan)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
     return r

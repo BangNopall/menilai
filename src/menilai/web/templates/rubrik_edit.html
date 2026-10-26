@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% set aktif = "rubrik" %}
+{% block title %}Ubah rubrik modul {{ modul }}{% endblock %}
+{% block isi %}
+<p class="remah kecil"><a href="/rubrik#modul-{{ modul }}">Rubrik</a> <span aria-hidden="true">/</span> Modul {{ modul }}</p>
+<div class="judul-editor">
+  <h1>Ubah rubrik modul {{ modul }}</h1>
+  <span class="lencana {{ 'lc-perlu' if sumber == 'default' else 'lc-ok' }}" data-lencana-sumber>{{ 'belum disahkan rapat' if sumber == 'default' else 'bobot rapat' }}</span>
+</div>
+<p class="peringatan catatan-batch">Perubahan berlaku untuk batch berikutnya; batch yang sedang berjalan memakai rubrik lama.
+  Berkas sebelumnya disalin ke <code>.riwayat/</code> setiap kali disimpan; komentar YAML tidak ikut ditulis ulang.</p>
+
+{% if tanpa_folder %}
+<p class="peringatan galat" role="alert">{{ galat[0] }}</p>
+{% else %}
+<noscript><p class="peringatan galat">Editor rubrik butuh JavaScript untuk memeriksa dan menyimpan perubahan.</p></noscript>
+<form class="editor-rubrik" data-editor-rubrik data-validasi="/api/rubrik/{{ modul }}/validasi"
+      data-simpan="/rubrik/{{ modul }}" data-tab-awal="{{ tab }}" novalidate>
+  <div class="editor-isi">
+    <div class="tab-sumber" role="tablist" aria-label="Cara mengubah" data-tab-editor>
+      <button type="button" role="tab" id="tab-formulir" aria-controls="panel-formulir" data-tab="formulir" aria-selected="{{ 'true' if tab == 'formulir' else 'false' }}">Formulir</button>
+      <button type="button" role="tab" id="tab-yaml" aria-controls="panel-yaml" data-tab="yaml" aria-selected="{{ 'true' if tab == 'yaml' else 'false' }}">YAML</button>
+    </div>
+
+    <div id="panel-formulir" role="tabpanel" aria-labelledby="tab-formulir" class="panel-editor"{% if tab != 'formulir' %} hidden{% endif %}>
+      <fieldset class="umum-rubrik">
+        <legend>Umum</legend>
+        <label class="lebar">Judul modul
+          <input name="judul" data-umum="judul" value="{{ data.judul }}" autocomplete="off">
+        </label>
+        <div class="isian-umum">
+          <label>Sumber bobot
+            <select name="sumber_bobot" data-umum="sumber_bobot" aria-describedby="cat-sumber">
+              <option value="rapat"{% if sumber == 'rapat' %} selected{% endif %}>rapat (sudah disahkan)</option>
+              <option value="default"{% if sumber != 'rapat' %} selected{% endif %}>default (belum disahkan)</option>
+            </select>
+          </label>
+          <p class="kecil redup" id="cat-sumber">Pilih <em>rapat</em> hanya bila bobot sudah disepakati di rapat asisten.</p>
+        </div>
+        <div class="isian-umum">
+          <label>Gerbang screenshot maks
+            <input name="gerbang_screenshot_maks" data-umum="gerbang_screenshot_maks" inputmode="decimal" value="{{ data.gerbang_screenshot_maks }}" aria-describedby="cat-gerbang">
+          </label>
+          <p class="kecil redup" id="cat-gerbang">0 sampai 1. Batas skor (bagian dari bobot) butir praktik tanpa screenshot.</p>
+        </div>
+        <div class="isian-umum">
+          <label>Ambang confidence
+            <input name="ambang_confidence" data-umum="ambang_confidence" inputmode="decimal" value="{{ data.ambang_confidence }}" aria-describedby="cat-ambang">
+          </label>
+          <p class="kecil redup" id="cat-ambang">0 sampai 1. Di bawah ini butir ditandai perlu dicek.</p>
+        </div>
+      </fieldset>
+
+      <div class="daftar-bagian" data-daftar-bagian aria-live="off"></div>
+      <p><button type="button" data-tambah-bagian>+ Tambah bagian</button></p>
+    </div>
+
+    <div id="panel-yaml" role="tabpanel" aria-labelledby="tab-yaml" class="panel-editor"{% if tab != 'yaml' %} hidden{% endif %}>
+      <label class="label-yaml" for="isi-yaml">Isi YAML modul {{ modul }}</label>
+      <textarea id="isi-yaml" name="yaml" class="isi-yaml" data-yaml rows="28" spellcheck="false" autocapitalize="off" autocomplete="off">{{ yaml_teks }}</textarea>
+      <p class="kecil redup">Perubahan di sini dipakai saat kembali ke Formulir atau saat menyimpan dari tab ini.</p>
+    </div>
+  </div>
+
+  <aside class="rel-bobot" aria-labelledby="h-periksa">
+    <h2 id="h-periksa">Pemeriksaan</h2>
+    <p class="total-modul" data-total aria-live="polite">Total modul: menunggu pemeriksaan</p>
+    <ul class="per-bagian" data-per-bagian></ul>
+    <div class="galat-rubrik" data-galat-wadah{% if not galat %} hidden{% endif %}>
+      <p class="st st-gagal"><span aria-hidden="true">✕</span> Perlu diperbaiki</p>
+      <ul data-galat>{% for g in galat %}<li>{{ g }}</li>{% endfor %}</ul>
+    </div>
+    <button type="submit" class="tombol-utama" data-simpan aria-describedby="pesan-simpan"{% if galat %} disabled{% endif %}>Simpan</button>
+    <p class="kecil" id="pesan-simpan" data-pesan-simpan aria-live="polite">{% if galat %}Simpan nonaktif sampai semua masalah diperbaiki.{% endif %}</p>
+  </aside>
+</form>
+<script type="application/json" id="data-rubrik">{{ data|tojson }}</script>
+{% endif %}
+{% endblock %}
+{% block skrip_vendor %}<script src="/static/rubrik.js" defer></script>{% endblock %}

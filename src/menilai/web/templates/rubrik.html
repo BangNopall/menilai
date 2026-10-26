@@ -2,12 +2,24 @@
 {% set aktif = "rubrik" %}
 {% block title %}Rubrik{% endblock %}
 {% block isi %}
-<h1>Rubrik <span class="redup">hanya baca</span></h1>
+<h1>Rubrik</h1>
+{% if not bisa_ubah %}
+<p class="redup">Hanya baca: folder rubrik tidak diketahui, jadi rubrik tidak bisa diubah dari sini. Jalankan lewat <code>menilai serve</code>.</p>
+{% endif %}
 {% for m, r in rubrics %}
-<section class="kartu">
-  <h2>Modul {{ m }} - {{ r.judul }}
-    {% if r.sumber_bobot == 'default' %}<span class="lencana lc-perlu">belum disahkan rapat</span>
-    {% else %}<span class="lencana lc-ok">bobot rapat</span>{% endif %}</h2>
+<section class="kartu" id="modul-{{ m }}">
+  <div class="judul-baris">
+    <h2>Modul {{ m }} - {{ r.judul }}
+      {% if r.sumber_bobot == 'default' %}<span class="lencana lc-perlu">belum disahkan rapat</span>
+      {% else %}<span class="lencana lc-ok">bobot rapat</span>{% endif %}</h2>
+    {% if bisa_ubah %}<a class="tombol" href="/rubrik/{{ m }}/ubah" aria-label="Ubah rubrik modul {{ m }}">Ubah</a>{% endif %}
+  </div>
+  {% if disimpan == m %}
+  <p class="peringatan" role="status"><span aria-hidden="true">✓</span> Rubrik modul {{ m }} disimpan. Berlaku untuk batch berikutnya; berkas lama ada di <code>.riwayat/</code>.</p>
+  {% elif ambang == m %}
+  <p class="peringatan" role="status"><span aria-hidden="true">✓</span> Ambang confidence modul {{ m }} sekarang {{ '%g' % r.ambang_confidence }}. Berlaku untuk batch berikutnya.</p>
+  {% endif %}
+  <p class="kecil redup">Ambang confidence {{ '%g' % r.ambang_confidence }} · gerbang screenshot {{ '%g' % r.gerbang_screenshot_maks }}</p>
   <table class="polos">
     <thead><tr><th>Butir</th><th>Judul</th><th>Tipe</th><th class="angka">Bobot</th></tr></thead>
     <tbody>
@@ -21,4 +33,21 @@
   </table>
 </section>
 {% endfor %}
+{% if bisa_ubah %}
+<section class="modul-baru" aria-labelledby="h-modul-baru">
+  <h2 id="h-modul-baru">Modul baru</h2>
+  <p class="redup">Mulai dari salinan rubrik yang sudah ada, lalu ubah butir dan bobotnya. Salinan ditandai <em>belum disahkan rapat</em>.</p>
+  <form class="form-modul-baru" data-form-modul-baru action="/rubrik/baru" method="post">
+    <label>Nomor modul
+      <input name="modul" inputmode="numeric" pattern="[0-9]*" required autocomplete="off">
+    </label>
+    <label>Salin dari
+      <select name="dari">{% for m, r in rubrics %}<option value="{{ m }}">Modul {{ m }} - {{ r.judul }}</option>{% endfor %}</select>
+    </label>
+    <button type="submit">Buat dan ubah</button>
+    <p class="peringatan galat" data-galat-aksi role="alert" hidden></p>
+  </form>
+</section>
+{% endif %}
 {% endblock %}
+{% block skrip_vendor %}<script src="/static/rubrik.js" defer></script>{% endblock %}
