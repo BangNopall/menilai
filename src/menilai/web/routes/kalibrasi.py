@@ -27,7 +27,7 @@ PESAN_BESAR = "Berkas gold lebih dari 2 MB. Gold set cukup memuat NIM dan skor p
 def _form(request: Request, status_code: int = 200, galat: str | None = None, pilihan: dict | None = None):
     s = request.app.state
     return s.render(request, "kalibrasi.html", status_code, rubrics=s.rubrics, galat=galat,
-                    pilihan=pilihan or {}, hasil=None)
+                    pilihan=pilihan or {}, hasil=None, bisa_terapkan=s.rubrics_dir is not None)
 
 
 @router.get("/kalibrasi")
@@ -99,4 +99,5 @@ def _proses(request: Request, form):
              for b, m in lap.mae_per_butir.items()]
     hasil = {"batch": bid, "modul": modul, "baris": baris, "lap": lap,
              "ambang_persen": f"{RASIO_BERMASALAH:.0%}"}
-    return s.render(request, "kalibrasi.html", rubrics=s.rubrics, galat=None, pilihan=pilihan, hasil=hasil)
+    return s.render(request, "kalibrasi.html", rubrics=s.rubrics, galat=None, pilihan=pilihan, hasil=hasil,
+                    bisa_terapkan=s.rubrics_dir is not None)

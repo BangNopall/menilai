@@ -120,8 +120,9 @@ def test_butir_bermasalah_ditandai_dengan_teks_bukan_hanya_warna(tmp_path):
     r = _kirim(c, _gold(ids, selisih=50.0))
     assert r.status_code == 200
     assert "bermasalah" in r.text and "✕" in r.text
+    # tanpa folder rubrik (app tes ini) tombol tetap nonaktif dengan alasan tertulis (Task 17)
     assert "Terapkan saran ambang" in r.text and "disabled" in r.text
-    assert "tersedia setelah editor rubrik" in r.text
+    assert "folder rubrik tidak diketahui" in r.text or "tidak ada saran" in r.text
 
 
 def test_nomor_batch_sangat_besar_400_di_form_bukan_500(tmp_path):
