@@ -37,7 +37,7 @@ Unggah CSV gold (kolom pertama `nim`, lalu satu kolom per id butir, mis. `t1,t2,
 Status `agy`, login, model, PyMuPDF, LibreOffice, dan lokasi data (padanan `doctor`). **Segarkan** menjalankan ulang pemeriksaan.
 
 ### Pengaturan (`/pengaturan`)
-Model, jobs, timeout, dan mode tenang bawaan; disimpan di `data/settings.json` dan dipakai sebagai nilai awal form Batch baru. Nilai di luar rentang ditolak.
+Model, jobs, timeout, dan mode tenang bawaan; disimpan di `data/settings.json` dan dipakai sebagai nilai awal form Batch baru. Nilai di luar rentang ditolak. Timeout kosong (bawaan) berarti mengikuti `menilai serve --timeout`; timeout hanya menimpa `serve --timeout` bila diisi.
 
 ### Palet perintah (`Ctrl+K` / `Cmd+K`)
 Cari laporan (nama, NIM), butir, dan perintah/halaman dari mana saja. `Panah atas/bawah` memilih, `Enter` membuka, `Esc` atau `Ctrl/Cmd+K` menutup.
@@ -60,7 +60,7 @@ Di halaman batch: pilih ambang confidence, **Hitung** untuk pratinjau "N butir a
 | `calibrate` | Kalibrasi (`/kalibrasi`) |
 | `rubric check` | Rubrik (`/rubrik`, validasi `/api/rubrik/{modul}/validasi`) |
 | `doctor` | Sistem (`/sistem`) |
-| `serve` | Pengaturan (`/pengaturan`): `serve` adalah proses host web, `--timeout` kini pengaturan web, `--port` tetap dari CLI |
+| `serve` | Pengaturan (`/pengaturan`): `serve` adalah proses host web, `--timeout` hanya ditimpa pengaturan web bila diisi (kosong = ikuti `--timeout`), `--port` tetap dari CLI |
 
 Registri ini ada di `src/menilai/paritas.py`; `tests/test_paritas.py` gagal bila ada perintah CLI baru tanpa entri atau rute padanannya tidak terdaftar.
 

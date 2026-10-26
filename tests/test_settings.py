@@ -30,3 +30,25 @@ def test_simpan_atomik_tidak_meninggalkan_tmp(tmp_path):
     simpan(tmp_path, Pengaturan())
     assert list(tmp_path.glob("*.tmp")) == []
     assert (tmp_path / "settings.json").exists()
+
+
+def test_timeout_bawaan_none_artinya_ikuti_serve():
+    assert Pengaturan().timeout is None
+
+
+def test_roundtrip_timeout_none(tmp_path):
+    simpan(tmp_path, Pengaturan(timeout=None))
+    assert muat(tmp_path).timeout is None
+
+
+def test_berkas_lama_dengan_timeout_300_tetap_300(tmp_path):
+    (tmp_path / "settings.json").write_text(
+        '{"model": "m", "jobs": 2, "timeout": 300, "tenang": false}', encoding="utf-8")
+    p = muat(tmp_path)
+    assert p.timeout == 300 and p.jobs == 2
+
+
+def test_timeout_di_luar_rentang_tetap_ditolak():
+    for v in (5, 99999):
+        with pytest.raises(ValidationError):
+            Pengaturan(timeout=v)

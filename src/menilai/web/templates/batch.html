@@ -89,7 +89,7 @@
         <input name="jobs" type="number" min="1" max="16" value="{{ pilihan.jobs or bawaan.jobs }}">
       </label>
       <label>Batas waktu per butir (detik)
-        <input name="timeout" type="number" min="30" max="1800" step="any" value="{{ pilihan.timeout or ('%g'|format(bawaan.timeout)) }}">
+        <input name="timeout" type="number" min="30" max="1800" step="any" value="{{ pilihan.timeout or ('%g'|format(bawaan.timeout) if bawaan.timeout is not none else '') }}" placeholder="bawaan server">
       </label>
       <label class="cek"><input type="checkbox" name="paksa_modul"{% if pilihan.paksa %} checked{% endif %}> Paksa modul (nilai dengan rubrik modul ini walau sampul menyebut modul lain)</label>
       <label class="cek"><input type="checkbox" name="tenang"{% if pilihan.tenang or (not pilihan and bawaan.tenang) %} checked{% endif %}> Tenang (jangan tulis log ke terminal server)</label>

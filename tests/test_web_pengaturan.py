@@ -146,3 +146,31 @@ def test_pattern_model_valid_di_regexp_v_chrome():
             assert "\\-" not in p, (nama, p)
             assert re.fullmatch(p, "gemini-3.8-flash:x/y_z")
             assert not re.fullmatch(p, "-awal")
+
+
+# ---- I2: timeout kosong = ikuti serve --timeout ----
+def test_post_timeout_kosong_disimpan_none(env):
+    for nilai in ("", None, "  "):
+        r = _post(env, timeout=nilai)
+        assert r.status_code == 200 and r.json()["nilai"]["timeout"] is None
+        assert settings.muat(env["data"]).timeout is None
+
+
+def test_post_tanpa_kunci_timeout_none(env):
+    isi = {"model": "m", "jobs": 2, "tenang": False}
+    assert env["c"].post("/pengaturan", json=isi, headers=H).status_code == 200
+    assert settings.muat(env["data"]).timeout is None
+
+
+def test_halaman_pengaturan_timeout_kosong_dan_petunjuk(env):
+    t = env["c"].get("/pengaturan").text
+    m = re.search(r'<input[^>]*name="timeout"[^>]*>', t)
+    assert m and 'value=""' in m.group(0) and "required" not in m.group(0)
+    assert "ikuti `serve --timeout`" in t or "ikuti <code>serve --timeout</code>" in t
+    assert 'data-bawaan-timeout=""' in t
+
+
+def test_halaman_batch_timeout_kosong_placeholder_bawaan_server(env):
+    t = env["c"].get("/").text
+    m = re.search(r'<input[^>]*name="timeout"[^>]*>', t)
+    assert m and 'value=""' in m.group(0) and 'placeholder="bawaan server"' in m.group(0)

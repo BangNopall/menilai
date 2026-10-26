@@ -7,7 +7,7 @@
 <noscript><p class="peringatan galat">Halaman ini butuh JavaScript untuk menyimpan pengaturan.</p></noscript>
 <form class="kartu form form-pengaturan" data-form-pengaturan action="/pengaturan" method="post"
       data-bawaan-model="{{ bawaan.model }}" data-bawaan-jobs="{{ bawaan.jobs }}"
-      data-bawaan-timeout="{{ '%g' % bawaan.timeout }}" data-bawaan-tenang="{{ 'true' if bawaan.tenang else 'false' }}" data-bawaan>
+      data-bawaan-timeout="{{ '%g' % bawaan.timeout if bawaan.timeout is not none else '' }}" data-bawaan-tenang="{{ 'true' if bawaan.tenang else 'false' }}" data-bawaan>
   <p class="peringatan galat" role="alert" data-galat-umum hidden></p>
   {% if daftar_model %}
   <div class="kolom">
@@ -36,8 +36,8 @@
   </div>
   <div class="kolom">
     <label for="p-timeout">Batas waktu per butir (detik)</label>
-    <input id="p-timeout" name="timeout" type="number" min="30" max="1800" step="any" value="{{ '%g' % p.timeout }}" required aria-describedby="h-timeout e-timeout">
-    <p class="kecil redup" id="h-timeout">Lama maksimal menunggu agy menilai satu butir (30 sampai 1800). Terlewati berarti butir itu ditandai gagal dan bisa dinilai ulang. Naikkan bila model sering kehabisan waktu.</p>
+    <input id="p-timeout" name="timeout" type="number" min="30" max="1800" step="any" value="{{ '%g' % p.timeout if p.timeout is not none else '' }}" placeholder="bawaan server" aria-describedby="h-timeout e-timeout">
+    <p class="kecil redup" id="h-timeout">Lama maksimal menunggu agy menilai satu butir (30 sampai 1800). Terlewati berarti butir itu ditandai gagal dan bisa dinilai ulang. Naikkan bila model sering kehabisan waktu. Kosong = ikuti <code>serve --timeout</code>; bila diisi, nilai ini menimpa <code>serve --timeout</code>.</p>
     <p class="kecil pesan-kolom" id="e-timeout" data-galat="timeout" role="alert" hidden></p>
   </div>
   <div class="kolom">

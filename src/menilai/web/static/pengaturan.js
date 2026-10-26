@@ -71,7 +71,7 @@
     if (tombol.disabled) return;
     if (!window.confirm("Kembalikan semua pengaturan ke nilai bawaan?")) return;
     var d = form.dataset;
-    simpan({ model: d.bawaanModel, jobs: Number(d.bawaanJobs), timeout: Number(d.bawaanTimeout), tenang: d.bawaanTenang === "true" })
+    simpan({ model: d.bawaanModel, jobs: Number(d.bawaanJobs), timeout: d.bawaanTimeout === "" ? "" : Number(d.bawaanTimeout), tenang: d.bawaanTenang === "true" })
       .then(function (ok) {
         if (!ok) return;
         if (pilih) {

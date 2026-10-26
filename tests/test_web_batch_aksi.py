@@ -363,3 +363,55 @@ def test_hapus_batch_tidak_menghapus_folder_yang_dirujuk_batch_lain(tmp_path):
     bd = st.buat_batch(2, "m", folder=str(a))
     st.hapus_batch(bd, uploads=uploads)
     assert not a.exists()
+
+
+# ---- I2: timeout kosong -> bawaan serve ----
+@pytest.fixture
+def env_kw(tmp_path, rubrics):
+    """App dengan factory bergaya serve: mencatat kwargs ``timeout`` yang diterimanya."""
+    st = Store(tmp_path / "data" / "m.db")
+    kerja = tmp_path / "data" / "kerja"
+    kerja.mkdir(parents=True)
+    diterima = []
+
+    def factory(model, jejak=None, **kw):
+        diterima.append(kw)
+        return FakePenilai(_hasil(rubrics))
+    c = TestClient(create_app(st, rubrics, kerja, factory), base_url="http://localhost")
+    folder = tmp_path / "laporan"
+    folder.mkdir()
+    pdf_modul2(folder / "lap1.pdf")
+    return dict(c=c, st=st, data=tmp_path / "data", folder=folder, diterima=diterima)
+
+
+def test_batch_timeout_kosong_memakai_bawaan_factory(env_kw):
+    r = _buat_dari_folder(env_kw, env_kw["folder"], timeout="")
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    job = _tunggu_job(env_kw["st"], bid)[0]
+    assert job["argumen"]["timeout"] is None
+    assert env_kw["diterima"][-1] == {}  # tidak ada timeout eksplisit: factory memakai serve --timeout
+
+
+def test_batch_timeout_eksplisit_menimpa(env_kw):
+    r = _buat_dari_folder(env_kw, env_kw["folder"], timeout="120")
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    _tunggu_job(env_kw["st"], bid)
+    assert env_kw["diterima"][-1] == {"timeout": 120}
+
+
+def test_lanjut_dengan_pengaturan_bawaan_tidak_memaksa_timeout(env_kw):
+    st = env_kw["st"]
+    bid = st.buat_batch(2, "m", folder=str(env_kw["folder"].resolve()))
+    st.set_batch_status(bid, "dibatalkan", "x")
+    assert env_kw["c"].post(f"/batch/{bid}/lanjut", headers=H, follow_redirects=False).status_code == 303
+    job = _tunggu_job(st, bid)[0]
+    assert job["argumen"]["timeout"] is None and env_kw["diterima"][-1] == {}
+
+
+def test_konsol_grade_dengan_pengaturan_bawaan_tidak_memaksa_timeout(env_kw):
+    r = env_kw["c"].post("/api/konsol/jalankan", headers=H, json={
+        "perintah": "grade", "argumen": {"modul": 2, "folder": str(env_kw["folder"]), "model": "m"}})
+    assert r.status_code == 200, r.text
+    bid = env_kw["st"].get_job(r.json()["job_id"])["batch_id"]
+    _tunggu_job(env_kw["st"], bid)
+    assert env_kw["diterima"][-1] == {}
