@@ -706,3 +706,41 @@ def test_grade_folder_batal_di_tengah_jalan(tmp_path, store, rubrics):
     lap = store.laporan_batch(bid)[0]
     disimpan = {r["butir_id"] for r in store.butir_laporan(lap["id"])}
     assert fake.panggilan[0].butir.id in disimpan
+
+
+# ---- Task 19: pasangan paling mirip disimpan per butir ----
+def test_kemiripan_menyimpan_nim_pasangan(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d, f"{NIM}_a.pdf")
+    _modul2(d, "255150301111002_b.pdf")
+    bid = _run(d, tmp_path, store, rubrics, _fake(rubrics[2]))
+    lap = {r["nim"]: r["id"] for r in store.laporan_batch(bid)}
+    ditandai = [b for b in store.butir_laporan(lap[NIM]) if "mirip-tinggi" in b["flag"]]
+    assert ditandai
+    for b in ditandai:
+        assert b["mirip_dengan"] == "255150301111002" and b["mirip_skor"] >= 0.85
+    assert all(b["mirip_dengan"] == NIM for b in store.butir_laporan(lap["255150301111002"])
+               if "mirip-tinggi" in b["flag"])
+
+
+def test_resume_mengisi_pasangan_mirip_tanpa_mengubah_skor(tmp_path, store, rubrics):
+    d = tmp_path / "in"
+    d.mkdir()
+    _modul2(d, f"{NIM}_a.pdf")
+    _modul2(d, "255150301111002_b.pdf")
+    fake = _fake(rubrics[2])
+    bid = _run(d, tmp_path, store, rubrics, fake)
+    lid = next(r["id"] for r in store.laporan_batch(bid) if r["nim"] == NIM)
+    sebelum = [(r["butir_id"], r["skor_otomatis"], r["status"], r["flag"]) for r in store.butir_laporan(lid)]
+    with sqlite3.connect(store.path) as c:
+        c.execute("UPDATE butir_nilai SET mirip_dengan=NULL, mirip_skor=NULL")
+        c.execute("UPDATE butir_nilai SET skor_override=3, disetujui=1 WHERE butir_id='t1'")
+    n = len(fake.panggilan)
+    _run(d, tmp_path, store, rubrics, fake, batch_id=bid)
+    assert len(fake.panggilan) == n
+    rows = store.butir_laporan(lid)
+    assert [(r["butir_id"], r["skor_otomatis"], r["status"], r["flag"]) for r in rows] == sebelum
+    t1 = next(r for r in rows if r["butir_id"] == "t1")
+    assert t1["skor_override"] == 3 and t1["disetujui"]
+    assert all(r["mirip_dengan"] == "255150301111002" for r in rows if "mirip-tinggi" in r["flag"])

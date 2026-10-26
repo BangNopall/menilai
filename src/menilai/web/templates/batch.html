@@ -20,7 +20,7 @@
 {% endfor %}
 </tbody></table>
 </div>
-<p class="kecil ekspor-modul"><strong>Ekspor batch terakhir per modul:</strong>
+<p class="kecil ekspor-modul" id="ekspor"><strong>Ekspor batch terakhir per modul:</strong>
 {% for m in batches|map(attribute='modul')|unique|sort %}
   Modul {{ m }} <a href="/ekspor/modul/{{ m }}.csv">CSV</a> <a href="/ekspor/modul/{{ m }}.xlsx">XLSX</a>{% if not loop.last %}; {% endif %}
 {% endfor %}</p>

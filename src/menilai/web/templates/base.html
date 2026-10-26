@@ -26,6 +26,7 @@
 <div class="kerangka">
 <header class="bilah-kiri">
   <a class="merek" href="/">MENILAI</a>
+  <button type="button" class="buka-palet" data-palet-buka aria-label="Cari laporan, butir, atau perintah" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K">Cari <kbd aria-hidden="true">Ctrl K</kbd></button>
   <nav class="menu" aria-label="Menu utama">
     <ul>
     {%- for kunci, href, label in menu %}
@@ -57,5 +58,6 @@
 <script src="/static/app.js" defer></script>
 {%- block skrip_vendor %}{% endblock %}
 <script src="/static/konsol.js" defer></script>
+<script src="/static/palet.js" defer></script>
 </body>
 </html>

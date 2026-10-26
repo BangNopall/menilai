@@ -5,7 +5,7 @@
     (_panel_pdf.html, static/penampil.js); pintasan papan ketik ada di static/app.js ([data-antrean]). -#}
 {% block ruang_kerja %}
 {% from "_lencana.html" import lencana %}
-{% from "_flag.html" import daftar_flag with context %}
+{% from "_flag.html" import daftar_flag, tautan_banding with context %}
 {% from "_nilai.html" import kriteria_bukti, jawaban_mahasiswa %}
 {%- if sebagai == "selesai" %}
 <div class="halaman">
@@ -52,7 +52,7 @@
     <span class="redup kecil">{{ r.bagian or '' }} - maks {{ bt_bobot }}</span>
     {%- if pdf_ada and jawab and jawab.halaman %} <button type="button" class="ke-halaman" data-ke-halaman="{{ jawab.halaman }}" aria-label="Tampilkan halaman {{ jawab.halaman }} di PDF">hal. {{ jawab.halaman }}</button>{% endif %}</h2>
   <p class="status-butir">{{ lencana(kelas, kelas if kelas == 'override' else r.status) }}</p>
-  {% if r.flag %}{{ daftar_flag(r.flag) }}{% endif %}
+  {% if r.flag %}{{ daftar_flag(r.flag) }}{{ tautan_banding(lap.id, r.butir_id, r) }}{% endif %}
   <dl class="skor">
     <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
     <div><dt>Confidence</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>

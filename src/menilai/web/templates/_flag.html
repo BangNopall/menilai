@@ -7,3 +7,12 @@
   {%- endfor %}
 </ul>
 {%- endmacro %}
+
+{#- Tautan ke halaman Bandingkan untuk butir bertanda mirip-tinggi (r: baris butir_nilai). -#}
+{%- macro tautan_banding(laporan_id, butir_id, r) -%}
+{%- if r and 'mirip-tinggi' in r.flag %}
+<p class="tautan-banding"><a href="/bandingkan/{{ laporan_id }}/{{ butir_id }}">
+  {%- if r.mirip_dengan %}Bandingkan dengan NIM {{ r.mirip_dengan }}{% if r.mirip_skor is not none %} ({{ (r.mirip_skor * 100)|round|int }}%){% endif %}
+  {%- else %}Bandingkan dengan jawaban yang mirip{% endif %}</a></p>
+{%- endif %}
+{%- endmacro %}

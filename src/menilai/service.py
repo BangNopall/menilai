@@ -51,16 +51,24 @@ def _rel(gambar: Path, kerja: Path) -> str:
         return str(gambar)
 
 
-def _kemiripan_maks(jawaban: dict[str, dict[str, JawabanButir]], rubrik: Rubrik) -> dict[tuple[str, str], float]:
-    """(nim, butir_id) -> kemiripan maksimum terhadap mahasiswa lain."""
-    hasil: dict[tuple[str, str], float] = {}
+def _kemiripan_pasangan(jawaban: dict[str, dict[str, JawabanButir]],
+                        rubrik: Rubrik) -> dict[tuple[str, str], tuple[str, float]]:
+    """(nim, butir_id) -> (NIM mahasiswa lain yang jawabannya paling mirip, rasio). Hanya rasio > 0.
+    Seri: NIM pasangan terkecil (pasangan diperiksa berurutan; hanya rasio yang lebih besar menggeser)."""
+    hasil: dict[tuple[str, str], tuple[str, float]] = {}
     for b in rubrik.semua_butir():
         teks = {nim: j[b.id].teks for nim, j in jawaban.items()
                 if b.id in j and j[b.id].terpetakan and j[b.id].teks.strip()}
         for (a, c), v in kemiripan(teks).items():
-            for x in (a, c):
-                hasil[(x, b.id)] = max(hasil.get((x, b.id), 0.0), v)
+            for x, lain in ((a, c), (c, a)):
+                if v > 0 and v > hasil.get((x, b.id), ("", 0.0))[1]:
+                    hasil[(x, b.id)] = (lain, v)
     return hasil
+
+
+def _kemiripan_maks(jawaban: dict[str, dict[str, JawabanButir]], rubrik: Rubrik) -> dict[tuple[str, str], float]:
+    """(nim, butir_id) -> kemiripan maksimum terhadap mahasiswa lain."""
+    return {k: v for k, (_, v) in _kemiripan_pasangan(jawaban, rubrik).items()}
 
 
 _LEWATI = object()  # penanda butir yang dilewati karena pembatalan
@@ -182,7 +190,17 @@ def grade_folder(
 
     # 3. kemiripan antar mahasiswa
     per_nim = {d.nim: j for _, d, j in graded if d.nim}
-    mirip = _kemiripan_maks(per_nim, rubrik)
+    pasangan = _kemiripan_pasangan(per_nim, rubrik)
+    mirip = {k: v for k, (_, v) in pasangan.items()}
+    # resume: butir yang sudah dinilai sebelum pasangan disimpan diisi pasangannya (hanya bila NULL;
+    # skor, flag, dan persetujuan tidak disentuh)
+    for lid, d, _ in graded:
+        if not d.nim:
+            continue
+        for r in store.butir_laporan(lid):
+            p = pasangan.get((d.nim, r["butir_id"]))
+            if r["status"] in SELESAI and r.get("mirip_dengan") is None and p:
+                store.isi_mirip(lid, r["butir_id"], p[0], round(p[1], 4))
 
     # 4. tugas
     tugas: list[tuple[int, Dokumen, str, JawabanButir]] = []
@@ -205,6 +223,10 @@ def grade_folder(
         except Exception as e:
             tandai_gagal(lid, d, e)
 
+    def _pasangan_kw(d, bid) -> dict:
+        p = pasangan.get((d.nim, bid)) if d.nim else None
+        return {"mirip_dengan": p[0], "mirip_skor": round(p[1], 4)} if p else {}
+
     def _simpan(lid, d, b, jw, hasil: HasilAgy | None, err: str | None):
         if hasil is None and not jw.terpetakan and lid in seg_err_map:
             store.simpan_butir(lid, b.id, None, None, None, "",
@@ -223,6 +245,7 @@ def grade_folder(
             sb.flags, sb.status,
             [asdict(k) for k in hasil.kriteria] if hasil else [],
             hasil.tokens if hasil else 0,
+            **_pasangan_kw(d, b.id),
         )
         jejak.catat("butir_selesai", batch=batch_id, laporan=d.path.name, butir=b.id,
                     skor=None if sb.skor is None else round(sb.skor, 2),
