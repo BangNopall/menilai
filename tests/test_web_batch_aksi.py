@@ -307,3 +307,59 @@ def test_halaman_batch_punya_tombol_aksi_dengan_header_js(env):
     assert "data-kirim-js" in env["c"].get("/").text
     js = (ROOT / "src" / "menilai" / "web" / "static" / "app.js").read_text(encoding="utf-8")
     assert '"X-Menilai": "1"' in js
+
+
+# ---- C1: folder unggahan batch lain tidak boleh dipakai/dihapus ----
+PESAN_UPLOAD = "Folder ini milik batch unggahan; lanjutkan batch itu dari halaman Batch."
+
+
+def _unggah(env):
+    r = env["c"].post("/batch", data={"modul": "2", "model": "m", "jobs": "1"}, headers=H,
+                      files=[("files", ("a.pdf", (env["folder"] / "lap1.pdf").read_bytes(), "application/pdf"))],
+                      follow_redirects=False)
+    bid = int(r.headers["location"].rsplit("/", 1)[1])
+    _tunggu_job(env["st"], bid)
+    return bid, Path(env["st"].get_batch(bid)["folder"])
+
+
+def test_folder_lokal_menolak_folder_unggahan_batch_lain(env):
+    bid, unggahan = _unggah(env)
+    n = len(env["st"].daftar_batch())
+    r = _buat_dari_folder(env, unggahan)
+    assert r.status_code == 400 and PESAN_UPLOAD in r.text
+    assert len(env["st"].daftar_batch()) == n
+
+
+def test_folder_py_menolak_folder_di_dalam_uploads(tmp_path):
+    from menilai.folder import FolderTidakValid, periksa_folder_lokal
+    data = tmp_path / "data"
+    f = data / "uploads" / "abc"
+    f.mkdir(parents=True)
+    (f / "a.pdf").write_bytes(b"x")
+    with pytest.raises(FolderTidakValid, match="milik batch unggahan"):
+        periksa_folder_lokal(str(f), data)
+    assert periksa_folder_lokal(str(f)) == f.resolve()  # tanpa data_dir: aturan lama saja
+    assert issubclass(FolderTidakValid, ValueError)
+
+
+def test_hapus_batch_tidak_menghapus_folder_yang_dirujuk_batch_lain(tmp_path):
+    st = Store(tmp_path / "data" / "m.db")
+    uploads = tmp_path / "data" / "uploads"
+    a = uploads / "aaa"
+    a.mkdir(parents=True)
+    (a / "x.pdf").write_bytes(b"x")
+    ba = st.buat_batch(2, "m", folder=str(a))
+    bb = st.buat_batch(2, "m", folder=str(a))
+    st.hapus_batch(bb, uploads=uploads)
+    assert st.get_batch(bb) is None and (a / "x.pdf").is_file()  # A masih merujuk folder itu
+    # folder di dalam / yang memuat folder batch lain juga dilindungi
+    (a / "sub").mkdir()
+    bc = st.buat_batch(2, "m", folder=str(a / "sub"))
+    st.hapus_batch(ba, uploads=uploads)  # bc ada di dalam a
+    assert (a / "x.pdf").is_file()
+    st.hapus_batch(bc, uploads=uploads)  # tak ada lagi yang merujuk; sub dihapus saja
+    assert not (a / "sub").exists() and (a / "x.pdf").is_file()
+    # batch terakhir yang merujuk: folder dihapus
+    bd = st.buat_batch(2, "m", folder=str(a))
+    st.hapus_batch(bd, uploads=uploads)
+    assert not a.exists()
