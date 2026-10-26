@@ -43,13 +43,17 @@ def tinjau_terakhir(request: Request):
     return _selesai(request)
 
 
-def _tampil(request: Request, batch_id: int, i: int, galat: str | None = None, status: int = 200):
+def _tampil(request: Request, batch_id: int, i: int, galat: str | None = None, status: int = 200,
+            pilih: tuple[int, str] | None = None):
     s = request.app.state
     batch, rubrik = _batch_rubrik(s, batch_id)
     antre = operasi.antrean_tinjau(s.store, rubrik, batch_id)
     n = len(antre)
     if n == 0:
         return s.render(request, "tinjau.html", batch=batch, jumlah=0, sebagai="selesai", status_code=status)
+    if pilih is not None:  # setelah galat: butir yang dikirim, bukan butir di indeks (antrean bisa berubah)
+        i = next((k for k, a in enumerate(antre, 1) if (a["laporan_id"], a["butir_id"]) == pilih), i)
+    i = min(max(i, 1), n)
     r = antre[i - 1]
     lap = s.store.get_laporan(r["laporan_id"])
     jawab = s.store.jawaban_laporan(lap["id"]).get(r["butir_id"])
@@ -60,7 +64,8 @@ def _tampil(request: Request, batch_id: int, i: int, galat: str | None = None, s
     return s.render(request, "tinjau.html", status_code=status, sebagai="butir", batch=batch, lap=lap, r=r, krit=krit,
                     jawab=jawab, jumlah=n, i=i, penjelasan_flag=PENJELASAN_FLAG, galat=galat,
                     pdf_ada=pdf_path is not None, pdf_alasan=pdf_alasan, pdf_url=f"/dokumen/{lap['id']}.pdf",
-                    halaman_awal=halaman or 1, tanpa_halaman=not halaman, ada_halaman=False,
+                    halaman_awal=halaman or 1,
+                    tanpa_halaman=bool(jawab["terpetakan"] and not halaman) if jawab else True, ada_halaman=False,
                     perintah=perintah_lanjut(batch, s.data_dir))
 
 
@@ -99,6 +104,8 @@ def aksi(request: Request, batch_id: int, laporan_id: int, butir_id: str, aksi: 
         idx = 1
     try:
         if aksi == "terima":
+            if skor.strip():
+                raise HTTPException(400, "Skor terisi: kosongkan skor untuk Terima, atau pilih Override")
             if row["skor_akhir"] is None:
                 raise HTTPException(400, "Butir belum bernilai; masukkan skor atau lewati")
             s.store.set_override(laporan_id, butir_id, None, None, True)
@@ -108,7 +115,8 @@ def aksi(request: Request, batch_id: int, laporan_id: int, butir_id: str, aksi: 
             s.store.set_override(laporan_id, butir_id, validasi_skor(skor, bt.bobot), None, True)
     except HTTPException as e:
         n = len(s.store.antrean_review(batch_id))
-        return _tampil(request, batch_id, min(idx, max(n, 1)), galat=e.detail, status=e.status_code)
+        return _tampil(request, batch_id, min(idx, max(n, 1)), galat=e.detail, status=e.status_code,
+                       pilih=(laporan_id, butir_id))
     if aksi == "lewati":
         idx += 1
     n = len(s.store.antrean_review(batch_id))
