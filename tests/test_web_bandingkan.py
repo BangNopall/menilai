@@ -86,13 +86,52 @@ def test_bandingkan_tanpa_pasangan_pesan_jelas(env):
     assert c.get(f"/bandingkan/{env['la']}/{env['b1']}?dengan=99999").status_code == 404
 
 
-def test_bandingkan_nim_ganda_memilih_laporan_pertama_dengan_catatan(env):
+def _rasio(ta, tb):
+    from menilai.heuristik import kemiripan
+    return round(kemiripan({"a": ta, "b": tb})[("a", "b")] * 100)
+
+
+def _persen(t):
+    m = re.search(r"kemiripan teks (\d+)%", t)
+    return int(m.group(1)) if m else None
+
+
+def test_bandingkan_nim_ganda_menampilkan_yang_paling_mirip_dengan_persen_langsung(env):
+    """NIM pasangan ada di dua laporan: rasio tersimpan tidak jelas milik yang mana, jadi tiap kandidat dihitung
+    langsung, yang paling mirip ditampilkan, dan persen yang tampil milik laporan yang tampil."""
     st = env["st"]
+    pdf_modul2(env["folder"] / "c.pdf", nim="222", nama="Budi Salinan")
     lc = st.simpan_laporan(env["bid"], "222", "Budi Salinan", "c.pdf", "dinilai")
+    st.simpan_jawaban(lc, env["b1"], JAWAB_A, [], True, halaman=4)       # salinan persis jawaban A
     t = env["c"].get(f"/bandingkan/{env['la']}/{env['b1']}").text
-    assert "Budi Kedua" in t and "Budi Salinan" not in t
-    assert "NIM 222 ada di lebih dari satu laporan" in t
+    assert "Budi Salinan" in t and f'href="/dokumen/{lc}.pdf#page=4"' in t
+    assert _persen(t) == _rasio(JAWAB_A, JAWAB_A) == 100                 # bukan 91% tersimpan
+    assert "NIM yang sama muncul di beberapa laporan; ditampilkan yang paling mirip" in t
+    assert f'href="/bandingkan/{env["la"]}/{env["b1"]}?dengan={env["lb"]}"' in t
+
+
+def test_bandingkan_dengan_duplikat_lain_menampilkan_persen_langsungnya(env):
+    st = env["st"]
+    pdf_modul2(env["folder"] / "c.pdf", nim="222", nama="Budi Salinan")
+    lc = st.simpan_laporan(env["bid"], "222", "Budi Salinan", "c.pdf", "dinilai")
+    st.simpan_jawaban(lc, env["b1"], JAWAB_A, [], True, halaman=4)
+    t = env["c"].get(f"/bandingkan/{env['la']}/{env['b1']}?dengan={env['lb']}").text
+    assert "Budi Kedua" in t and "rahasia-budi" in t
+    assert _persen(t) == _rasio(JAWAB_A, JAWAB_B) != 91
     assert f'href="/bandingkan/{env["la"]}/{env["b1"]}?dengan={lc}"' in t
+
+
+def test_bandingkan_nim_ganda_seri_memilih_id_tertinggi(env):
+    st = env["st"]
+    pdf_modul2(env["folder"] / "c.pdf", nim="222", nama="Budi Salinan")
+    lc = st.simpan_laporan(env["bid"], "222", "Budi Salinan", "c.pdf", "dinilai")
+    st.simpan_jawaban(lc, env["b1"], JAWAB_B, [], True, halaman=4)       # sama persis dengan lb
+    t = env["c"].get(f"/bandingkan/{env['la']}/{env['b1']}").text
+    assert f'href="/dokumen/{lc}.pdf#page=4"' in t and _persen(t) == _rasio(JAWAB_A, JAWAB_B)
+
+
+def test_bandingkan_pasangan_tunggal_memakai_persen_tersimpan(env):
+    assert _persen(env["c"].get(f"/bandingkan/{env['la']}/{env['b1']}").text) == 91
 
 
 def test_detail_dan_tinjau_menautkan_bandingkan(env):
@@ -176,5 +215,10 @@ def test_palet_js_aksesibel_dan_aman():
         assert kata in js, kata
     assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "outerHTML" not in js
     assert len(js.splitlines()) <= 400
+    # Enter saat debounce/fetch masih tertunda menunggu hasil baru, bukan membuka pilihan basi
+    assert "enterTunda" in js and "menunggu" in js
+    # Ctrl/Cmd+K di dalam terminal xterm tidak dibajak palet
+    m = re.search(r"if \(!terbuka\) \{(.*?)\n    \}", js, re.S)
+    assert m and ".xterm" in m.group(1)
     css = (WEB / "static" / "style.css").read_text(encoding="utf-8")
     assert re.search(r"prefers-reduced-motion: no-preference\)\s*\{[^}]*\.palet", css), "animasi palet hanya tanpa reduced-motion"

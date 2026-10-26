@@ -277,7 +277,8 @@ class Store:
         """Upsert hasil otomatis. Override/feedback asisten dipertahankan, tetapi bila
         skor_otomatis berubah, persetujuan (disetujui) dihapus dan dicatat di override_log.
         ``mirip_dengan``/``mirip_skor``: NIM laporan lain di batch yang jawabannya paling mirip dan rasionya
-        (untuk halaman Bandingkan); ikut diperbarui bersama hasil otomatis."""
+        (untuk halaman Bandingkan); ikut diperbarui bersama hasil otomatis. Penilaian ulang tanpa pasangan
+        (tidak ada jawaban lain yang mirip) MENGOSONGKAN keduanya ke NULL, sama seperti flag yang ikut ditimpa."""
         with self._tx() as c:
             lama = c.execute("SELECT skor_otomatis, skor_override, feedback_override, disetujui "
                              "FROM butir_nilai WHERE laporan_id=? AND butir_id=?",
