@@ -16,6 +16,7 @@ Asisten praktikum Pengantar Sistem Operasi (Lab Jaringan Berbasis Informasi, FIL
 - Unggah nilai otomatis ke Classroom (ekspor CSV/XLSX dan feedback untuk ditempel saja).
 - Multi-user, login, atau hosting publik.
 - Pengeditan bobot dari UI (bobot hanya diubah lewat file YAML).
+  - *Catatan 2026-10-25: dibalik. Bobot kini dapat diubah dari web dengan validator yang sama dengan CLI; lihat `docs/superpowers/specs/2026-10-25-web-terpusat-design.md`.*
 - Eksekusi ulang kode mahasiswa. Bukti kebenaran program berasal dari screenshot. Oracle numerik (hitung ulang FCFS/RR/deadlock dari program kunci) adalah tahap lanjut, bukan bagian MVP.
 
 ## 2. Temuan dari materi
