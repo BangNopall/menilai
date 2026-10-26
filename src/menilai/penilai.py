@@ -8,7 +8,7 @@ import os
 import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from menilai.jejak import JEJAK_KOSONG, Jejak
 from menilai.rubrik import Butir
@@ -27,6 +27,8 @@ class PermintaanNilai:
     model: str
     # label untuk log saja (mis. "NIM/butir berkas"); tidak ikut kunci_cache
     konteks: str = ""
+    # modul pemilik butir; dipakai CachedPenilai memilih versi rubrik per modul (None: versi tunggal)
+    modul: int | None = None
 
 
 @dataclass
@@ -262,7 +264,8 @@ def _dari_dict(d: dict) -> HasilAgy:
 
 
 class CachedPenilai:
-    def __init__(self, inner: Penilai, cache_dir: Path, rubrik_versi: str, jejak: Jejak = JEJAK_KOSONG):
+    def __init__(self, inner: Penilai, cache_dir: Path, rubrik_versi: str | Callable[[int], str],
+                 jejak: Jejak = JEJAK_KOSONG):
         self.inner = inner
         self.cache_dir = Path(cache_dir)
         self.rubrik_versi = rubrik_versi
@@ -278,7 +281,12 @@ class CachedPenilai:
             f()
 
     def nilai(self, req: PermintaanNilai) -> HasilAgy:
-        path = self.cache_dir / f"{kunci_cache(req, self.rubrik_versi, getattr(self.inner, "cache_tag", ""))}.json"
+        v = self.rubrik_versi
+        if callable(v):
+            if req.modul is None:
+                raise ValueError("PermintaanNilai.modul wajib diisi bila rubrik_versi berupa fungsi")
+            v = v(req.modul)
+        path = self.cache_dir / f"{kunci_cache(req, v, getattr(self.inner, "cache_tag", ""))}.json"
         try:
             hasil = _dari_dict(json.loads(path.read_text(encoding="utf-8")))
             self.jejak.catat("cache_hit", butir=req.butir.id, konteks=req.konteks)
