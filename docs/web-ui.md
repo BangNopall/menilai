@@ -94,6 +94,7 @@ Ukuran kira-kira: pdf.js 1,7 MB, xterm 0,5 MB, font 0,1 MB.
 - **Batalkan** hanya efektif untuk `grade`; job `doctor`, `export`, `calibrate`, `rubric-check` berjalan sampai selesai.
 - Menyimpan rubrik dari web membuang komentar YAML (cadangan berkomentar ada di `rubrics/.riwayat/`).
 - Tidak ada shell interaktif di konsol.
+- Jangan **Hapus** atau **Lanjutkan** batch yang sedang dinilai oleh proses CLI (`menilai grade`): web hanya melihat job miliknya sendiri, jadi tidak tahu ada proses CLI yang berjalan. Hapus bisa menghapus berkas atau menimbulkan galat relasi data; Lanjutkan bisa menilai butir yang sama dua kali.
 
 ## Pintasan papan ketik
 
