@@ -179,7 +179,10 @@ def test_cari_query_kosong_mengembalikan_aksi_umum(env):
     href = {h["href"] for h in hasil}
     assert {"/", "/tinjau", "/rubrik", "/kalibrasi", "/sistem", "/konsol"} <= href
     assert any(h["href"].startswith("/#ekspor") for h in hasil)
-    assert "/pengaturan" not in href                      # menu nonaktif tidak ditawarkan
+    assert "/pengaturan" in href
+    env["app"].state.templates.env.globals["fitur_aktif"]["pengaturan"] = False
+    assert "/pengaturan" not in {h["href"] for h in _cari(env, "")}   # menu nonaktif tidak ditawarkan
+    env["app"].state.templates.env.globals["fitur_aktif"]["pengaturan"] = True
     env["app"].state.templates.env.globals["fitur_aktif"]["tinjau"] = False
     assert "/tinjau" not in {h["href"] for h in _cari(env, "")}
 

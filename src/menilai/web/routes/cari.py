@@ -17,6 +17,7 @@ AKSI = [
     (None, "Rubrik", "/rubrik", "ubah bobot"),
     ("kalibrasi", "Kalibrasi", "/kalibrasi", "ambang"),
     ("sistem", "Sistem", "/sistem", "agy model status"),
+    ("pengaturan", "Pengaturan", "/pengaturan", "model jobs paralel timeout tenang"),
     (None, "Konsol", "/konsol", "job log terminal"),
     (None, "Ekspor nilai per modul", "/#ekspor", "csv xlsx unduh"),
 ]
