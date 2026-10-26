@@ -53,10 +53,13 @@ def periksa(data: dict) -> tuple[settings.Pengaturan | None, dict[str, str]]:
         galat["jobs"] = "Jumlah proses harus bilangan bulat."
     elif not 1 <= jobs <= 16:
         galat["jobs"] = "Jumlah proses harus antara 1 dan 16."
-    timeout = _angka(data.get("timeout"))
-    if timeout is None:
-        galat["timeout"] = "Batas waktu harus angka (dalam detik)."
-    elif not 30 <= timeout <= 1800:
+    mentah_timeout = data.get("timeout")
+    timeout = None  # kosong = ikuti `serve --timeout`
+    if mentah_timeout is not None and not (isinstance(mentah_timeout, str) and not mentah_timeout.strip()):
+        timeout = _angka(mentah_timeout)
+        if timeout is None:
+            galat["timeout"] = "Batas waktu harus angka (dalam detik), atau kosong untuk mengikuti serve --timeout."
+    if timeout is not None and not 30 <= timeout <= 1800:
         galat["timeout"] = "Batas waktu harus antara 30 dan 1800 detik."
     tenang = data.get("tenang", False)
     if not isinstance(tenang, bool):

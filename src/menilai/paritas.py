@@ -21,7 +21,7 @@ PETA: dict[str, str] = {
     "rubric check": "/rubrik",
     "doctor": "/sistem",
     # `serve` adalah proses host web itu sendiri, jadi tidak punya halaman: padanannya ialah
-    # pengaturan (--timeout kini pengaturan web di data/settings.json); --port tetap dari CLI.
+    # pengaturan (--timeout dapat ditimpa oleh pengaturan web di data/settings.json bila diisi; kosong = ikuti --timeout); --port tetap dari CLI.
     "serve": "/pengaturan",
 }
 

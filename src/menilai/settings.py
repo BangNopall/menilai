@@ -12,7 +12,7 @@ NAMA_BERKAS = "settings.json"
 class Pengaturan(BaseModel):
     model: str = "gemini-3.8-flash-medium"
     jobs: int = Field(default=4, ge=1, le=16)
-    timeout: float = Field(default=300, ge=30, le=1800)
+    timeout: float | None = Field(default=None, ge=30, le=1800)  # None = ikuti `serve --timeout` / bawaan agy
     tenang: bool = False
 
 
