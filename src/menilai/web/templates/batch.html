@@ -51,11 +51,11 @@
     </select>
   </label>
   <label data-model-lain>Nama model lain <span class="redup">(dipakai bila memilih Model lain…)</span>
-    <input name="model_lain" value="{{ pilihan.model_lain or '' }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" maxlength="80" autocomplete="off" spellcheck="false">
+    <input name="model_lain" value="{{ pilihan.model_lain or '' }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/-]*" maxlength="80" autocomplete="off" spellcheck="false">
   </label>
   {% else %}
   <label>Model
-    <input name="model" value="{{ pilihan.model or model_default }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" maxlength="80" required autocomplete="off" spellcheck="false">
+    <input name="model" value="{{ pilihan.model or model_default }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/-]*" maxlength="80" required autocomplete="off" spellcheck="false">
   </label>
   <p class="kecil redup catatan-model" aria-live="polite">agy belum terpasang atau belum login, jadi daftar model tidak tersedia. Ketik nama model secara manual.</p>
   {% endif %}

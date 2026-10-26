@@ -247,3 +247,10 @@ def test_format_baris_konsol():
     assert "perintah doctor" in format_baris({"level": "info", "jenis": "konsol_mulai", "perintah": "doctor"})
     s = format_baris({"level": "info", "jenis": "konsol_keluaran", "pesan": "halo dunia"})
     assert s.endswith("halo dunia") and "pesan=" not in s
+
+
+def test_batch_selesai_tanpa_ringkasan_tidak_mencetak_none():
+    teks = format_baris({"t": "2026-10-26T10:00:00+00:00", "level": "info", "jenis": "batch_selesai",
+                         "batch": 2, "ringkasan": None})
+    assert "None" not in teks
+    assert "batch 2" in teks

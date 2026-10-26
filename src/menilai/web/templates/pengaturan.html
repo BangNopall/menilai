@@ -18,12 +18,12 @@
     </select>
     <div data-model-lain{% if not pakai_lain %} hidden{% endif %}>
       <label for="p-model-lain">Nama model lain</label>
-      <input id="p-model-lain" name="model_lain" value="{{ p.model if pakai_lain else '' }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-model">
+      <input id="p-model-lain" name="model_lain" value="{{ p.model if pakai_lain else '' }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/-]*" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-model">
     </div>
   {% else %}
   <div class="kolom">
     <label for="p-model">Model bawaan</label>
-    <input id="p-model" name="model" value="{{ p.model }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" maxlength="80" required autocomplete="off" spellcheck="false" aria-describedby="h-model e-model">
+    <input id="p-model" name="model" value="{{ p.model }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/-]*" maxlength="80" required autocomplete="off" spellcheck="false" aria-describedby="h-model e-model">
   {% endif %}
     <p class="kecil redup" id="h-model">Model agy yang menilai. Untuk batch besar, pilih yang berakhiran <code>-medium</code> atau <code>-low</code>: lebih cepat dan jarang kena batas pemakaian.{% if not daftar_model %} Daftar model tidak tersedia (agy belum terpasang atau belum login), jadi ketik namanya.{% endif %}</p>
     <p class="kecil pesan-kolom" id="e-model" data-galat="model" role="alert" hidden></p>
