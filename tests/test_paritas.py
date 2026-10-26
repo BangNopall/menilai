@@ -1,4 +1,6 @@
 """Penjaga paritas CLI <-> web: setiap perintah CLI wajib punya padanan di web."""
+from pathlib import Path
+
 import typer
 
 from menilai import paritas
@@ -7,8 +9,6 @@ from menilai.penilai import FakePenilai
 from menilai.rubrik import muat_semua
 from menilai.store import Store
 from menilai.web import create_app
-
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,3 +48,10 @@ def test_perintah_baru_tanpa_entri_menggagalkan():
 def test_tidak_ada_entri_peta_yatim():
     assert paritas.entri_yatim(cli_app) == []
     assert paritas.entri_yatim(cli_app, {**paritas.PETA, "hapus-lama": "/x"}) == ["hapus-lama"]
+
+
+def test_entri_peta_tanpa_metode_gagal_dengan_pesan_jelas(tmp_path):
+    import pytest
+    peta = {**paritas.PETA, "perintah-x": "/x"}
+    with pytest.raises(AssertionError, match="perintah-x"):
+        paritas.rute_hilang(_web(tmp_path), peta)

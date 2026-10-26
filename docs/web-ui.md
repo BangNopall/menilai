@@ -68,7 +68,7 @@ Registri ini ada di `src/menilai/paritas.py`; `tests/test_paritas.py` gagal bila
 
 - **Host allowlist**: header `Host` harus loopback (`127.0.0.1`, `localhost`, `[::1]`); menangkis DNS rebinding.
 - **Cek origin**: permintaan `POST` lintas situs (`Sec-Fetch-Site: cross-site`, atau `Origin` yang tidak sama dengan `Host`) ditolak.
-- **Header `X-Menilai: 1`**: wajib pada rute yang mengubah data atau memulai job. Form lintas situs tidak dapat memasangnya. JS halaman memasangnya otomatis lewat `Menilai.kirim`.
+- **Header `X-Menilai: 1`**: wajib pada rute yang memulai job (`POST /batch`, aksi konsol `/api/konsol/jalankan` dan batalnya), mengubah rubrik atau pengaturan (`POST /rubrik/baru`, `/rubrik/{modul}`, `/kalibrasi/terapkan`, `/pengaturan`), atau aksi massal/lintas batch (setujui massal, urungkan butir, `/sistem/segarkan`, dan Lanjutkan/Nilai ulang/Batalkan/Hapus batch). Form lintas situs tidak dapat memasangnya; JS halaman memasangnya lewat `Menilai.kirim`. Rute tinjau, simpan/reset override per butir, dan unggah kalibrasi (`POST /kalibrasi`, hanya membandingkan) tidak memakai header ini; itu dilindungi oleh host allowlist dan cek origin saja.
 - **Folder lokal**: path harus absolut (atau `~`), `..` dinormalisasi lebih dulu, folder harus ada, bukan symlink, dan berkas di dalamnya yang symlink harus menunjuk ke dalam folder itu.
 - **`/dokumen/{id}.pdf`**: hanya berkas `.pdf` yang setelah `resolve()` berada di bawah folder batch atau folder kerja. Gambar bukti (`/gambar/...`) juga dibatasi ke folder kerja.
 - **Tanpa aset eksternal**: tes memastikan template tidak memuat skrip, gaya, atau font dari luar.
@@ -101,7 +101,7 @@ Ukuran kira-kira: pdf.js 1,7 MB, xterm 0,5 MB, font 0,1 MB.
 |---|---|---|
 | `Ctrl/Cmd+K` | Semua halaman | Buka/tutup palet |
 | `` ` `` | Semua halaman (bukan saat mengetik) | Buka/tutup laci konsol |
-| `Esc` | Laci konsol, palet | Tutup |
+| `Esc` | Laci konsol (hanya bila fokus di dalam laci), palet | Tutup |
 | `j` / `k` | Detail laporan | Butir berikut / sebelumnya |
 | `n` | Detail laporan | Laporan berikutnya |
 | `Enter` | Antrean tinjau | Terima (atau simpan override bila skor diketik) |
