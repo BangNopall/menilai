@@ -255,6 +255,13 @@ async def setujui_massal(request: Request, batch_id: int):
     pratinjau = str(isi.get("pratinjau", "")).strip().lower() in ("1", "true", "on", "ya")
     if not pratinjau and s.jobs.aktif_untuk_batch(batch_id) is not None:
         raise HTTPException(409, "Batch sedang dinilai; tunggu selesai atau batalkan dulu.")
+    if not pratinjau and str(isi.get("harap", "")).strip() != "":
+        try:
+            harap = int(str(isi["harap"]).strip())
+        except ValueError:
+            raise HTTPException(400, "harap harus bilangan bulat")
+        if s.store.setujui_massal(batch_id, ambang, hanya_hitung=True) != harap:
+            raise HTTPException(409, "Jumlah butir berubah sejak dihitung; hitung ulang.")
     return {"jumlah": s.store.setujui_massal(batch_id, ambang, hanya_hitung=pratinjau)}
 
 

@@ -447,10 +447,12 @@ window.Menilai.kirim = function (url, opsi) {
   var ambang = wadah.querySelector("[data-ambang]"), hasil = wadah.querySelector("[data-massal-hasil]");
   var hitung = wadah.querySelector("[data-hitung]"), setuju = wadah.querySelector("[data-setujui]");
   var galat = wadah.querySelector("[data-galat-aksi]");
+  var dihitung = null;  // jumlah hasil pratinjau; dikirim sebagai "harap" agar server menolak bila sudah berubah
   var kirim = function (pratinjau) {
     var f = new FormData();
     f.append("ambang", ambang.value);
     if (pratinjau) f.append("pratinjau", "1");
+    else if (dihitung !== null) f.append("harap", String(dihitung));
     return window.Menilai.kirim(wadah.getAttribute("data-url"), { body: f }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (d) {
         if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Gagal (" + res.status + ").");
@@ -459,12 +461,13 @@ window.Menilai.kirim = function (url, opsi) {
     });
   };
   var tampilGalat = function (e) { galat.textContent = e.message || "Server tidak bisa dihubungi."; galat.hidden = false; };
-  var reset = function () { setuju.hidden = true; hasil.textContent = ""; galat.hidden = true; };
+  var reset = function () { dihitung = null; setuju.hidden = true; hasil.textContent = ""; galat.hidden = true; };
   ambang.addEventListener("input", reset);
   hitung.addEventListener("click", function () {
     reset();
     hitung.disabled = true;
     kirim(true).then(function (d) {
+      dihitung = d.jumlah;
       hasil.textContent = d.jumlah + " butir akan disetujui";
       setuju.hidden = d.jumlah === 0;
       setuju.textContent = "Setujui " + d.jumlah + " butir";
@@ -484,7 +487,8 @@ window.Menilai.kirim = function (url, opsi) {
   var aksi = function (e) {
     if (e.catatan === "setujui-massal") return "Disetujui massal";
     if (e.catatan === "urungkan") return "Diurungkan";
-    if (e.catatan) return "Persetujuan dicabut (skor otomatis berubah)";
+    if (e.catatan === "auto score changed; approval cleared") return "Persetujuan dicabut (skor otomatis berubah)";
+    if (e.catatan) return e.catatan;
     if (e.skor_baru === null && e.skor_lama !== null) return "Dikembalikan ke otomatis";
     return e.disetujui ? "Disetujui" : "Diubah";
   };

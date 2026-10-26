@@ -483,3 +483,61 @@ def test_migrasi_override_log_lama_tanpa_kolom_disetujui_lama(tmp_path):
     _butir(st2, lap, "1.1")
     st2.set_override(lap, "1.1", 7.0, None, True)
     assert st.urungkan(lap, "1.1") is True
+
+
+# ---- Fix ronde 1: urungkan tidak boleh menyetujui skor otomatis yang belum ditinjau ----
+def _siap_otomatis(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1", status="perlu_dicek", skor_otomatis=5.0, confidence=0.9)
+    return b, lap
+
+
+def test_urungkan_tidak_menyetujui_skor_otomatis_baru_setelah_massal_dicabut(st):
+    b, lap = _siap_otomatis(st)
+    st.setujui_massal(b, 0.5)
+    st.set_override(lap, "1.1", None, None, False)       # cabut persetujuan
+    _butir(st, lap, "1.1", status="perlu_dicek", skor_otomatis=1.0, confidence=0.9)  # nilai ulang
+    assert st.urungkan(lap, "1.1") is False
+    r = st.butir_laporan(lap)[0]
+    assert r["skor_otomatis"] == 1.0 and r["disetujui"] is False
+
+
+def test_urungkan_tidak_menyetujui_skor_otomatis_baru_setelah_reset(st):
+    b, lap = _siap_otomatis(st)
+    st.set_override(lap, "1.1", None, None, True)        # terima skor otomatis 5
+    st.hapus_override(lap, "1.1")
+    _butir(st, lap, "1.1", status="perlu_dicek", skor_otomatis=2.0, confidence=0.9)
+    assert st.urungkan(lap, "1.1") is False
+    assert st.butir_laporan(lap)[0]["disetujui"] is False
+
+
+def test_urungkan_boleh_bila_skor_otomatis_tetap(st):
+    b, lap = _siap_otomatis(st)
+    st.set_override(lap, "1.1", None, None, True)
+    st.hapus_override(lap, "1.1")
+    _butir(st, lap, "1.1", status="perlu_dicek", skor_otomatis=5.0, confidence=0.9)  # skor sama
+    assert st.urungkan(lap, "1.1") is True
+    assert st.butir_laporan(lap)[0]["disetujui"] is True
+
+
+def test_urungkan_baris_lama_tanpa_snapshot_konservatif(st):
+    b, lap = _siap_otomatis(st)
+    st.set_override(lap, "1.1", None, None, True)
+    st.hapus_override(lap, "1.1")
+    with sqlite3.connect(st.path) as c:  # jadikan baris-baris itu seperti data lama
+        c.execute("UPDATE override_log SET skor_otomatis_lama=NULL, disetujui_lama=NULL")
+    assert st.urungkan(lap, "1.1") is True            # urungkan reset: kembali ke override None
+    r = st.butir_laporan(lap)[0]
+    assert r["disetujui"] is False and r["skor_override"] is None  # tidak menyetujui skor otomatis
+
+
+def test_urungkan_baris_lama_override_manual_tetap_dipulihkan(st):
+    b, lap = _siap_otomatis(st)
+    st.set_override(lap, "1.1", 7.0, None, True)
+    st.hapus_override(lap, "1.1")
+    with sqlite3.connect(st.path) as c:
+        c.execute("UPDATE override_log SET skor_otomatis_lama=NULL")
+    assert st.urungkan(lap, "1.1") is True
+    r = st.butir_laporan(lap)[0]
+    assert r["skor_override"] == 7.0 and r["disetujui"] is True
