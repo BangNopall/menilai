@@ -428,6 +428,8 @@ window.Menilai.kirim = function (url, opsi) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
     var t = e.target;
     if (t && t.tagName && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(t.tagName))) return;
+    // widget fokus lain (penampil PDF, pembagi, apa pun ber-tabindex) memakai tombolnya sendiri
+    if (t && t.closest && t.closest('#penampil-pdf, [role="separator"], [tabindex]:not([tabindex="-1"])')) return;
     if (e.key === "Enter") { e.preventDefault(); kirim("terima"); }
     else if (e.key === "s") { e.preventDefault(); kirim("lewati"); }
     else if (e.key === "q") {

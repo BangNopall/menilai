@@ -190,3 +190,33 @@ def test_menu_tinjau_aktif_dan_pintasan_ada_di_halaman(env):
     assert 'name="skor"' in t
     js = (ROOT / "src/menilai/web/static/app.js").read_text()
     assert "data-antrean" in js
+
+
+# ---- ronde perbaikan 1 ----
+def test_terima_dengan_skor_terisi_400_dan_tidak_mengubah(env):
+    r = env["c"].post(f"/tinjau/{env['bid']}/{env['la']}/{env['b1']}", data={"aksi": "terima", "skor": "3", "i": "1"})
+    assert r.status_code == 400 and "Skor terisi: kosongkan skor untuk Terima, atau pilih Override" in r.text
+    b = _ambil(env, env["la"], env["b1"])
+    assert b["skor_override"] is None and not b["disetujui"]
+    ok = env["c"].post(f"/tinjau/{env['bid']}/{env['la']}/{env['b1']}", data={"aksi": "terima", "skor": "  ", "i": "1"},
+                       follow_redirects=False)
+    assert ok.status_code == 303 and _ambil(env, env["la"], env["b1"])["disetujui"]
+
+
+def test_galat_menampilkan_butir_yang_dikirim_bukan_indeks(env):
+    # indeks basi (1) menunjuk Ani, tetapi yang dikirim Cici
+    r = env["c"].post(f"/tinjau/{env['bid']}/{env['lc']}/{env['b2']}", data={"aksi": "override", "skor": "99", "i": "1"})
+    assert r.status_code == 400 and "333" in r.text and "3/3" in r.text
+
+
+def test_butir_tidak_terpetakan_tanpa_saran_tautan_halaman(env):
+    env["st"].simpan_jawaban(env["la"], env["b1"], "", [], False)  # tidak terpetakan, PDF ada
+    t = env["c"].get(f"/tinjau/{env['bid']}?i=1").text
+    assert 'id="penampil-pdf"' in t and "tautan halaman" not in t
+    env["st"].simpan_jawaban(env["la"], env["b1"], "x", [], True)  # terpetakan tanpa halaman: saran tampil
+    assert "tautan halaman" in env["c"].get(f"/tinjau/{env['bid']}?i=1").text
+
+
+def test_pintasan_js_mengabaikan_widget_fokus():
+    js = (ROOT / "src/menilai/web/static/app.js").read_text()
+    assert "penampil-pdf" in js and "separator" in js and 'tabindex]:not([tabindex="-1"])' in js

@@ -392,7 +392,6 @@ def test_nav_memuat_enam_menu(client):
 
 def test_menu_menjadi_tautan_saat_fitur_aktif(tmp_path):
     app, _ = _app(tmp_path)
-    app.state.templates.env.globals["fitur_aktif"]["tinjau"] = True
     nav = _nav(TestClient(app, base_url="http://localhost").get("/").text)
     assert re.search(r'<a [^>]*href="/tinjau"[^>]*>\s*Tinjau', nav)
     assert re.search(r'<span [^>]*aria-disabled="true"[^>]*data-rute="/pengaturan"', nav)
