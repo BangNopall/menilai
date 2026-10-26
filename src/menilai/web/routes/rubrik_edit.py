@@ -14,6 +14,7 @@ import json
 import math
 import threading
 from pathlib import Path
+from typing import Callable
 
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -28,7 +29,10 @@ from menilai.web.umum import _bisa_float
 
 router = APIRouter()
 
-BATAS_ISI = 1024 * 1024
+BATAS_ISI = 512 * 1024
+PESAN_BESAR = "Isi permintaan lebih dari 512 KB; rubrik normal jauh lebih kecil."
+PESAN_BENTROK = ("Rubrik sudah diubah di tempat lain (tab lain atau Terapkan saran ambang) sejak halaman ini "
+                 "dibuka; muat ulang halaman ini. Salin dulu perubahan Anda dari tab YAML bila perlu.")
 PESAN_TANPA_FOLDER = ("Editor nonaktif: folder rubrik tidak diketahui. Jalankan Web UI lewat "
                       "`menilai serve` (opsi --rubrics) agar perubahan bisa disimpan ke berkas.")
 # Simpan berkas + ganti entri di memori sebagai satu langkah: dua simpan serentak tidak bisa membuat
@@ -108,14 +112,14 @@ def _pesan_pydantic(err: dict, data) -> str:
     return f"{_lokasi(tuple(err.get('loc', ())), data)}: {pesan}"
 
 
-def periksa(data, modul: int | None) -> dict:
+def periksa(data, modul: int | None, lama: Rubrik | None = None) -> dict:
     """Validasi untuk editor: pesan per masalah (bukan berhenti di galat pertama) + jumlah bobot.
 
     Mencakup semua aturan model Rubrik, ditambah aturan editor: id butir/kriteria unik dan tidak
     kosong, bobot tidak negatif, ambang dalam 0..1, dan modul sama dengan modul yang diedit."""
     if not isinstance(data, dict):
         return {"ok": False, "galat": ["Isi rubrik harus berupa pemetaan (modul, judul, bagian, ...)."],
-                "total": 0, "per_bagian": []}
+                "total": None, "per_bagian": [], "peringatan": []}
     galat: list[str] = []
     total, per_bagian = 0.0, []
     id_butir: dict[str, str] = {}
@@ -177,7 +181,14 @@ def periksa(data, modul: int | None) -> dict:
         galat.extend(struktur)
         if not galat:  # jaring pengaman: aturan model yang tidak tertangkap di atas
             galat.extend(err.get("msg", "tidak valid") for err in e.errors())
-    return {"ok": not galat, "galat": galat, "total": round(total, 6), "per_bagian": per_bagian}
+    peringatan = []
+    if lama is not None:  # bukan galat: menghapus/mengganti id boleh, tetapi skor lamanya tak tampil lagi
+        hilang = [b.id for b in lama.semua_butir() if b.id not in id_butir]
+        if hilang:
+            peringatan.append(f"Butir {', '.join(hilang)} tidak ada lagi: skor yang sudah tersimpan untuk "
+                              f"butir itu tidak tampil di tabel dan ekspor setelah disimpan.")
+    return {"ok": not galat, "galat": galat, "total": round(total, 6), "per_bagian": per_bagian,
+            "peringatan": peringatan}
 
 
 def _teks_yaml(data) -> str:
@@ -187,37 +198,84 @@ def _teks_yaml(data) -> str:
         return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=10**6)
 
 
-async def _baca(request: Request) -> tuple[object, str | None, str | None, bool]:
-    """(data, teks_yaml_kiriman, galat_baca, dari_form). JSON: rubrik terstruktur atau {"yaml": "..."};
-    form: field ``yaml``."""
+def _cek_panjang(request: Request) -> None:
+    """Content-Length yang jelas melebihi batas ditolak sebelum body dibaca (pola routes/kalibrasi.py)."""
+    try:
+        panjang = int(request.headers.get("content-length", ""))
+    except ValueError:
+        return
+    if panjang > BATAS_ISI:
+        raise HTTPException(413, PESAN_BESAR)
+
+
+async def _isi_sederhana(request: Request) -> dict | None:
+    """Body kecil berbentuk JSON atau form (modul baru, terapkan ambang)."""
+    _cek_panjang(request)
+    if len(await request.body()) > BATAS_ISI:
+        raise HTTPException(413, PESAN_BESAR)
+    try:
+        if request.headers.get("content-type", "").startswith("application/json"):
+            isi = await request.json()
+        else:
+            isi = dict(await request.form())
+    except ValueError:
+        return None
+    return isi if isinstance(isi, dict) else None
+
+
+async def _baca(request: Request) -> tuple[object, str | None, str | None, bool, str | None]:
+    """(data, teks_yaml_kiriman, galat_baca, dari_form, versi_dasar). JSON: rubrik terstruktur atau
+    {"yaml": "..."}, masing-masing boleh membawa ``versi_dasar``; form: field ``yaml`` + ``versi_dasar``."""
+    _cek_panjang(request)
     isi = await request.body()
     if len(isi) > BATAS_ISI:
-        raise HTTPException(413, "isi rubrik lebih dari 1 MB")
+        raise HTTPException(413, PESAN_BESAR)
     jenis = request.headers.get("content-type", "")
     dari_form = jenis.startswith(("application/x-www-form-urlencoded", "multipart/form-data"))
     if dari_form:
-        teks = str((await request.form()).get("yaml") or "")
+        form = await request.form()
+        teks = str(form.get("yaml") or "")
+        versi = str(form.get("versi_dasar") or "") or None
     else:
         try:
             data = json.loads(isi or b"null")
         except ValueError:
-            return None, None, "Permintaan bukan JSON yang sah.", False
+            return None, None, "Permintaan bukan JSON yang sah.", False, None
+        versi = None
+        if isinstance(data, dict):
+            v = data.pop("versi_dasar", None)
+            versi = v if isinstance(v, str) and v else None
         if not (isinstance(data, dict) and set(data) == {"yaml"} and isinstance(data["yaml"], str)):
-            return data, None, None, False
+            return data, None, None, False, versi
         teks = data["yaml"]
     try:
-        return yaml.safe_load(teks), teks, None, dari_form
+        return yaml.safe_load(teks), teks, None, dari_form, versi
     except yaml.YAMLError as e:
-        return None, teks, f"YAML tidak terbaca: {e}", dari_form
+        return None, teks, f"YAML tidak terbaca: {e}", dari_form, versi
+
+
+def _bentuk_aman(data) -> bool:
+    """Data kiriman boleh disematkan untuk membangun Formulir hanya bila bagian/butir/kriteria berupa daftar."""
+    if not isinstance(data, dict) or not isinstance(data.get("bagian"), list):
+        return False
+    for bag in data["bagian"]:
+        if not isinstance(bag, dict) or not isinstance(bag.get("butir", []), list):
+            return False
+        for bt in bag.get("butir", []):
+            if not isinstance(bt, dict) or not isinstance(bt.get("kriteria", []), list):
+                return False
+    return True
 
 
 def _render_editor(request: Request, modul: int, status_code: int = 200, *, data=None,
-                   yaml_teks: str | None = None, galat: list[str] | None = None, tab: str = "formulir"):
+                   yaml_teks: str | None = None, galat: list[str] | None = None, tab: str = "formulir",
+                   versi_dasar: str | None = None):
     s = request.app.state
     r = s.rubrics[modul]
-    if not isinstance(data, dict):
+    if not _bentuk_aman(data):
         data = r.model_dump(mode="json")
     return s.render(request, "rubrik_edit.html", status_code, modul=modul, r=r, data=data,
+                    versi_dasar=versi_dasar or r.versi(),
                     yaml_teks=yaml_teks if yaml_teks is not None else rubrik_io.yaml_dari_rubrik(r),
                     galat=galat or [], tab=tab, tanpa_folder=s.rubrics_dir is None,
                     sumber=data.get("sumber_bobot", r.sumber_bobot))
@@ -235,18 +293,30 @@ def halaman_ubah(request: Request, modul: int):
 
 @router.post("/api/rubrik/{modul:int}/validasi")
 async def validasi(request: Request, modul: int):
-    data, teks, galat_baca, _ = await _baca(request)
+    data, teks, galat_baca, _, _ = await _baca(request)
     if galat_baca:
-        return {"ok": False, "galat": [galat_baca], "total": None, "per_bagian": [], "data": None, "yaml": teks}
-    hasil = periksa(data, modul)
+        return {"ok": False, "galat": [galat_baca], "total": None, "per_bagian": [], "data": None,
+                "yaml": teks, "peringatan": []}
+    hasil = periksa(data, modul, request.app.state.rubrics.get(modul))
     hasil["data"] = data if isinstance(data, dict) else None
     hasil["yaml"] = teks if teks is not None else _teks_yaml(data)
     return hasil
 
 
-def _simpan_dan_pasang(s, folder: Path, data: dict, modul: int, **kw) -> Rubrik:
+class Bentrok(Exception):
+    """Rubrik berubah sejak editor dimuat (versi_dasar tidak cocok)."""
+
+
+def _simpan_dan_pasang(s, folder: Path, modul: int, buat_data: Callable[[], dict],
+                       versi_dasar: str | None = None, cek_versi: bool = False, **kw) -> Rubrik:
+    """Baca-ubah-tulis sebagai satu langkah di bawah _KUNCI: ``buat_data`` dievaluasi di dalam kunci
+    terhadap keadaan SAAT INI, dan (bila ``cek_versi``) rubrik yang berlaku harus masih ``versi_dasar``."""
     with _KUNCI:
-        baru = rubrik_io.simpan_rubrik(folder, data, expected_modul=modul, **kw)
+        if cek_versi:
+            lama = s.rubrics.get(modul)
+            if lama is None or versi_dasar != lama.versi():
+                raise Bentrok(PESAN_BENTROK)
+        baru = rubrik_io.simpan_rubrik(folder, buat_data(), expected_modul=modul, **kw)
         s.rubrics[modul] = baru  # di tempat: dict yang sama, job berjalan tetap memegang objek lama
     return baru
 
@@ -255,12 +325,8 @@ def _simpan_dan_pasang(s, folder: Path, data: dict, modul: int, **kw) -> Rubrik:
 async def modul_baru(request: Request):
     s = request.app.state
     folder = _folder(s)
-    jenis = request.headers.get("content-type", "")
-    try:
-        isi = dict(await request.form()) if not jenis.startswith("application/json") else await request.json()
-    except ValueError:
-        isi = None
-    if not isinstance(isi, dict):
+    isi = await _isi_sederhana(request)
+    if isi is None:
         raise HTTPException(400, "Kirim nomor modul baru dan modul sumber salinan.")
 
     def bulat(nilai) -> int | None:
@@ -274,16 +340,16 @@ async def modul_baru(request: Request):
     nomor, dari = bulat(isi.get("modul")), bulat(isi.get("dari"))
     if nomor is None or not rubrik_io.MODUL_MIN <= nomor <= rubrik_io.MODUL_MAKS:
         raise HTTPException(400, f"Nomor modul baru harus bilangan bulat {rubrik_io.MODUL_MIN}..{rubrik_io.MODUL_MAKS}.")
-    if nomor in s.rubrics or rubrik_io.path_rubrik(folder, nomor).exists():
+    if nomor in s.rubrics:
         raise HTTPException(400, f"Modul {nomor} sudah ada. Pilih nomor lain atau ubah modul itu.")
     if dari not in s.rubrics:
         raise HTTPException(400, "Pilih modul sumber salinan dari daftar.")
     data = s.rubrics[dari].model_dump(mode="json")
     data.update(modul=nomor, sumber_bobot="default", judul=f"{data['judul']} (salinan modul {dari})")
-    try:
-        await run_in_threadpool(_simpan_dan_pasang, s, folder, data, nomor, harus_baru=True)
+    try:  # simpan_rubrik(harus_baru) juga menolak nomor yang sudah ada di berkas mana pun di folder
+        await run_in_threadpool(_simpan_dan_pasang, s, folder, nomor, lambda: data, harus_baru=True)
     except RubrikTidakValid as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, f"Modul {nomor} tidak bisa dibuat: {e}. Pilih nomor lain.")
     return {"ok": True, "url": f"/rubrik/{nomor}/ubah"}
 
 
@@ -293,26 +359,34 @@ async def simpan(request: Request, modul: int):
     if modul not in s.rubrics:
         raise HTTPException(404, f"rubrik modul {modul} tidak dimuat")
     folder = _folder(s)
-    data, teks, galat_baca, dari_form = await _baca(request)
+    data, teks, galat_baca, dari_form, versi_dasar = await _baca(request)
 
-    def tolak(galat: list[str]):
+    def tolak(galat: list[str], kode: int = 400):
         if dari_form:
-            return _render_editor(request, modul, 400, data=data, yaml_teks=teks, galat=galat, tab="yaml")
-        return JSONResponse({"ok": False, "galat": galat}, status_code=400)
+            return _render_editor(request, modul, kode, data=data, yaml_teks=teks, galat=galat, tab="yaml",
+                                  versi_dasar=versi_dasar)
+        return JSONResponse({"ok": False, "galat": galat, "bentrok": kode == 409}, status_code=kode)
 
     if galat_baca:
         return tolak([galat_baca])
     hasil = periksa(data, modul)
     if not hasil["ok"]:
         return tolak(hasil["galat"])
+    if versi_dasar is None:
+        return tolak(["versi_dasar tidak dikirim; muat ulang halaman editor lalu ulangi."])
     try:
-        baru = await run_in_threadpool(_simpan_dan_pasang, s, folder, data, modul)
+        baru = await run_in_threadpool(_simpan_dan_pasang, s, folder, modul, lambda: data,
+                                       versi_dasar=versi_dasar, cek_versi=True)
+    except Bentrok as e:
+        return tolak([str(e)], 409)
     except RubrikTidakValid as e:
         return tolak([str(e)])
     tujuan = f"/rubrik?disimpan={modul}#modul-{modul}"
     if dari_form:
         return RedirectResponse(tujuan, status_code=303)
-    return {"ok": True, "url": tujuan, "sumber_bobot": baru.sumber_bobot}
+    # editor tetap terbuka: versi baru menjadi versi_dasar simpan berikutnya dari tab yang sama
+    return {"ok": True, "url": tujuan, "sumber_bobot": baru.sumber_bobot, "versi": baru.versi(),
+            "data": baru.model_dump(mode="json"), "yaml": rubrik_io.yaml_dari_rubrik(baru)}
 
 
 @router.post("/kalibrasi/terapkan", dependencies=[Depends(wajib_header)])
@@ -320,12 +394,8 @@ async def terapkan_ambang(request: Request):
     """Saran ambang dari halaman Kalibrasi: ubah HANYA ambang_confidence pada isi berkas saat ini."""
     s = request.app.state
     folder = _folder(s)
-    jenis = request.headers.get("content-type", "")
-    try:
-        isi = await request.json() if jenis.startswith("application/json") else dict(await request.form())
-    except ValueError:
-        isi = None
-    if not isinstance(isi, dict):
+    isi = await _isi_sederhana(request)
+    if isi is None:
         raise HTTPException(400, "Kirim modul dan ambang_confidence.")
     try:
         modul = int(str(isi.get("modul", "")).strip())
@@ -340,18 +410,17 @@ async def terapkan_ambang(request: Request):
     if not 0 <= ambang <= 1:
         raise HTTPException(400, "Ambang confidence harus antara 0 dan 1.")
 
-    def kerjakan():
-        p = rubrik_io.path_rubrik(folder, modul)
-        data = None
-        if p.exists():
-            try:
-                data = rubrik_io.muat_mentah(p)
-            except RubrikTidakValid:
-                data = None
+    def isi_terkini() -> dict:
+        """Dipanggil DI DALAM _KUNCI: berkas sumber saat ini (atau rubrik di memori), hanya ambang diganti."""
+        p = rubrik_io.cari_berkas(folder, modul)
+        data = rubrik_io.muat_mentah(p) if p is not None else None
         if not isinstance(data, dict) or data.get("modul") != modul:
             data = s.rubrics[modul].model_dump(mode="json")
         data["ambang_confidence"] = ambang
-        return _simpan_dan_pasang(s, folder, data, modul)
+        return data
+
+    def kerjakan():
+        return _simpan_dan_pasang(s, folder, modul, isi_terkini)
 
     try:
         await run_in_threadpool(kerjakan)

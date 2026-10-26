@@ -59,7 +59,9 @@ def env(tmp_path):
 
 
 def _data(env, modul=2) -> dict:
-    return env["rubrics"][modul].model_dump(mode="json")
+    """Isi seperti yang dikirim editor: rubrik + versi_dasar dari rubrik yang BERLAKU saat dimuat."""
+    return {**env["app"].state.rubrics[modul].model_dump(mode="json"),
+            "versi_dasar": env["app"].state.rubrics[modul].versi()}
 
 
 def _tunggu_job(st, bid, batas=10.0):
@@ -200,14 +202,18 @@ def test_edit_menandai_sumber_bobot_rapat_atau_default_sesuai_pilihan_dan_badge_
     c = env["c"]
     data = _data(env)
     data["sumber_bobot"] = "default"
-    assert c.post("/rubrik/2", json=data, headers=H).status_code == 200
+    r = c.post("/rubrik/2", json=data, headers=H)
+    assert r.status_code == 200
+    data["versi_dasar"] = r.json()["versi"]  # seperti rubrik.js: simpan berikutnya dari tab yang sama
     assert yaml.safe_load((env["rdir"] / "modul02.yaml").read_text())["sumber_bobot"] == "default"
     halaman = c.get("/rubrik/2/ubah").text
     assert "belum disahkan rapat" in halaman
     assert '<option value="default" selected' in halaman
     assert "belum disahkan rapat" in c.get("/rubrik").text
     data["sumber_bobot"] = "rapat"
-    assert c.post("/rubrik/2", json=data, headers=H).status_code == 200
+    r = c.post("/rubrik/2", json=data, headers=H)
+    assert r.status_code == 200
+    data["versi_dasar"] = r.json()["versi"]
     halaman = c.get("/rubrik/2/ubah").text
     assert '<option value="rapat" selected' in halaman
     assert "bobot rapat" in halaman
@@ -323,3 +329,142 @@ def test_hasil_kalibrasi_menyalakan_tombol_terapkan_dengan_modul_dan_saran(tmp_p
     assert '<input type="hidden" name="modul" value="2">' in r.text
     assert '<input type="hidden" name="ambang_confidence" value="0.9">' in r.text
     assert "Terapkan saran ambang" in r.text
+
+
+# ---- Perbaikan putaran 1: pembaruan hilang (versi dasar) ----
+BENTROK = "Rubrik sudah diubah di tempat lain"
+
+
+def test_halaman_ubah_menyematkan_versi_dasar(env):
+    t = env["c"].get("/rubrik/2/ubah").text
+    assert f'data-versi-dasar="{env["app"].state.rubrics[2].versi()}"' in t
+
+
+def test_simpan_basi_409_berkas_dan_rubrik_tidak_berubah(env):
+    c = env["c"]
+    basi = _data(env)
+    segar = _data(env)
+    segar["judul"] = "Disimpan tab lain"
+    assert c.post("/rubrik/2", json=segar, headers=H).status_code == 200
+    sebelum = (env["rdir"] / "modul02.yaml").read_bytes()
+    objek = env["app"].state.rubrics[2]
+    basi["judul"] = "Tab basi"
+    r = c.post("/rubrik/2", json=basi, headers=H)
+    assert r.status_code == 409 and BENTROK in r.json()["galat"][0]
+    assert (env["rdir"] / "modul02.yaml").read_bytes() == sebelum
+    assert env["app"].state.rubrics[2] is objek
+    # tanpa versi_dasar juga ditolak (tidak boleh menimpa diam-diam)
+    del basi["versi_dasar"]
+    assert c.post("/rubrik/2", json=basi, headers=H).status_code == 400
+
+
+def test_terapkan_lalu_simpan_editor_basi_409_ambang_tidak_kembali(env):
+    c = env["c"]
+    editor = _data(env)  # editor dibuka saat ambang 0.6
+    assert c.post("/kalibrasi/terapkan", data={"modul": "2", "ambang_confidence": "0.61"},
+                  headers=H).status_code in (200, 303)
+    editor["judul"] = "Hanya judul"
+    r = c.post("/rubrik/2", json=editor, headers=H)
+    assert r.status_code == 409
+    assert env["app"].state.rubrics[2].ambang_confidence == 0.61
+    assert rubrik_io.muat_mentah(env["rdir"] / "modul02.yaml")["ambang_confidence"] == 0.61
+
+
+def test_dua_simpan_beruntun_dari_satu_tab_berhasil(env):
+    c = env["c"]
+    data = _data(env)
+    data["judul"] = "Satu"
+    r1 = c.post("/rubrik/2", json=data, headers=H)
+    assert r1.status_code == 200 and r1.json()["versi"] == env["app"].state.rubrics[2].versi()
+    assert r1.json()["data"]["judul"] == "Satu" and "yaml" in r1.json()
+    data["judul"], data["versi_dasar"] = "Dua", r1.json()["versi"]
+    r2 = c.post("/rubrik/2", json=data, headers=H)
+    assert r2.status_code == 200
+    assert env["app"].state.rubrics[2].judul == "Dua"
+
+
+def test_simpan_form_basi_409_mempertahankan_teks(env):
+    data = _data(env)
+    basi = data.pop("versi_dasar")
+    c = env["c"]
+    segar = _data(env)
+    segar["judul"] = "Tab lain"
+    assert c.post("/rubrik/2", json=segar, headers=H).status_code == 200
+    data["judul"] = "Isian saya yang tidak boleh hilang"
+    teks = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    r = c.post("/rubrik/2", data={"yaml": teks, "versi_dasar": basi}, headers=H)
+    assert r.status_code == 409 and "text/html" in r.headers["content-type"]
+    assert BENTROK in r.text and "Isian saya yang tidak boleh hilang" in r.text
+    assert env["app"].state.rubrics[2].judul == "Tab lain"
+
+
+def test_terapkan_membaca_dan_menulis_di_dalam_kunci(env, monkeypatch):
+    from menilai.web.routes import rubrik_edit
+    terkunci = []
+    asli = rubrik_io.muat_mentah
+
+    def rekam(p):
+        terkunci.append(rubrik_edit._KUNCI.locked())
+        return asli(p)
+
+    monkeypatch.setattr(rubrik_io, "muat_mentah", rekam)
+    r = env["c"].post("/kalibrasi/terapkan", data={"modul": "2", "ambang_confidence": "0.7"}, headers=H)
+    assert r.status_code in (200, 303)
+    assert terkunci and all(terkunci)
+
+
+# ---- Perbaikan putaran 1: berkas sumber tidak kanonik ----
+def test_simpan_menulis_kembali_ke_berkas_sumber_tidak_kanonik(env):
+    rdir = env["rdir"]
+    (rdir / "modul02.yaml").rename(rdir / "modul2.yaml")
+    data = _data(env)
+    data["judul"] = "Sumber tidak kanonik"
+    assert env["c"].post("/rubrik/2", json=data, headers=H).status_code == 200
+    assert not (rdir / "modul02.yaml").exists()
+    assert rubrik_io.muat_mentah(rdir / "modul2.yaml")["judul"] == "Sumber tidak kanonik"
+    assert (rdir / "modul2.yaml").stat().st_mode & 0o777 == 0o644
+    assert len(list((rdir / ".riwayat").glob("modul02-*.yaml"))) == 1
+    r = env["c"].post("/kalibrasi/terapkan", data={"modul": "2", "ambang_confidence": "0.7"}, headers=H)
+    assert r.status_code in (200, 303)
+    assert not (rdir / "modul02.yaml").exists()
+    assert muat_semua(rdir)[2].ambang_confidence == 0.7
+
+
+def test_modul_baru_menolak_nomor_yang_ada_di_berkas_tidak_kanonik_atau_belum_dimuat(env):
+    rdir, c = env["rdir"], env["c"]
+    (rdir / "modul02.yaml").rename(rdir / "modul2.yaml")
+    mentah = rubrik_io.muat_mentah(rdir / "modul03.yaml")
+    mentah["modul"] = 8
+    (rdir / "modul8.yaml").write_text(yaml.safe_dump(mentah, allow_unicode=True), encoding="utf-8")
+    r = c.post("/rubrik/baru", json={"modul": 8, "dari": 3}, headers=H)
+    assert r.status_code == 400 and "modul8.yaml" in r.json()["detail"]
+    assert not (rdir / "modul08.yaml").exists()
+    assert set(muat_semua(rdir)) == {1, 2, 3, 4, 5, 6, 8}
+
+
+# ---- Perbaikan putaran 1: minor ----
+def test_kiriman_yaml_bagian_bukan_daftar_tidak_merusak_data_awal(env):
+    import json
+    import re
+    r = env["c"].post("/rubrik/2", data={"yaml": "modul: 2\njudul: x\nbagian: xx\n",
+                                         "versi_dasar": env["app"].state.rubrics[2].versi()}, headers=H)
+    assert r.status_code == 400 and "bagian: xx" in r.text
+    m = re.search(r'<script type="application/json" id="data-rubrik">(.*?)</script>', r.text, re.S)
+    data = json.loads(m.group(1))
+    assert isinstance(data["bagian"], list) and data["bagian"]
+
+
+def test_isi_terlalu_besar_ditolak_413_sebelum_dibaca(env):
+    besar = "x" * (600 * 1024)
+    for url in ("/rubrik/2", "/rubrik/baru", "/kalibrasi/terapkan"):
+        r = env["c"].post(url, content=besar, headers={**H, "Content-Type": "application/json"})
+        assert r.status_code == 413, url
+
+
+def test_validasi_memperingatkan_id_butir_lama_yang_hilang(env):
+    data = _data(env)
+    data["bagian"][1]["butir"].pop()
+    data["bagian"][1]["butir"][0]["bobot"] += 10
+    j = env["c"].post("/api/rubrik/2/validasi", json=data).json()
+    assert j["ok"] is True
+    assert any("l3" in p for p in j["peringatan"])

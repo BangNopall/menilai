@@ -15,7 +15,8 @@
 {% else %}
 <noscript><p class="peringatan galat">Editor rubrik butuh JavaScript untuk memeriksa dan menyimpan perubahan.</p></noscript>
 <form class="editor-rubrik" data-editor-rubrik data-validasi="/api/rubrik/{{ modul }}/validasi"
-      data-simpan="/rubrik/{{ modul }}" data-tab-awal="{{ tab }}" novalidate>
+      data-simpan="/rubrik/{{ modul }}" data-tab-awal="{{ tab }}" data-versi-dasar="{{ versi_dasar }}" novalidate>
+  <input type="hidden" name="versi_dasar" value="{{ versi_dasar }}" data-versi-input>
   <div class="editor-isi">
     <div class="tab-sumber" role="tablist" aria-label="Cara mengubah" data-tab-editor>
       <button type="button" role="tab" id="tab-formulir" aria-controls="panel-formulir" data-tab="formulir" aria-selected="{{ 'true' if tab == 'formulir' else 'false' }}">Formulir</button>
@@ -70,8 +71,13 @@
       <p class="st st-gagal"><span aria-hidden="true">✕</span> Perlu diperbaiki</p>
       <ul data-galat>{% for g in galat %}<li>{{ g }}</li>{% endfor %}</ul>
     </div>
+    <div class="peringatan-rubrik" data-peringatan-wadah hidden>
+      <p class="st"><span aria-hidden="true">!</span> Perhatikan</p>
+      <ul data-peringatan></ul>
+    </div>
     <button type="submit" class="tombol-utama" data-simpan aria-describedby="pesan-simpan"{% if galat %} disabled{% endif %}>Simpan</button>
     <p class="kecil" id="pesan-simpan" data-pesan-simpan aria-live="polite">{% if galat %}Simpan nonaktif sampai semua masalah diperbaiki.{% endif %}</p>
+    <p class="kecil" data-tersimpan aria-live="polite" hidden></p>
   </aside>
 </form>
 <script type="application/json" id="data-rubrik">{{ data|tojson }}</script>

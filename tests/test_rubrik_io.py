@@ -215,3 +215,36 @@ def test_simpan_bersamaan_diserialkan(d, monkeypatch):
         x.join()
     assert puncak[0] == 1
     assert len(list((d / ".riwayat").glob("modul02-*.yaml"))) == 4
+
+
+def test_simpan_menulis_ke_berkas_sumber_bernama_tidak_kanonik(d):
+    (d / "modul02.yaml").rename(d / "modul2.yaml")
+    data = rubrik_io.muat_mentah(d / "modul2.yaml")
+    data["judul"] = "Baru"
+    rubrik_io.simpan_rubrik(d, data, expected_modul=2)
+    assert not (d / "modul02.yaml").exists()
+    assert muat_semua(d)[2].judul == "Baru"
+    assert rubrik_io.cari_berkas(d, 2) == d / "modul2.yaml"
+
+
+def test_simpan_tidak_menimpa_berkas_kanonik_milik_modul_lain(d):
+    (d / "modul02.yaml").rename(d / "modul2.yaml")
+    mentah = rubrik_io.muat_mentah(d / "modul03.yaml")
+    (d / "modul03.yaml").rename(d / "modul02.yaml")  # modul02.yaml kini berisi modul 3
+    sebelum = _h(d / "modul02.yaml")
+    data = rubrik_io.muat_mentah(d / "modul2.yaml")
+    rubrik_io.simpan_rubrik(d, data, expected_modul=2)  # ke modul2.yaml, bukan modul02.yaml
+    assert _h(d / "modul02.yaml") == sebelum
+    mentah["modul"] = 9
+    (d / "modul09.yaml").write_text("modul: 3\n", encoding="utf-8")  # nama 09, isi modul lain
+    with pytest.raises(RubrikTidakValid, match="modul09.yaml"):
+        rubrik_io.simpan_rubrik(d, mentah, harus_baru=True)
+
+
+def test_harus_baru_menolak_nomor_di_berkas_tidak_kanonik(d):
+    mentah = rubrik_io.muat_mentah(d / "modul03.yaml")
+    mentah["modul"] = 8
+    (d / "modul8.yaml").write_text(yaml.safe_dump(mentah), encoding="utf-8")
+    with pytest.raises(RubrikTidakValid, match="modul8.yaml"):
+        rubrik_io.simpan_rubrik(d, mentah, harus_baru=True)
+    assert not (d / "modul08.yaml").exists()

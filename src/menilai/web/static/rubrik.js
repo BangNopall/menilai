@@ -45,10 +45,22 @@
   var wadahGalat = form.querySelector("[data-galat-wadah]");
   var elGalat = form.querySelector("[data-galat]");
   var lencana = document.querySelector("[data-lencana-sumber]");
+  var wadahPeringatan = form.querySelector("[data-peringatan-wadah]");
+  var elPeringatan = form.querySelector("[data-peringatan]");
+  var elTersimpan = form.querySelector("[data-tersimpan]");
+  var inputVersi = form.querySelector("[data-versi-input]");
+  // Versi rubrik yang menjadi dasar editor ini; server menolak (409) simpan bila rubrik sudah berubah.
+  var versiDasar = form.getAttribute("data-versi-dasar");
+  var bentrok = null;  // pesan 409 terakhir; selama terisi, Simpan nonaktif dan pesannya tetap di atas daftar
+  function daftar(x) { return Array.isArray(x) ? x : []; }  // YAML rusak (mis. bagian: xx) tidak mematahkan formulir
   var idAwal = {};  // id butir yang sudah ada di berkas: tidak bisa diubah, hapus perlu konfirmasi
-  (awal.bagian || []).forEach(function (bag) {
-    (bag.butir || []).forEach(function (b) { idAwal[b.id] = true; });
-  });
+  function catatIdAwal(data) {
+    idAwal = {};
+    daftar(data.bagian).forEach(function (bag) {
+      daftar(bag && bag.butir).forEach(function (b) { if (b) idAwal[b.id] = true; });
+    });
+  }
+  catatIdAwal(awal);
   var nomor = 0;  // id unik untuk pasangan label/isian
 
   // ---- pembangun elemen ----
@@ -129,7 +141,7 @@
       })
     ]);
     var tbody = el("tbody");
-    (b.kriteria || []).forEach(function (k) { tbody.appendChild(barisKriteria(k)); });
+    daftar(b.kriteria).forEach(function (k) { if (k) tbody.appendChild(barisKriteria(k)); });
     var tambahK = el("button", { type: "button", teks: "+ Tambah kriteria" });
     tambahK.addEventListener("click", function () {
       var tr = barisKriteria({ id: "k" + (tbody.children.length + 1), deskripsi: "", bobot: "" });
@@ -139,11 +151,11 @@
     });
     var jumlahK = el("span", { kelas: "kecil", "data-jumlah-kriteria": "" });
     var rinci = el("details", { kelas: "rinci-butir" }, [
-      el("summary", { teks: "Soal, kunci, kata kunci, kriteria (" + (b.kriteria || []).length + ")" }),
+      el("summary", { teks: "Soal, kunci, kata kunci, kriteria (" + daftar(b.kriteria).length + ")" }),
       el("div", { kelas: "isi-rinci" }, [
         isian("but", "soal", "Soal", b.soal, { baris: 3, kelas: "lebar" }),
-        isian("but", "kunci_poin", "Kunci poin (satu per baris)", (b.kunci_poin || []).join("\n"), { baris: 3 }),
-        isian("but", "keyword", "Kata kunci (satu per baris)", (b.keyword || []).join("\n"), { baris: 3 }),
+        isian("but", "kunci_poin", "Kunci poin (satu per baris)", daftar(b.kunci_poin).join("\n"), { baris: 3 }),
+        isian("but", "keyword", "Kata kunci (satu per baris)", daftar(b.keyword).join("\n"), { baris: 3 }),
         isian("but", "kode_referensi", "Kode referensi (boleh kosong)", b.kode_referensi, { baris: 3, kelas: "lebar kode" }),
         el("div", { kelas: "lebar" }, [
           el("table", { kelas: "polos tabel-kriteria" }, [
@@ -176,19 +188,19 @@
         sec.remove(); berubah();
       })
     ]);
-    var daftar = el("div", { kelas: "daftar-butir", "data-daftar-butir": "" });
-    (bag.butir || []).forEach(function (b) { daftar.appendChild(blokButir(b, false)); });
+    var wadahButir = el("div", { kelas: "daftar-butir", "data-daftar-butir": "" });
+    daftar(bag.butir).forEach(function (b) { if (b) wadahButir.appendChild(blokButir(b, false)); });
     var tambah = el("button", { type: "button", teks: "+ Tambah butir" });
     tambah.addEventListener("click", function () {
       var sec2 = blokButir({ id: "", judul: "", bobot: "", tipe: "praktik", soal: "",
         kriteria: [{ id: "k1", deskripsi: "", bobot: 1 }] }, true);
-      daftar.appendChild(sec2);
+      wadahButir.appendChild(sec2);
       sec2.querySelector('[data-but="id"]').focus();
       berubah();
     });
     sec.appendChild(kepala);
     sec.appendChild(el("p", { kelas: "jumlah-bagian kecil", "data-jumlah-bagian": "" }));
-    sec.appendChild(daftar);
+    sec.appendChild(wadahButir);
     sec.appendChild(el("p", {}, [tambah]));
     return sec;
   }
@@ -201,7 +213,7 @@
     daftarBagian.textContent = "";
     daftarBagian.appendChild(el("p", { id: "cat-id-tetap", kelas: "kecil redup",
       teks: "Id butir dan bagian yang sudah ada tidak bisa diubah, karena skor tersimpan memakai id itu." }));
-    (data.bagian || []).forEach(function (bag) { daftarBagian.appendChild(blokBagian(bag, false)); });
+    daftar(data.bagian).forEach(function (bag) { if (bag) daftarBagian.appendChild(blokBagian(bag, false)); });
     perbaruiLencana(data.sumber_bobot);
   }
 
@@ -306,7 +318,7 @@
     }
     if (!yamlBerubah) { tampilTab("formulir", fokus); return; }
     periksa({ yaml: yaml.value }).then(function (d) {
-      if (!d || !d.data) {
+      if (!d || !d.data || typeof d.data !== "object") {
         tampilkan(d || { ok: false, galat: ["YAML belum bisa dibaca; perbaiki dulu sebelum kembali ke Formulir."] });
         return;
       }
@@ -360,6 +372,16 @@
     elGalat.textContent = "";
     (d.galat || []).forEach(function (g) { elGalat.appendChild(el("li", { teks: g })); });
     wadahGalat.hidden = !(d.galat && d.galat.length);
+    elPeringatan.textContent = "";
+    daftar(d.peringatan).forEach(function (g) { elPeringatan.appendChild(el("li", { teks: g })); });
+    wadahPeringatan.hidden = !daftar(d.peringatan).length;
+    if (bentrok) {  // pesan bentrok tetap tampil; Simpan tetap nonaktif sampai halaman dimuat ulang
+      if (!daftar(d.galat).length || d.galat[0] !== bentrok) elGalat.insertBefore(el("li", { teks: bentrok }), elGalat.firstChild);
+      wadahGalat.hidden = false;
+      tombolSimpan.disabled = true;
+      pesanSimpan.textContent = "Tidak disimpan. Salin perubahan Anda (tab YAML), lalu muat ulang halaman.";
+      return;
+    }
     tombolSimpan.disabled = !d.ok;
     var n = (d.galat || []).length;
     pesanSimpan.textContent = d.ok ? (kotor ? "Siap disimpan." : "Belum ada perubahan.")
@@ -368,12 +390,13 @@
   }
   function berubah(e) {
     kotor = true;
+    if (elTersimpan) elTersimpan.hidden = true;
     if (e && e.target === yaml) yamlBerubah = true; else formBerubah = true;
     if (e && e.target && e.target.getAttribute && e.target.getAttribute("data-umum") === "sumber_bobot") {
       perbaruiLencana(e.target.value);
     }
     if (tab === "formulir") jumlahLokal();
-    pesanSimpan.textContent = "Memeriksa...";
+    if (!bentrok) pesanSimpan.textContent = "Memeriksa...";
     clearTimeout(tunda);
     tunda = setTimeout(function () { periksa(muatan()); }, 300);
   }
@@ -388,15 +411,43 @@
   });
 
   // ---- simpan ----
+  // Sukses: editor tetap terbuka, formulir dibangun ulang dari rubrik tersimpan (butir baru menjadi id
+  // tetap) dan versi barunya menjadi versi dasar simpan berikutnya. 409: rubrik berubah di tempat lain;
+  // isian pengguna dibiarkan apa adanya agar bisa disalin, Simpan nonaktif sampai halaman dimuat ulang.
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (tombolSimpan.disabled) return;
     clearTimeout(tunda);
     tombolSimpan.disabled = true;
     pesanSimpan.textContent = "Menyimpan...";
-    window.Menilai.kirim(form.getAttribute("data-simpan"), { json: muatan() }).then(function (r) {
+    var isi = muatan();
+    isi.versi_dasar = versiDasar;
+    window.Menilai.kirim(form.getAttribute("data-simpan"), { json: isi }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
-        if (r.ok && d.ok) { kotor = false; location.assign(d.url); return; }
+        if (r.ok && d.ok) {
+          versiDasar = d.versi;
+          form.setAttribute("data-versi-dasar", d.versi);
+          if (inputVersi) inputVersi.value = d.versi;
+          kotor = false; formBerubah = false; yamlBerubah = false;
+          catatIdAwal(d.data);
+          bangun(d.data);
+          yaml.value = d.yaml;
+          jumlahLokal();
+          var jam = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+          elTersimpan.textContent = "";
+          elTersimpan.appendChild(document.createTextNode("✓ Disimpan pukul " + jam +
+            ". Berlaku untuk batch berikutnya. "));
+          elTersimpan.appendChild(el("a", { href: d.url, teks: "Kembali ke daftar rubrik" }));
+          elTersimpan.hidden = false;
+          periksa(muatan());
+          return;
+        }
+        if (r.status === 409 && d.galat) {
+          bentrok = d.galat[0];
+          kotor = true;
+          periksa(muatan());  // total tetap terhitung; tampilkan() menjaga pesan bentrok di atas
+          return;
+        }
         if (d.galat) { tampilkan({ ok: false, galat: d.galat, total: null, per_bagian: [] }); periksa(muatan()); return; }
         tombolSimpan.disabled = false;
         pesanSimpan.textContent = typeof d.detail === "string" ? d.detail : "Gagal menyimpan (" + r.status + ").";
