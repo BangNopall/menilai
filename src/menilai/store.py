@@ -192,12 +192,14 @@ class Store:
         bawah ``uploads`` (setelah resolve; bukan ``uploads`` sendiri, bukan symlink).
         Folder lokal milik pengguna tidak pernah disentuh. Riwayat job dibiarkan."""
         info = self.get_batch(batch_id)
+        lain: list[str] = []
         with self._tx() as c:
             sub = "SELECT id FROM laporan WHERE batch_id=?"
             for tabel in ("override_log", "jawaban", "butir_nilai"):
                 c.execute(f"DELETE FROM {tabel} WHERE laporan_id IN ({sub})", (batch_id,))
             c.execute("DELETE FROM laporan WHERE batch_id=?", (batch_id,))
             c.execute("DELETE FROM batch WHERE id=?", (batch_id,))
+            lain = [r["folder"] for r in c.execute("SELECT folder FROM batch WHERE folder IS NOT NULL")]
         folder = (info or {}).get("folder")
         if uploads is None or not folder:
             return
@@ -206,6 +208,10 @@ class Store:
             asli, akar = p.resolve(), Path(uploads).resolve()
             if p.is_symlink() or not p.is_dir() or asli == akar or not asli.is_relative_to(akar):
                 return
+            for f in lain:  # batch lain yang memakai folder ini (atau isinya / pemuatnya) tetap butuh berkasnya
+                q = Path(f).resolve()
+                if q.is_relative_to(asli) or asli.is_relative_to(q):
+                    return
             shutil.rmtree(asli)
         except OSError:
             pass  # berkas unggahan yang tertinggal tidak menggagalkan penghapusan data

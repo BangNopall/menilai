@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import inspect
 import math
-import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from menilai import operasi, settings
+from menilai.folder import EKSTENSI, FolderTidakValid
+from menilai.folder import periksa_folder_lokal as _periksa_folder
 from menilai.jobs import JobBentrok, JobDibatalkan
 from menilai.operasi import OperasiGalat, RencanaGrade
 from menilai.penilai import AgyError
@@ -22,57 +23,16 @@ from menilai.web.umum import _cetak_event, _terima_jejak
 
 router = APIRouter(dependencies=[Depends(wajib_header)])
 
-EKSTENSI = (".pdf", ".docx")
 TIMEOUT_MIN, TIMEOUT_MAKS = 30, 1800
 
 
 # ---- validasi masukan ----
-def periksa_folder_lokal(teks: str) -> Path:
-    """Folder lokal yang sah -> path aslinya (resolve). Melempar HTTPException 400 dengan pesan.
-
-    Aturan: path absolut (``~`` boleh); ``..`` dinormalisasi secara leksikal LEBIH DULU, lalu
-    hasilnya yang diperiksa: harus ada, berupa folder, dan bukan symlink. Berkas .pdf/.docx di
-    dalamnya yang berupa symlink harus menunjuk ke dalam folder itu sendiri. Symlink pada folder
-    leluhur (mis. /tmp -> /private/tmp di macOS) dibiarkan; yang disimpan dan dinilai adalah
-    path hasil resolve, jadi yang dicek sama dengan yang dipakai."""
-    mentah = (teks or "").strip()
-    if "\x00" in mentah:
-        raise HTTPException(400, "Path folder tidak valid.")
-    p = os.path.expanduser(mentah)
-    if not os.path.isabs(p):
-        raise HTTPException(400, "Tulis path lengkap folder, mulai dari / (atau ~).")
-    normal = Path(os.path.normpath(p))
-    if normal.is_symlink():
-        raise HTTPException(400, f"Folder {normal} adalah symlink. Pilih folder aslinya.")
-    if not normal.exists():
-        raise HTTPException(400, f"Folder tidak ditemukan: {normal}")
-    if not normal.is_dir():
-        raise HTTPException(400, f"Bukan folder: {normal}")
+def periksa_folder_lokal(teks: str, data_dir: Path | None = None) -> Path:
+    """Pembungkus ``menilai.folder.periksa_folder_lokal``: galatnya menjadi HTTP 400 dengan pesan yang sama."""
     try:
-        asli = normal.resolve(strict=True)
-        isi = sorted(asli.iterdir())
-    except OSError:
-        raise HTTPException(400, f"Folder tidak bisa dibaca: {normal}")
-    keluar, ada = [], False
-    for x in isi:
-        if x.suffix.lower() not in EKSTENSI:
-            continue
-        if x.is_symlink():
-            try:
-                tujuan = x.resolve(strict=True)
-            except OSError:
-                keluar.append(x.name)
-                continue
-            if not tujuan.is_relative_to(asli):
-                keluar.append(x.name)
-                continue
-        ada = ada or x.is_file()
-    if keluar:
-        raise HTTPException(400, "Folder berisi symlink ke luar folder: " + ", ".join(keluar[:5])
-                            + ". Salin berkas aslinya ke folder ini.")
-    if not ada:
-        raise HTTPException(400, f"Folder tidak berisi berkas .pdf atau .docx: {normal}")
-    return asli
+        return _periksa_folder(teks, data_dir)
+    except FolderTidakValid as e:
+        raise HTTPException(400, str(e))
 
 
 def baca_timeout(teks: str) -> float | None:

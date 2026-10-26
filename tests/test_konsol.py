@@ -293,3 +293,12 @@ def test_grade_model_gagal_preflight_4xx_tanpa_batch(tmp_path, rubrics):
                "argumen": {"modul": 2, "folder": str(folder), "model": "a b;rm"}}, headers=H)
     assert r.status_code == 422
     assert st.daftar_batch() == []
+
+
+def test_grade_konsol_menolak_folder_unggahan(env, tmp_path):
+    f = tmp_path / "data" / "uploads" / "abc"
+    f.mkdir(parents=True)
+    (f / "a.pdf").write_bytes(b"x")
+    r = _jalankan(env, "grade", {"modul": 2, "folder": str(f), "model": "model-x"})
+    assert 400 <= r.status_code < 500 and "milik batch unggahan" in r.text
+    assert env["st"].daftar_batch() == []

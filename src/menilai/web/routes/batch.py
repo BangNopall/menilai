@@ -81,7 +81,7 @@ def _proses_batch(s, modul, model, model_lain, jobs, paksa_modul, files, folder_
     if folder_lokal.strip():
         if valid:
             raise HTTPException(400, "Pilih salah satu: unggah berkas atau folder di komputer ini.")
-        lokal = periksa_folder_lokal(folder_lokal)
+        lokal = periksa_folder_lokal(folder_lokal, s.data_dir)
     # Periksa model/login agy dulu agar kombinasi yang ditolak ketahuan sebelum batch dibuat.
     periksa_agy(s, model)
     jobs = max(1, min(jobs, 16))

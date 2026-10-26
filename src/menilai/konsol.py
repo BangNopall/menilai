@@ -16,6 +16,7 @@ from typing import Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from menilai import operasi
+from menilai.folder import periksa_folder_lokal
 from menilai.jejak import Jejak, baca_log, format_baris
 from menilai.operasi import OperasiGalat
 
@@ -159,13 +160,8 @@ def siapkan(nama: str, argumen: dict, s=None) -> tuple[str, Callable[[Jejak, thr
         raise ValueError(f"perintah tidak dikenal: {nama!r}")
     a = model.model_validate(argumen if argumen is not None else {})
     if nama == "grade":
-        from fastapi import HTTPException
-        from menilai.web.routes.batch_aksi import periksa_folder_lokal
         _periksa_modul(s, a.modul)
-        try:
-            a.folder = str(periksa_folder_lokal(a.folder))
-        except HTTPException as e:
-            raise ValueError(e.detail)
+        a.folder = str(periksa_folder_lokal(a.folder, getattr(s, "data_dir", None)))  # FolderTidakValid = ValueError
         return "grade", a  # a.folder = path hasil validasi (resolve): inilah yang dinilai
     if s is None:
         raise ValueError("konteks aplikasi diperlukan")
