@@ -91,6 +91,11 @@ class JobManager:
             self._aktif[job_id][0].set()
             return True
 
+    def aktif(self, job_id: int) -> bool:
+        """Apakah job ini sedang terdaftar (berjalan) di proses ini."""
+        with self._kunci:
+            return job_id in self._aktif
+
     def aktif_untuk_batch(self, batch_id: int) -> int | None:
         """Id job yang sedang berjalan untuk batch ini (di proses ini), atau None."""
         with self._kunci:

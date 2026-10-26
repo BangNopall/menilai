@@ -308,3 +308,88 @@ def test_job_id_raksasa_404_bukan_500(env):
     c = env["c"]
     assert c.get(f"/api/konsol/job/{2**64}/stream").status_code == 404
     assert c.post(f"/api/konsol/job/{2**64}/batal", headers=H).status_code == 404
+
+
+# ---- I1: job 'berjalan' yatim setelah restart ----
+def _app_baru(tmp_path, rubrics, st, **kw):
+    kerja = tmp_path / "data" / "kerja"
+    kerja.mkdir(parents=True, exist_ok=True)
+    app = create_app(st, rubrics, kerja, lambda model, jejak=None: FakePenilai({}), **kw)
+    return app, TestClient(app, base_url="http://localhost")
+
+
+def _job_yatim(tmp_path, st):
+    log = tmp_path / "data" / "log" / "yatim.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"t": "x", "level": "info", "jenis": "konsol_mulai", "perintah": "doctor"}) + "\n")
+    jid = st.buat_job("doctor", {})
+    st.set_job(jid, "berjalan", None, str(log))
+    return jid
+
+
+def _stream_terbatas(c, jid, batas=8.0):
+    """Baca stream di thread; gagal (bukan menggantung) bila tak berakhir dalam ``batas`` detik."""
+    hasil = {}
+
+    def baca():
+        event = None
+        with c.stream("GET", f"/api/konsol/job/{jid}/stream") as r:
+            for baris in r.iter_lines():
+                if baris.startswith("event: "):
+                    event = baris[7:]
+                elif baris.startswith("data: ") and event == "selesai":
+                    hasil["selesai"] = json.loads(baris[6:])
+                    return
+    t = __import__("threading").Thread(target=baca, daemon=True)
+    t.start()
+    t.join(batas)
+    assert not t.is_alive(), "stream tidak berakhir"
+    return hasil.get("selesai")
+
+
+def test_create_app_menandai_job_berjalan_yatim_terputus(tmp_path, rubrics):
+    st = Store(tmp_path / "data" / "m.db")
+    jid = st.buat_job("grade", {})
+    _app_baru(tmp_path, rubrics, st)
+    j = st.get_job(jid)
+    assert j["status"] == "terputus" and j["selesai"]
+
+
+def test_create_app_dengan_jobs_dari_luar_tidak_menyentuh_job_hidup(tmp_path, rubrics):
+    from menilai.jobs import JobManager
+    st = Store(tmp_path / "data" / "m.db")
+    jid = st.buat_job("grade", {})
+    _app_baru(tmp_path, rubrics, st, jobs=JobManager(st, tmp_path / "data" / "log"))
+    assert st.get_job(jid)["status"] == "berjalan"
+
+
+def test_stream_job_berjalan_tanpa_pemilik_berakhir_selesai(tmp_path, rubrics):
+    from menilai.jobs import JobManager
+    st = Store(tmp_path / "data" / "m.db")
+    jid = _job_yatim(tmp_path, st)
+    _, c = _app_baru(tmp_path, rubrics, st, jobs=JobManager(st, tmp_path / "data" / "log"))
+    selesai = _stream_terbatas(c, jid)
+    assert selesai == {"status": "terputus", "job_id": jid}
+
+
+def test_stream_job_hidup_tetap_mengalir(tmp_path, rubrics):
+    import threading
+    from menilai.jobs import JobManager
+    st = Store(tmp_path / "data" / "m.db")
+    jm = JobManager(st, tmp_path / "data" / "log")
+    _, c = _app_baru(tmp_path, rubrics, st, jobs=jm)
+    lepas = threading.Event()
+
+    def fungsi(jejak, batal):
+        lepas.wait(10)
+        return "ok"
+    jid = jm.mulai("doctor", {}, fungsi)
+    hasil = {}
+    t = threading.Thread(target=lambda: hasil.update(s=_stream_terbatas(c, jid)), daemon=True)
+    t.start()
+    time.sleep(0.6)  # job hidup: stream belum boleh berakhir
+    assert t.is_alive() and st.get_job(jid)["status"] == "berjalan"
+    lepas.set()
+    t.join(8)
+    assert hasil["s"] == {"status": "selesai", "job_id": jid}
+    assert jm.aktif(jid) is False
