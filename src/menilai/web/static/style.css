@@ -867,3 +867,8 @@ button.hapus-baris { min-height: 2rem; padding: .1rem .55rem; font-size: var(--t
   .kepala-bagian .isian-judul, .baris-butir .isian-judul { grid-column: 1 / -1; order: -1; }
   .isi-rinci, .form-modul-baru { grid-template-columns: minmax(0, 1fr); }
 }
+.peringatan-rubrik { font-size: var(--t-1); }
+.peringatan-rubrik p { margin: 0 0 .25rem; color: var(--koreksi); }
+.peringatan-rubrik ul { margin: 0; padding-left: 1.1rem; }
+.rel-bobot p[data-tersimpan] { margin: 0; }
+@media (max-width: 900px) { .peringatan-rubrik, .rel-bobot p[data-tersimpan] { grid-column: 1 / -1; } }
