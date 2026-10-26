@@ -1071,3 +1071,25 @@ def test_detail_memuat_panel_riwayat_dan_urungkan(ctx):
     ctx["client"].post(f"/laporan/{la}/butir/{b2}", data={"skor": "7"})
     t = ctx["client"].get(f"/laporan/{la}").text
     assert f'data-urungkan="/laporan/{la}/butir/{b2}/urungkan"' in t and "Urungkan" in t
+
+
+def test_massal_harap_beda_dari_jumlah_sekarang_409_tanpa_perubahan(ctx):
+    _siap_massal(ctx)
+    c, u = ctx["client"], f"/batch/{ctx['bid']}/setujui-massal"
+    r = c.post(u, data={"ambang": "0.6", "harap": "5"}, headers=H)
+    assert r.status_code == 409 and "hitung ulang" in r.json()["detail"]
+    assert not any(b["disetujui"] for b in ctx["st"].butir_laporan(ctx["lb"]))
+    assert c.post(u, data={"ambang": "0.6", "harap": "abc"}, headers=H).status_code == 400
+    assert c.post(u, data={"ambang": "0.6", "harap": "2"}, headers=H).json() == {"jumlah": 2}
+    # pratinjau mengabaikan harap
+    assert c.post(u, data={"ambang": "0.6", "pratinjau": "1", "harap": "9"}, headers=H).status_code == 200
+
+
+def test_massal_ditolak_409_saat_job_berjalan_pratinjau_tetap_boleh(ctx):
+    _siap_massal(ctx)
+    c, u = ctx["client"], f"/batch/{ctx['bid']}/setujui-massal"
+    c.app.state.jobs.aktif_untuk_batch = lambda b: 99
+    r = c.post(u, data={"ambang": "0.6"}, headers=H)
+    assert r.status_code == 409 and "dinilai" in r.json()["detail"]
+    assert not any(b["disetujui"] for b in ctx["st"].butir_laporan(ctx["lb"]))
+    assert c.post(u, data={"ambang": "0.6", "pratinjau": "1"}, headers=H).json() == {"jumlah": 2}

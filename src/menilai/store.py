@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS override_log (
     disetujui INTEGER NOT NULL,
     waktu TEXT NOT NULL,
     catatan TEXT,
-    disetujui_lama INTEGER
+    disetujui_lama INTEGER,
+    skor_otomatis_lama REAL
 );
 """
 
@@ -133,6 +134,8 @@ class Store:
                 c.execute("ALTER TABLE override_log ADD COLUMN catatan TEXT")
             if "disetujui_lama" not in ada:
                 c.execute("ALTER TABLE override_log ADD COLUMN disetujui_lama INTEGER")
+            if "skor_otomatis_lama" not in ada:  # skor otomatis saat entri dibuat (anti-setujui skor yang belum ditinjau)
+                c.execute("ALTER TABLE override_log ADD COLUMN skor_otomatis_lama REAL")
 
     @contextmanager
     def _tx(self):
@@ -276,11 +279,11 @@ class Store:
                 c.execute("UPDATE butir_nilai SET disetujui=0 WHERE laporan_id=? AND butir_id=?",
                           (laporan_id, butir_id))
                 c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, "
-                          "feedback_lama, feedback_baru, disetujui, waktu, catatan, disetujui_lama) "
-                          "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                          "feedback_lama, feedback_baru, disetujui, waktu, catatan, disetujui_lama, "
+                          "skor_otomatis_lama) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                           (laporan_id, butir_id, lama["skor_override"], lama["skor_override"],
                            lama["feedback_override"], lama["feedback_override"], 0, _now(),
-                           _CATATAN_OTOMATIS, 1))
+                           _CATATAN_OTOMATIS, 1, lama["skor_otomatis"]))
             c.execute(
                 "INSERT INTO butir_nilai(laporan_id, butir_id, rasio_agy, skor_otomatis, confidence, feedback, "
                 "bukti, flag, kriteria, status, tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
@@ -295,7 +298,7 @@ class Store:
                      feedback: str | None, disetujui: bool) -> None:
         """skor/feedback None = tidak diubah. skor_otomatis tidak pernah disentuh."""
         with self._tx() as c:
-            r = c.execute("SELECT skor_override, feedback_override, disetujui FROM butir_nilai "
+            r = c.execute("SELECT skor_override, feedback_override, disetujui, skor_otomatis FROM butir_nilai "
                           "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
             if r is None:
                 raise KeyError((laporan_id, butir_id))
@@ -305,23 +308,25 @@ class Store:
                       "WHERE laporan_id=? AND butir_id=?",
                       (baru_s, baru_f, int(disetujui), laporan_id, butir_id))
             c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
-                      "feedback_baru, disetujui, waktu, disetujui_lama) VALUES (?,?,?,?,?,?,?,?,?)",
+                      "feedback_baru, disetujui, waktu, disetujui_lama, skor_otomatis_lama) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?)",
                       (laporan_id, butir_id, r["skor_override"], baru_s, r["feedback_override"],
-                       baru_f, int(disetujui), _now(), r["disetujui"]))
+                       baru_f, int(disetujui), _now(), r["disetujui"], r["skor_otomatis"]))
 
     def hapus_override(self, laporan_id: int, butir_id: str) -> None:
         """Kembalikan butir ke nilai otomatis: hapus override skor/feedback dan persetujuan."""
         with self._tx() as c:
-            r = c.execute("SELECT skor_override, feedback_override, disetujui FROM butir_nilai "
+            r = c.execute("SELECT skor_override, feedback_override, disetujui, skor_otomatis FROM butir_nilai "
                           "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
             if r is None:
                 raise KeyError((laporan_id, butir_id))
             c.execute("UPDATE butir_nilai SET skor_override=NULL, feedback_override=NULL, disetujui=0 "
                       "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id))
             c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
-                      "feedback_baru, disetujui, waktu, disetujui_lama) VALUES (?,?,?,?,?,?,?,?,?)",
+                      "feedback_baru, disetujui, waktu, disetujui_lama, skor_otomatis_lama) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?)",
                       (laporan_id, butir_id, r["skor_override"], None, r["feedback_override"],
-                       None, 0, _now(), r["disetujui"]))
+                       None, 0, _now(), r["disetujui"], r["skor_otomatis"]))
 
     def setujui_massal(self, batch_id: int, ambang: float, laporan_id: int | None = None,
                        hanya_hitung: bool = False) -> int:
@@ -334,7 +339,7 @@ class Store:
         ``laporan_id`` membatasi ke satu laporan."""
         if not -(2**63) <= batch_id < 2**63 or (laporan_id is not None and not -(2**63) <= laporan_id < 2**63):
             return 0
-        sql = ("SELECT b.laporan_id, b.butir_id, b.skor_override, b.feedback_override, b.confidence, b.flag "
+        sql = ("SELECT b.laporan_id, b.butir_id, b.skor_override, b.feedback_override, b.confidence, b.flag, b.skor_otomatis "
                "FROM butir_nilai b JOIN laporan l ON l.id=b.laporan_id "
                "WHERE l.batch_id=? AND b.status='perlu_dicek' AND b.disetujui=0 "
                "AND COALESCE(b.skor_override, b.skor_otomatis) IS NOT NULL AND b.confidence IS NOT NULL")
@@ -351,9 +356,11 @@ class Store:
                 c.execute("UPDATE butir_nilai SET disetujui=1 WHERE laporan_id=? AND butir_id=?",
                           (r["laporan_id"], r["butir_id"]))
                 c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
-                          "feedback_baru, disetujui, waktu, catatan, disetujui_lama) VALUES (?,?,?,?,?,?,?,?,?,0)",
+                          "feedback_baru, disetujui, waktu, catatan, disetujui_lama, skor_otomatis_lama) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,0,?)",
                           (r["laporan_id"], r["butir_id"], r["skor_override"], r["skor_override"],
-                           r["feedback_override"], r["feedback_override"], 1, _now(), "setujui-massal"))
+                           r["feedback_override"], r["feedback_override"], 1, _now(), "setujui-massal",
+                           r["skor_otomatis"]))
             return len(layak)
 
     def riwayat_butir(self, laporan_id: int, butir_id: str) -> list[dict]:
@@ -384,7 +391,7 @@ class Store:
         if not -(2**63) <= laporan_id < 2**63:
             return False
         with self._tx() as c:
-            cur = c.execute("SELECT skor_override, feedback_override, disetujui FROM butir_nilai "
+            cur = c.execute("SELECT skor_override, feedback_override, disetujui, skor_otomatis FROM butir_nilai "
                             "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
             if cur is None:
                 return False
@@ -403,14 +410,24 @@ class Store:
             if target is None or target["catatan"] == _CATATAN_OTOMATIS:
                 return False
             lama_setuju = target["disetujui_lama"] if target["disetujui_lama"] is not None else sebelumnya
+            if lama_setuju and target["skor_lama"] is None:
+                # Memulihkan persetujuan ATAS SKOR OTOMATIS: hanya sah bila skor itu masih yang sama
+                # dengan saat entri dibuat. Skor berubah -> tolak (tidak ada yang diurungkan); tanpa
+                # catatan skor (baris lama) -> konservatif, pulihkan tanpa persetujuan.
+                snap = target["skor_otomatis_lama"]
+                if snap is not None and snap != cur["skor_otomatis"]:
+                    return False
+                if snap is None:
+                    lama_setuju = 0
             c.execute("UPDATE butir_nilai SET skor_override=?, feedback_override=?, disetujui=? "
                       "WHERE laporan_id=? AND butir_id=?",
                       (target["skor_lama"], target["feedback_lama"], lama_setuju, laporan_id, butir_id))
             c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
-                      "feedback_baru, disetujui, waktu, catatan, disetujui_lama) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      "feedback_baru, disetujui, waktu, catatan, disetujui_lama, skor_otomatis_lama) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                       (laporan_id, butir_id, cur["skor_override"], target["skor_lama"],
                        cur["feedback_override"], target["feedback_lama"], lama_setuju, _now(),
-                       _CATATAN_URUNGKAN, cur["disetujui"]))
+                       _CATATAN_URUNGKAN, cur["disetujui"], cur["skor_otomatis"]))
             return True
 
     def simpan_jawaban(self, laporan_id: int, butir_id: str, teks: str, gambar: list[str],
