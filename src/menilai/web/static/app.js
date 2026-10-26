@@ -438,3 +438,87 @@ window.Menilai.kirim = function (url, opsi) {
     }
   });
 })();
+
+// Setujui massal (tabel batch): Hitung -> pratinjau "N butir akan disetujui" -> Setujui. Server memeriksa
+// ulang saat Setujui; hasilnya dimuat ulang agar tabel menampilkan keadaan terbaru.
+(function () {
+  var wadah = document.querySelector("[data-massal]");
+  if (!wadah || !window.Menilai || !window.fetch) return;
+  var ambang = wadah.querySelector("[data-ambang]"), hasil = wadah.querySelector("[data-massal-hasil]");
+  var hitung = wadah.querySelector("[data-hitung]"), setuju = wadah.querySelector("[data-setujui]");
+  var galat = wadah.querySelector("[data-galat-aksi]");
+  var kirim = function (pratinjau) {
+    var f = new FormData();
+    f.append("ambang", ambang.value);
+    if (pratinjau) f.append("pratinjau", "1");
+    return window.Menilai.kirim(wadah.getAttribute("data-url"), { body: f }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (d) {
+        if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Gagal (" + res.status + ").");
+        return d;
+      });
+    });
+  };
+  var tampilGalat = function (e) { galat.textContent = e.message || "Server tidak bisa dihubungi."; galat.hidden = false; };
+  var reset = function () { setuju.hidden = true; hasil.textContent = ""; galat.hidden = true; };
+  ambang.addEventListener("input", reset);
+  hitung.addEventListener("click", function () {
+    reset();
+    hitung.disabled = true;
+    kirim(true).then(function (d) {
+      hasil.textContent = d.jumlah + " butir akan disetujui";
+      setuju.hidden = d.jumlah === 0;
+      setuju.textContent = "Setujui " + d.jumlah + " butir";
+    }).catch(tampilGalat).then(function () { hitung.disabled = false; });
+  });
+  setuju.addEventListener("click", function () {
+    setuju.disabled = true;
+    kirim(false).then(function () { location.reload(); }).catch(function (e) { tampilGalat(e); setuju.disabled = false; });
+  });
+})();
+
+// Riwayat butir (halaman laporan): dimuat saat panel dibuka; Urungkan membatalkan perubahan terakhir.
+(function () {
+  var panel = document.querySelectorAll("details[data-riwayat]");
+  if (!panel.length || !window.fetch) return;
+  var angka = function (v) { return v === null || v === undefined ? "otomatis" : Number(v).toFixed(2); };
+  var aksi = function (e) {
+    if (e.catatan === "setujui-massal") return "Disetujui massal";
+    if (e.catatan === "urungkan") return "Diurungkan";
+    if (e.catatan) return "Persetujuan dicabut (skor otomatis berubah)";
+    if (e.skor_baru === null && e.skor_lama !== null) return "Dikembalikan ke otomatis";
+    return e.disetujui ? "Disetujui" : "Diubah";
+  };
+  var muat = function (p) {
+    var daftar = p.querySelector("[data-riwayat-daftar]"), st = p.querySelector("[data-riwayat-status]");
+    st.textContent = "Memuat...";
+    return fetch(p.getAttribute("data-riwayat"), { headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (isi) {
+        daftar.textContent = "";
+        isi.forEach(function (e) {
+          var li = document.createElement("li");
+          li.textContent = e.waktu.replace("T", " ").replace("+00:00", " UTC") + " - " + aksi(e) + ": " + (e.skor_lama === e.skor_baru ? "skor tidak berubah" :
+            "skor " + angka(e.skor_lama) + " \u2192 " + angka(e.skor_baru)) + (e.disetujui ? " (\u2713 disetujui)" : "");
+          daftar.appendChild(li);
+        });
+        st.textContent = isi.length ? "" : "Belum ada perubahan.";
+      }).catch(function () { st.textContent = "Riwayat tidak bisa dimuat."; });
+  };
+  Array.prototype.forEach.call(panel, function (p) {
+    p.addEventListener("toggle", function () { if (p.open && !p.dataset.dimuat) { p.dataset.dimuat = "1"; muat(p); } });
+    var tombol = p.querySelector("[data-urungkan]");
+    if (!tombol || !window.Menilai) return;
+    tombol.addEventListener("click", function () {
+      var galat = p.querySelector("[data-galat-aksi]");
+      tombol.disabled = true;
+      galat.hidden = true;
+      window.Menilai.kirim(tombol.getAttribute("data-urungkan")).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Gagal (" + r.status + ").");
+          if (!d.urungkan) { galat.textContent = "Tidak ada perubahan yang bisa diurungkan."; galat.hidden = false; tombol.disabled = false; return muat(p); }
+          location.reload();
+        });
+      }).catch(function (e) { galat.textContent = e.message || "Server tidak bisa dihubungi."; galat.hidden = false; tombol.disabled = false; });
+    });
+  });
+})();

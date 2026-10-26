@@ -20,7 +20,7 @@ from menilai.penilai import AgyError
 from menilai.web.keamanan import _nama_aman, wajib_header
 from menilai.web.routes.batch_aksi import (baca_timeout, buat_dan_mulai_batch, periksa_agy,
                                                  periksa_folder_lokal)
-from menilai.web.umum import MODEL_DEFAULT, MODEL_LAIN, STATUS_MASALAH, _MODEL_OK, perintah_lanjut
+from menilai.web.umum import MODEL_DEFAULT, MODEL_LAIN, STATUS_MASALAH, _MODEL_OK, _bisa_float, perintah_lanjut
 
 router = APIRouter()
 
@@ -227,6 +227,35 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
                     filt={"perlu_dicek": perlu_dicek, "masalah": masalah, "urut": urut},
                     ringkas=ringkas, progres=p if p.get("state") == "berjalan" else None,
                     perintah=perintah_lanjut(batch, s.data_dir))
+
+
+@router.post("/batch/{batch_id}/setujui-massal", dependencies=[Depends(wajib_header)])
+async def setujui_massal(request: Request, batch_id: int):
+    """Setujui sekaligus butir ber-confidence di atas ambang tanpa flag berbahaya (Store.setujui_massal).
+
+    Isian ``ambang`` (0..1; form atau JSON) dan ``pratinjau`` (1 = hanya hitung). Selalu JSON ``{jumlah}``."""
+    s = request.app.state
+    if s.store.get_batch(batch_id) is None:
+        raise HTTPException(404, "batch tidak ada")
+    try:
+        if "json" in request.headers.get("content-type", ""):
+            isi = await request.json()
+            if not isinstance(isi, dict):
+                raise ValueError
+        else:
+            isi = dict(await request.form())
+    except ValueError:
+        raise HTTPException(400, "isian tidak terbaca")
+    try:
+        ambang = _bisa_float(str(isi.get("ambang", "")))
+    except ValueError:
+        raise HTTPException(400, "ambang harus angka 0 sampai 1")
+    if not 0 <= ambang <= 1:
+        raise HTTPException(400, "ambang harus angka 0 sampai 1")
+    pratinjau = str(isi.get("pratinjau", "")).strip().lower() in ("1", "true", "on", "ya")
+    if not pratinjau and s.jobs.aktif_untuk_batch(batch_id) is not None:
+        raise HTTPException(409, "Batch sedang dinilai; tunggu selesai atau batalkan dulu.")
+    return {"jumlah": s.store.setujui_massal(batch_id, ambang, hanya_hitung=pratinjau)}
 
 
 def _berkas(s, batch_id: int, ext: str):

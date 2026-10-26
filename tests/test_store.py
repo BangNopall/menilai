@@ -307,3 +307,179 @@ def test_log_path_migrasi_db_lama(tmp_path):
     assert st.get_batch(1)["log_path"] is None
     st.set_batch_log(1, "/x/y.jsonl")
     assert st.get_batch(1)["log_path"] == "/x/y.jsonl"
+
+
+# ---- Task 18: setujui massal, riwayat, urungkan ----
+def _batch_massal(st):
+    b = st.buat_batch(2, "m")
+    l1 = st.simpan_laporan(b, "1", "A", "a.pdf", "dinilai")
+    l2 = st.simpan_laporan(b, "2", "B", "b.pdf", "dinilai")
+    _butir(st, l1, "1.1", status="perlu_dicek", confidence=0.8)             # layak
+    _butir(st, l1, "1.2", status="perlu_dicek", confidence=0.5)             # di bawah ambang
+    _butir(st, l1, "1.3", status="otomatis", confidence=0.95)               # bukan perlu_dicek
+    _butir(st, l2, "1.1", status="perlu_dicek", confidence=0.9)             # layak (laporan lain)
+    _butir(st, l2, "1.2", status="perlu_dicek", confidence=0.9, flag=["mirip-tinggi"])
+    _butir(st, l2, "1.3", status="perlu_dicek", confidence=0.9, flag=["placeholder"])
+    _butir(st, l2, "1.4", status="perlu_dicek", confidence=0.9, flag=["konflik-heuristik"])
+    _butir(st, l2, "1.5", status="perlu_dicek", confidence=0.9, flag=["tanpa-screenshot"])
+    _butir(st, l2, "1.6", status="menunggu", confidence=None, skor_otomatis=None, rasio=None)
+    return b, l1, l2
+
+
+def _disetujui(st, lap):
+    return {r["butir_id"] for r in st.butir_laporan(lap) if r["disetujui"]}
+
+
+def test_setujui_massal_hanya_di_atas_ambang(st):
+    b, l1, l2 = _batch_massal(st)
+    assert st.setujui_massal(b, 0.7) == 2
+    assert _disetujui(st, l1) == {"1.1"} and _disetujui(st, l2) == {"1.1"}
+    # ambang persis sama dihitung; yang sudah disetujui tidak dihitung lagi
+    assert st.setujui_massal(b, 0.5) == 1
+    assert _disetujui(st, l1) == {"1.1", "1.2"}
+    assert st.setujui_massal(b, 0.5) == 0
+
+
+def test_setujui_massal_melewati_butir_berflag_mirip(st):
+    b, l1, l2 = _batch_massal(st)
+    st.setujui_massal(b, 0.0)
+    assert _disetujui(st, l2) == {"1.1"}  # mirip-tinggi, placeholder, konflik-heuristik, tanpa-screenshot, tanpa skor: lewat
+    for f in ("tidak-terpetakan", "agy-gagal", "segmentasi-agy"):
+        _butir(st, l1, "9." + f, status="perlu_dicek", confidence=0.99, flag=[f])
+    assert st.setujui_massal(b, 0.0, hanya_hitung=True) == 0
+
+
+def test_setujui_massal_membatasi_laporan_dan_menghormati_skor_override(st):
+    b, l1, l2 = _batch_massal(st)
+    assert st.setujui_massal(b, 0.7, laporan_id=l2) == 1
+    assert _disetujui(st, l1) == set()
+    # butir menunggu tanpa skor_akhir baru layak setelah punya skor override
+    _butir(st, l1, "2.1", status="perlu_dicek", confidence=0.9, skor_otomatis=None, rasio=None)
+    assert st.setujui_massal(b, 0.7, hanya_hitung=True) == 1  # hanya 1.1 l1
+    st.set_override(l1, "2.1", 3.0, None, False)
+    assert st.setujui_massal(b, 0.7, hanya_hitung=True) == 2
+
+
+def test_pratinjau_tidak_mengubah_data(st):
+    b, l1, l2 = _batch_massal(st)
+    sebelum_log = len(_log(st))
+    assert st.setujui_massal(b, 0.7, hanya_hitung=True) == 2
+    assert _disetujui(st, l1) == set() and _disetujui(st, l2) == set()
+    assert len(_log(st)) == sebelum_log
+
+
+def test_setujui_massal_tercatat_di_riwayat(st):
+    b, l1, l2 = _batch_massal(st)
+    st.set_override(l1, "1.1", 4.0, None, False)
+    st.setujui_massal(b, 0.7)
+    h = st.riwayat_butir(l1, "1.1")
+    assert [e["catatan"] for e in h] == ["setujui-massal", None]  # terbaru dulu
+    assert h[0]["skor_lama"] == 4.0 and h[0]["skor_baru"] == 4.0 and h[0]["disetujui"] == 1
+    assert h[0]["waktu"] and h[0]["butir_id"] == "1.1"
+    assert st.riwayat_butir(l1, "1.2") == []
+
+
+def test_setujui_massal_satu_transaksi_gagal_berarti_tidak_ada_yang_disetujui(st, monkeypatch):
+    b, l1, l2 = _batch_massal(st)
+    import menilai.store as modul
+    asli = modul._now
+    n = {"i": 0}
+
+    def rusak():
+        n["i"] += 1
+        if n["i"] == 2:
+            raise RuntimeError("gagal di tengah")
+        return asli()
+    monkeypatch.setattr(modul, "_now", rusak)
+    with pytest.raises(RuntimeError):
+        st.setujui_massal(b, 0.7)
+    monkeypatch.setattr(modul, "_now", asli)
+    assert _disetujui(st, l1) == set() and _disetujui(st, l2) == set() and _log(st) == []
+
+
+def test_urungkan_setujui_massal_mengembalikan_belum_disetujui(st):
+    b, l1, l2 = _batch_massal(st)
+    st.setujui_massal(b, 0.7)
+    assert st.urungkan(l1, "1.1") is True
+    r = next(x for x in st.butir_laporan(l1) if x["butir_id"] == "1.1")
+    assert r["disetujui"] is False and r["skor_override"] is None and r["status"] == "perlu_dicek"
+    assert st.urungkan(l1, "1.1") is False  # tidak ada lagi yang bisa dibatalkan
+    assert st.riwayat_butir(l1, "1.1")[0]["catatan"] == "urungkan"
+
+
+def test_urungkan_mengembalikan_skor_override_sebelumnya(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    st.set_override(lap, "1.1", 5.0, "fb5", True)
+    st.set_override(lap, "1.1", 7.0, "fb7", True)
+
+    def kini():
+        r = st.butir_laporan(lap)[0]
+        return r["skor_override"], r["feedback_override"], r["disetujui"]
+    assert st.urungkan(lap, "1.1") is True and kini() == (5.0, "fb5", True)
+    assert st.urungkan(lap, "1.1") is True and kini() == (None, None, False)
+    assert st.urungkan(lap, "1.1") is False
+    assert st.butir_laporan(lap)[0]["skor_akhir"] == 5.0  # skor otomatis
+    # entri urungkan tidak dibatalkan lagi (tanpa putaran): riwayat tetap append-only
+    assert [e["catatan"] for e in st.riwayat_butir(lap, "1.1")] == ["urungkan", "urungkan", None, None]
+
+
+def test_urungkan_setelah_aksi_baru_membatalkan_aksi_baru(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    st.set_override(lap, "1.1", 5.0, None, False)
+    st.set_override(lap, "1.1", 7.0, None, False)
+    st.urungkan(lap, "1.1")          # -> 5
+    st.set_override(lap, "1.1", 9.0, None, False)
+    assert st.urungkan(lap, "1.1") is True
+    assert st.butir_laporan(lap)[0]["skor_override"] == 5.0
+    assert st.urungkan(lap, "1.1") is True
+    assert st.butir_laporan(lap)[0]["skor_override"] is None
+
+
+def test_urungkan_reset_mengembalikan_override(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    st.set_override(lap, "1.1", 7.0, "x", True)
+    st.hapus_override(lap, "1.1")
+    assert st.urungkan(lap, "1.1") is True
+    r = st.butir_laporan(lap)[0]
+    assert (r["skor_override"], r["feedback_override"], r["disetujui"]) == (7.0, "x", True)
+
+
+def test_urungkan_tanpa_riwayat_false(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1")
+    assert st.urungkan(lap, "1.1") is False
+    assert st.urungkan(lap, "tidak-ada") is False
+    assert st.urungkan(10**30, "1.1") is False
+    assert st.riwayat_butir(10**30, "1.1") == []
+
+
+def test_urungkan_tidak_membatalkan_pencabutan_persetujuan_otomatis(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st, lap, "1.1", skor_otomatis=5.0)
+    st.set_override(lap, "1.1", 7.0, None, True)
+    _butir(st, lap, "1.1", skor_otomatis=3.0)  # persetujuan dicabut sistem
+    assert st.urungkan(lap, "1.1") is False     # jangan menghidupkan persetujuan atas skor otomatis lain
+    assert st.butir_laporan(lap)[0]["disetujui"] is False
+
+
+def test_migrasi_override_log_lama_tanpa_kolom_disetujui_lama(tmp_path):
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.executescript("""CREATE TABLE override_log (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            laporan_id INTEGER NOT NULL, butir_id TEXT NOT NULL, skor_lama REAL, skor_baru REAL,
+            feedback_lama TEXT, feedback_baru TEXT, disetujui INTEGER NOT NULL, waktu TEXT NOT NULL);""")
+    st = Store(p)
+    st2 = Store(p)  # idempoten
+    b = st2.buat_batch(2, "m")
+    lap = st2.simpan_laporan(b, "1", "A", "a.pdf", "ok")
+    _butir(st2, lap, "1.1")
+    st2.set_override(lap, "1.1", 7.0, None, True)
+    assert st.urungkan(lap, "1.1") is True
