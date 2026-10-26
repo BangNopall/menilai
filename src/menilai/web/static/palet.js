@@ -19,6 +19,9 @@
   var latar = null, dialog, input, daftar, status;
   var hasil = [], opsi = [], aktif = -1, kembali = null, terbuka = false;
   var timer = 0, urut = 0, pengendali = null;
+  // menunggu: daftar di layar belum mencerminkan isi kolom (debounce/fetch tertunda).
+  // enterTunda: Enter ditekan saat menunggu -> dijalankan pada hasil baru, bukan pada pilihan basi.
+  var menunggu = false, enterTunda = false;
 
   if (tombol && /Mac|iPhone|iPad/.test(navigator.platform || "")) {
     var kbd = tombol.querySelector("kbd");
@@ -72,6 +75,8 @@
     document.body.appendChild(latar);
 
     input.addEventListener("input", function () {
+      menunggu = true;
+      enterTunda = false;
       clearTimeout(timer);
       timer = setTimeout(muat, JEDA);
     });
@@ -105,6 +110,8 @@
     if (!terbuka) return;
     terbuka = false;
     clearTimeout(timer);
+    timer = 0;
+    menunggu = enterTunda = false;
     if (pengendali) pengendali.abort();
     latar.hidden = true;
     if (kerangka) kerangka.inert = false;
@@ -116,6 +123,9 @@
   function muat() {
     var q = input.value.trim().slice(0, MAKS);
     var nomor = ++urut;
+    clearTimeout(timer);
+    timer = 0;
+    menunggu = true;
     if (pengendali) pengendali.abort();
     pengendali = window.AbortController ? new AbortController() : null;
     fetch("/api/cari?q=" + encodeURIComponent(q), {
@@ -125,10 +135,13 @@
       return r.json();
     }).then(function (data) {
       if (nomor !== urut || !terbuka) return;  // jawaban basi: kueri sudah berganti
+      menunggu = false;
       tampilkan(Array.isArray(data) ? data : [], q);
+      if (enterTunda) { enterTunda = false; if (aktif >= 0) pergi(aktif); }
     }).catch(function (e) {
       if (e && e.name === "AbortError") return;
       if (nomor !== urut || !terbuka) return;
+      menunggu = enterTunda = false;
       tampilkan([], q);
       status.textContent = "Pencarian gagal dihubungi. Coba lagi.";
     });
@@ -197,7 +210,9 @@
   window.addEventListener("keydown", function (e) {
     var tombolK = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K");
     if (!terbuka) {
-      if (tombolK && !e.isComposing) {
+      // di dalam terminal xterm Ctrl+K milik terminal, bukan palet
+      var diXterm = e.target && e.target.closest && e.target.closest(".xterm");
+      if (tombolK && !e.isComposing && !diXterm) {
         e.preventDefault();
         e.stopPropagation();
         buka();
@@ -209,7 +224,11 @@
     if (tombolK || e.key === "Escape") { e.preventDefault(); tutup(true); }
     else if (e.key === "ArrowDown") { e.preventDefault(); pilih(aktif + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); pilih(aktif - 1); }
-    else if (e.key === "Enter") { e.preventDefault(); if (aktif >= 0) pergi(aktif); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (menunggu) { enterTunda = true; if (timer) muat(); }  // debounce dipercepat; buka setelah hasil tiba
+      else if (aktif >= 0) pergi(aktif);
+    }
     else if (e.key === "Tab") { e.preventDefault(); input.focus(); }  // satu-satunya isian: fokus terkunci
   }, true);
   // jaring pengaman fokus (mis. peramban tanpa inert): fokus yang keluar dari dialog dikembalikan

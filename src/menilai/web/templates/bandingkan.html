@@ -39,7 +39,7 @@
 {%- if b %}
 <p class="kecil redup">Kemiripan dihitung dari potongan lima kata yang sama di teks jawaban. Ini sinyal untuk diperiksa, bukan vonis; skor tidak diubah.</p>
 {%- if catatan_ganda %}
-<p class="peringatan" role="note">NIM {{ b.lap.nim }} ada di lebih dari satu laporan di batch ini; yang ditampilkan {{ b.lap.file }}. Bandingkan juga dengan:
+<p class="peringatan" role="note">NIM yang sama muncul di beberapa laporan; {% if dipilih %}ditampilkan laporan pilihan{% else %}ditampilkan yang paling mirip{% endif %}{% if b.lap.nim %} (NIM {{ b.lap.nim }}){% endif %}: {{ b.lap.file }}. Persen dihitung langsung untuk laporan ini. Bandingkan juga dengan:
   {% for x in catatan_ganda %}<a href="/bandingkan/{{ lap.id }}/{{ bt.id }}?dengan={{ x.id }}">{{ x.file }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
 {%- endif %}
 {%- if not pdf_ada %}

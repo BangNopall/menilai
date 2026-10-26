@@ -28,6 +28,17 @@ def _sisi(s, lap: dict, batch: dict, butir_id: str) -> dict:
             "skor_tampil": _skor_tampil(r), "pdf_ada": pdf_path is not None, "pdf_alasan": pdf_alasan}
 
 
+def _teks(s, laporan_id: int, butir_id: str) -> str:
+    return (s.store.jawaban_laporan(laporan_id).get(butir_id) or {}).get("teks", "")
+
+
+def _rasio(ta: str, tb: str) -> float:
+    """Kemiripan dua teks jawaban dengan metrik yang sama dengan penilaian (heuristik.kemiripan)."""
+    if not ta.strip() or not tb.strip():
+        return 0.0
+    return kemiripan({"a": ta, "b": tb})[("a", "b")]
+
+
 @router.get("/bandingkan/{laporan_id}/{butir_id}")
 def bandingkan(request: Request, laporan_id: int, butir_id: str, dengan: int | None = None):
     s = request.app.state
@@ -51,22 +62,28 @@ def bandingkan(request: Request, laporan_id: int, butir_id: str, dengan: int | N
             pesan = "hilang"
     else:
         pesan = "belum-tersimpan" if r and "mirip-tinggi" in r["flag"] else "tidak-ada"
-    b = None
+    b, persen = None, None
     if kandidat:
-        pilih = next((x for x in kandidat if x["id"] == dengan), kandidat[0])
+        ta = (a["jawab"] or {}).get("teks", "")
+        if len(kandidat) == 1:
+            pilih = kandidat[0]
+        elif dengan is not None:
+            pilih = next(x for x in kandidat if x["id"] == dengan)
+        else:
+            # NIM ganda: rasio tersimpan tidak menyebut laporan mana; pilih yang paling mirip secara langsung
+            # (seri -> id tertinggi, sama dengan per_nim di service yang menyimpan laporan terakhir)
+            pilih = max(kandidat, key=lambda x: (_rasio(ta, _teks(s, x["id"], butir_id)), x["id"]))
         b = _sisi(s, pilih, batch, butir_id)
         if len(kandidat) > 1:
             catatan_ganda = [x for x in kandidat if x["id"] != pilih["id"]]
-    persen = None
-    if b is not None:
-        # rasio tersimpan (sama dengan yang tampil di detail/tinjau); pasangan pilihan lain dihitung langsung
-        ta, tb = (a["jawab"] or {}).get("teks", ""), (b["jawab"] or {}).get("teks", "")
-        if r and r.get("mirip_skor") is not None and b["lap"]["nim"] == nim_pasangan:
-            persen = round(r["mirip_skor"] * 100)
+        tb = (b["jawab"] or {}).get("teks", "")
+        if (len(kandidat) == 1 and dengan is None and r and r.get("mirip_skor") is not None
+                and pilih["nim"] == nim_pasangan):
+            persen = round(r["mirip_skor"] * 100)  # pasangan tunggal: rasio tersimpan = yang tampil di detail
         elif ta.strip() and tb.strip():
-            persen = round(kemiripan({"a": ta, "b": tb})[("a", "b")] * 100)
+            persen = round(_rasio(ta, tb) * 100)
     return s.render(request, "bandingkan.html", lap=lap, batch=batch, bt=bt, a=a, b=b, persen=persen,
-                    pesan=pesan, nim_pasangan=nim_pasangan, catatan_ganda=catatan_ganda,
+                    pesan=pesan, nim_pasangan=nim_pasangan, catatan_ganda=catatan_ganda, dipilih=dengan is not None,
                     penjelasan_flag=PENJELASAN_FLAG, perintah=perintah_lanjut(batch, s.data_dir),
                     # konteks _panel_pdf.html untuk sisi pertama
                     pdf_ada=a["pdf_ada"], pdf_alasan=a["pdf_alasan"], pdf_url=f"/dokumen/{lap['id']}.pdf",
