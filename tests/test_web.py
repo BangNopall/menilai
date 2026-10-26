@@ -980,3 +980,94 @@ def test_catatan_halaman_sebagian_tidak_mengklaim_halaman_1(ctx, rubrics):
     t = ctx["client"].get(f"/laporan/{lid}").text
     assert "dibuka di halaman 1" in t and "Sebagian butir" not in t
     assert "aria-keyshortcuts=\"Page" not in t
+
+
+# ---- Task 18: setujui massal, riwayat, urungkan ----
+def _siap_massal(ctx):
+    """Dua butir layak di laporan la (conf 0.9 dan 0.7) dan satu di bawah ambang."""
+    st, ids = ctx["st"], [b.id for b in ctx["rubrics"][2].semua_butir()]
+    _butir(st, ctx["lb"], ids[2], 3.0, status="perlu_dicek", confidence=0.9)
+    _butir(st, ctx["lb"], ids[3], 3.0, status="perlu_dicek", confidence=0.7)
+    _butir(st, ctx["lb"], ids[4], 3.0, status="perlu_dicek", confidence=0.3)
+    return ids
+
+
+def test_massal_pratinjau_tidak_mengubah_dan_menghitung(ctx):
+    ids = _siap_massal(ctx)
+    c, u = ctx["client"], f"/batch/{ctx['bid']}/setujui-massal"
+    r = c.post(u, data={"ambang": "0.6", "pratinjau": "1"}, headers=H)
+    assert r.status_code == 200 and r.json() == {"jumlah": 2}
+    assert not any(b["disetujui"] for b in ctx["st"].butir_laporan(ctx["lb"]))
+    r = c.post(u, json={"ambang": 0.8, "pratinjau": 1}, headers=H)
+    assert r.json() == {"jumlah": 1}
+
+
+def test_massal_menyetujui_dan_tercatat_di_riwayat(ctx):
+    ids = _siap_massal(ctx)
+    c, u = ctx["client"], f"/batch/{ctx['bid']}/setujui-massal"
+    r = c.post(u, data={"ambang": "0.6"}, headers=H)
+    assert r.status_code == 200 and r.json() == {"jumlah": 2}
+    kini = {b["butir_id"]: b["disetujui"] for b in ctx["st"].butir_laporan(ctx["lb"])}
+    assert kini[ids[2]] and kini[ids[3]] and not kini[ids[4]]
+    h = c.get(f"/laporan/{ctx['lb']}/butir/{ids[2]}/riwayat").json()
+    assert h[0]["catatan"] == "setujui-massal" and h[0]["disetujui"] == 1
+    # tinjau tidak lagi menampilkan butir yang sudah disetujui
+    assert c.post(u, data={"ambang": "0.6", "pratinjau": "1"}, headers=H).json() == {"jumlah": 0}
+
+
+def test_massal_wajib_header_dan_validasi(ctx):
+    _siap_massal(ctx)
+    c, u = ctx["client"], f"/batch/{ctx['bid']}/setujui-massal"
+    assert c.post(u, data={"ambang": "0.6"}).status_code == 403
+    for ambang in ("", "abc", "-0.1", "1.5", "nan", "inf"):
+        r = c.post(u, data={"ambang": ambang}, headers=H)
+        assert r.status_code == 400, ambang
+    assert c.post(f"/batch/999999/setujui-massal", data={"ambang": "0.5"}, headers=H).status_code == 404
+    assert c.post(f"/batch/{10**30}/setujui-massal", data={"ambang": "0.5"}, headers=H).status_code == 404
+    assert c.post(u, json={"ambang": "x"}, headers=H).status_code == 400
+    assert c.post(u, content=b"{bukan json", headers={**H, "Content-Type": "application/json"}).status_code == 400
+    assert not any(b["disetujui"] for b in ctx["st"].butir_laporan(ctx["lb"]))
+
+
+def test_riwayat_dan_urungkan_lewat_web(ctx):
+    c = ctx["client"]
+    la, b2 = ctx["la"], ctx["b2"]
+    u = f"/laporan/{la}/butir/{b2}"
+    assert c.get(u + "/riwayat").json() == []
+    c.post(u, data={"skor": "7", "disetujui": "on"})
+    c.post(u, data={"skor": "8", "disetujui": "on"})
+    h = c.get(u + "/riwayat").json()
+    assert [e["skor_baru"] for e in h] == [8.0, 7.0]
+    assert c.post(u + "/urungkan").status_code == 403
+    r = c.post(u + "/urungkan", headers=H)
+    assert r.status_code == 200 and r.json() == {"urungkan": True}
+    row = {b["butir_id"]: b for b in ctx["st"].butir_laporan(la)}[b2]
+    assert row["skor_override"] == 7.0
+    c.post(u + "/urungkan", headers=H)
+    assert c.post(u + "/urungkan", headers=H).json() == {"urungkan": False}
+    assert c.get(u + "/riwayat").json()[0]["catatan"] == "urungkan"
+
+
+def test_riwayat_urungkan_butir_atau_laporan_tidak_ada(ctx):
+    c = ctx["client"]
+    for u in (f"/laporan/{ctx['la']}/butir/9.9", f"/laporan/999999/butir/{ctx['b1']}",
+              f"/laporan/{10**30}/butir/{ctx['b1']}"):
+        assert c.get(u + "/riwayat").status_code == 404
+        assert c.post(u + "/urungkan", headers=H).status_code == 404
+
+
+def test_tabel_memuat_kontrol_setujui_massal_dengan_ambang_rubrik(ctx):
+    t = ctx["client"].get(f"/batch/{ctx['bid']}").text
+    assert "data-massal" in t and f"/batch/{ctx['bid']}/setujui-massal" in t
+    assert f'value="{ctx["rubrics"][2].ambang_confidence:g}"' in t
+    assert "Setujui massal" in t and "Hitung" in t
+
+
+def test_detail_memuat_panel_riwayat_dan_urungkan(ctx):
+    la, b2 = ctx["la"], ctx["b2"]
+    t = ctx["client"].get(f"/laporan/{la}").text
+    assert f'data-riwayat="/laporan/{la}/butir/{b2}/riwayat"' in t
+    assert "Urungkan" not in t  # belum ada riwayat
+    ctx["client"].post(f"/laporan/{la}/butir/{b2}", data={"skor": "7"})
+    t = ctx["client"].get(f"/laporan/{la}").text
+    assert f'data-urungkan="/laporan/{la}/butir/{b2}/urungkan"' in t and "Urungkan" in t

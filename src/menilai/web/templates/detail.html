@@ -83,6 +83,13 @@
         <button class="sekunder" type="submit" formaction="/laporan/{{ lap.id }}/butir/{{ bt.id }}/reset" data-konfirmasi="Kembalikan butir ini ke nilai otomatis?">Kembalikan ke otomatis</button>
         {% endif %}
       </form>
+      <details class="riwayat" data-riwayat="/laporan/{{ lap.id }}/butir/{{ bt.id }}/riwayat">
+        <summary>Riwayat</summary>
+        <p class="kecil redup" data-riwayat-status role="status">Memuat...</p>
+        <ol class="riwayat-daftar" data-riwayat-daftar></ol>
+        {% if x.riwayat %}<button type="button" class="sekunder" data-urungkan="/laporan/{{ lap.id }}/butir/{{ bt.id }}/urungkan">Urungkan perubahan terakhir</button>
+        <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>{% endif %}
+      </details>
       {% else %}
       <p class="redup">Butir ini belum dinilai.</p>
       {% endif %}

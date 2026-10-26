@@ -872,3 +872,13 @@ button.hapus-baris { min-height: 2rem; padding: .1rem .55rem; font-size: var(--t
 .peringatan-rubrik ul { margin: 0; padding-left: 1.1rem; }
 .rel-bobot p[data-tersimpan] { margin: 0; }
 @media (max-width: 900px) { .peringatan-rubrik, .rel-bobot p[data-tersimpan] { grid-column: 1 / -1; } }
+
+/* Setujui massal (tabel batch) dan riwayat butir (detail) */
+.massal, .riwayat { margin: .5rem 0; }
+.massal > summary, .riwayat > summary { cursor: pointer; font-weight: 600; font-size: var(--t-1); }
+.massal-baris { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end; margin-top: .5rem; }
+.massal-baris label { display: grid; gap: .25rem; font-size: var(--t-1); font-weight: 600; }
+.massal-baris input { width: 7rem; }
+.massal-hasil { font-weight: 600; font-variant-numeric: tabular-nums; }
+.riwayat-daftar { margin: .4rem 0; padding-left: 1.1rem; font-size: var(--t-1); font-variant-numeric: tabular-nums; }
+.riwayat .galat { margin: .4rem 0 0; }

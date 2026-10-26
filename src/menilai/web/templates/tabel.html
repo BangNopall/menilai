@@ -44,6 +44,20 @@
   </details>
   {% endif %}
 </section>
+{% if not aksi.berjalan and ringkas.perlu %}
+<details class="massal" data-massal data-url="/batch/{{ batch.id }}/setujui-massal">
+  <summary>Setujui massal</summary>
+  <p class="kecil">Menyetujui sekaligus butir perlu dicek yang confidence-nya di atas ambang. Butir berflag mirip-tinggi, placeholder, konflik-heuristik, tidak terpetakan, tanpa screenshot, agy gagal, atau segmentasi agy tidak ikut. Tiap butir tercatat di riwayat dan bisa diurungkan.</p>
+  <div class="massal-baris">
+    <label>Ambang confidence (0 sampai 1)
+      <input type="number" name="ambang" min="0" max="1" step="0.01" value="{{ '%g' % rubrik.ambang_confidence }}" data-ambang></label>
+    <button type="button" data-hitung>Hitung</button>
+    <span class="massal-hasil" data-massal-hasil role="status" aria-live="polite"></span>
+    <button type="button" class="utama" data-setujui hidden>Setujui</button>
+  </div>
+  <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+</details>
+{% endif %}
 {% if batch.status in ('gagal', 'terputus', 'dibatalkan') %}<p class="peringatan{{ ' galat' if batch.status != 'dibatalkan' }}">Batch {{ batch.status }}: {{ batch.pesan }}</p>
 <p class="kecil">Lanjutkan dari terminal: <code>{{ perintah }}</code></p>
 {% elif batch.status == 'selesai' and batch.pesan %}<p class="peringatan">Batch selesai: {{ batch.pesan }}</p>

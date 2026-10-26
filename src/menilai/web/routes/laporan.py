@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
 from menilai.dokumen import cari_pdf
 from menilai.export import ringkas_laporan
+from menilai.web.keamanan import wajib_header
 from menilai.web.umum import EKSTENSI_GAMBAR, PENJELASAN_FLAG, _bisa_float, perintah_lanjut, perlu_dicek
 
 router = APIRouter()
@@ -28,6 +29,7 @@ def detail(request: Request, laporan_id: int):
     lap, batch, rubrik = _lap_rubrik(s, laporan_id)
     butir = {b["butir_id"]: b for b in store.butir_laporan(laporan_id)}
     jawaban = store.jawaban_laporan(laporan_id)
+    ada_riwayat = store.butir_beririwayat(laporan_id)
     item = []
     for bag in rubrik.bagian:
         for bt in bag.butir:
@@ -35,7 +37,7 @@ def detail(request: Request, laporan_id: int):
             desk = {k.id: k.deskripsi for k in bt.kriteria}
             krit = [{**k, "deskripsi": desk.get(k.get("id"), "")} for k in (r["kriteria"] if r else [])]
             jawab = jawaban.get(bt.id)
-            item.append({"butir": bt, "bagian": bag.judul, "r": r, "krit": krit,
+            item.append({"butir": bt, "bagian": bag.judul, "r": r, "krit": krit, "riwayat": bt.id in ada_riwayat,
                          "jawab": jawab, "perlu": perlu_dicek(r),
                          "halaman": (jawab or {}).get("halaman"), "skor_tampil": _skor_tampil(r)})
     perlu = [x["butir"].id for x in item if x["perlu"]]
@@ -111,6 +113,21 @@ def reset(request: Request, laporan_id: int, butir_id: str):
     _butir_ada(s, laporan_id, butir_id)
     s.store.hapus_override(laporan_id, butir_id)
     return RedirectResponse(f"/laporan/{laporan_id}#b-{butir_id}", status_code=303)
+
+
+@router.get("/laporan/{laporan_id}/butir/{butir_id}/riwayat")
+def riwayat(request: Request, laporan_id: int, butir_id: str):
+    """Riwayat perubahan butir (JSON, terbaru dulu), dimuat sesuai kebutuhan oleh panel Riwayat."""
+    s = request.app.state
+    _butir_ada(s, laporan_id, butir_id)
+    return s.store.riwayat_butir(laporan_id, butir_id)
+
+
+@router.post("/laporan/{laporan_id}/butir/{butir_id}/urungkan", dependencies=[Depends(wajib_header)])
+def urungkan(request: Request, laporan_id: int, butir_id: str):
+    s = request.app.state
+    _butir_ada(s, laporan_id, butir_id)
+    return {"urungkan": s.store.urungkan(laporan_id, butir_id)}
 
 
 # ---- gambar (hanya di dalam kerja) ----
