@@ -244,6 +244,8 @@ class Store:
                 (status, pesan, log_path, status, _now(), job_id))
 
     def get_job(self, job_id: int) -> dict | None:
+        if not -(2**63) <= job_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return None
         rows = self._all("SELECT * FROM job WHERE id=?", (job_id,))
         return _job(rows[0]) if rows else None
 
@@ -496,6 +498,8 @@ class Store:
                       (halaman, laporan_id, butir_id))
 
     def jawaban_laporan(self, laporan_id: int) -> dict[str, dict]:
+        if not -(2**63) <= laporan_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return {}
         with self._read() as c:
             rows = c.execute("SELECT * FROM jawaban WHERE laporan_id=?", (laporan_id,)).fetchall()
         return {r["butir_id"]: {"teks": r["teks"], "gambar": json.loads(r["gambar"]),
@@ -529,13 +533,19 @@ class Store:
             return [_row(r) for r in c.execute(sql, args).fetchall()]
 
     def laporan_batch(self, batch_id: int) -> list[dict]:
+        if not -(2**63) <= batch_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return []
         return self._all("SELECT * FROM laporan WHERE batch_id=? ORDER BY id", (batch_id,))
 
     def butir_laporan(self, laporan_id: int) -> list[dict]:
+        if not -(2**63) <= laporan_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return []
         return self._all("SELECT * FROM butir_nilai WHERE laporan_id=? ORDER BY rowid", (laporan_id,))
 
     def antrean_review(self, batch_id: int) -> list[dict]:
         """Butir berflag atau berstatus menunggu/perlu_dicek yang belum disetujui."""
+        if not -(2**63) <= batch_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return []
         return self._all(
             "SELECT b.*, l.nim, l.nama, l.file FROM butir_nilai b JOIN laporan l ON l.id=b.laporan_id "
             "WHERE l.batch_id=? AND b.disetujui=0 AND (b.flag != '[]' OR b.status IN ('menunggu','perlu_dicek')) "

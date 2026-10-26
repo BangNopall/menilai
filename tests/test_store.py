@@ -593,3 +593,10 @@ def test_cari_laporan_parameter_dan_wildcard_di_escape(st):
     assert [r["nama"] for r in st.cari_laporan("ani", 20)] == ["Ani Pertama"]
     assert len(st.cari_laporan("2551", 1)) == 1
     assert st.cari_laporan("1111010", 20)[0]["modul"] == 2
+
+
+def test_id_raksasa_tidak_melempar_overflow(st):
+    besar = 2**64
+    assert st.get_job(besar) is None
+    assert st.butir_laporan(besar) == [] and st.jawaban_laporan(besar) == {}
+    assert st.laporan_batch(besar) == [] and st.antrean_review(besar) == []

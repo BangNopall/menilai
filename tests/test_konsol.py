@@ -302,3 +302,9 @@ def test_grade_konsol_menolak_folder_unggahan(env, tmp_path):
     r = _jalankan(env, "grade", {"modul": 2, "folder": str(f), "model": "model-x"})
     assert 400 <= r.status_code < 500 and "milik batch unggahan" in r.text
     assert env["st"].daftar_batch() == []
+
+
+def test_job_id_raksasa_404_bukan_500(env):
+    c = env["c"]
+    assert c.get(f"/api/konsol/job/{2**64}/stream").status_code == 404
+    assert c.post(f"/api/konsol/job/{2**64}/batal", headers=H).status_code == 404
