@@ -259,7 +259,7 @@ def grade_folder(
             return None, _LEWATI
         konteks = f"{d.nim or '-'}/{b.id} {d.path.name}"
         req = PermintaanNilai(butir=b, teks=jw.teks, gambar=list(jw.gambar), model=model_efektif,
-                              konteks=konteks)
+                              konteks=konteks, modul=rubrik.modul)
         try:
             return penilai.nilai(req), None
         except Exception as e:  # kegagalan apa pun pada satu butir tidak boleh membatalkan batch
