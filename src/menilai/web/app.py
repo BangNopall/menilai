@@ -45,6 +45,8 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
 
     data_dir = kerja.parent
     store.tandai_terputus(lambda b: PESAN_TERPUTUS.format(perintah=perintah_lanjut(b, data_dir)))
+    if jobs is None:  # JobManager milik app ini baru: job 'berjalan' di DB pasti sisa proses lama
+        store.tandai_job_terputus()
     # pdf.js dimuat sebagai modul ES (.mjs); registri MIME sebagian sistem tidak mengenalnya, padahal
     # peramban menolak modul tanpa tipe JavaScript.
     mimetypes.add_type("text/javascript", ".mjs")

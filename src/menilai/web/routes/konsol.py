@@ -210,6 +210,13 @@ async def stream(request: Request, job_id: int):
                 if total is None:
                     info = await asyncio.to_thread(s.store.get_job, job_id)
                     status = (info or {}).get("status", "hilang")
+                    if status == "berjalan" and not s.jobs.aktif(job_id):
+                        # tak ada pemilik di proses ini (mis. sisa server lama): baca ulang dulu, siapa tahu
+                        # job baru saja selesai; bila masih 'berjalan' anggap terputus agar stream tidak menggantung
+                        info = await asyncio.to_thread(s.store.get_job, job_id)
+                        status = (info or {}).get("status", "hilang")
+                        if status == "berjalan":
+                            status = "terputus"
                     if status != "berjalan":  # job sudah menulis semua log sebelum status berubah
                         try:
                             total = len(await asyncio.to_thread(baca_log, path))
