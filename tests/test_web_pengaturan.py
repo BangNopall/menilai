@@ -132,3 +132,17 @@ def test_menu_pengaturan_aktif_dan_palet(env):
     nav = re.search(r'<nav [^>]*aria-label="Menu utama"[^>]*>(.*?)</nav>', env["c"].get("/").text, re.S).group(1)
     assert re.search(r'<a [^>]*href="/pengaturan"', nav)
     assert "/pengaturan" in {h["href"] for h in env["c"].get("/api/cari").json()}
+
+
+def test_pattern_model_valid_di_regexp_v_chrome():
+    """Di mode /v, `\\-` di dalam kelas karakter tidak sah; hyphen harus di akhir tanpa escape."""
+    import re
+    from pathlib import Path
+    akar = Path(__file__).resolve().parent.parent / "src/menilai/web/templates"
+    for nama in ("pengaturan.html", "batch.html"):
+        pola = re.findall(r'pattern="([^"]*)"', (akar / nama).read_text())
+        assert pola, nama
+        for p in pola:
+            assert "\\-" not in p, (nama, p)
+            assert re.fullmatch(p, "gemini-3.8-flash:x/y_z")
+            assert not re.fullmatch(p, "-awal")

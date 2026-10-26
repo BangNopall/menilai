@@ -286,7 +286,7 @@ def _detail(e: dict) -> str:
     if j == "butir_gagal":
         return f"{g('pesan')}"
     if j == "batch_selesai":
-        return f"batch {g('batch')}: {g('ringkasan')}"
+        return f"batch {g('batch')}" + (f": {g('ringkasan')}" if e.get("ringkasan") else "")
     if j == "konsol_mulai":
         return f"perintah {g('perintah')}"
     if j in ("konsol_keluaran", "konsol_selesai"):
