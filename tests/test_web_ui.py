@@ -382,11 +382,7 @@ def test_nav_memuat_enam_menu(client):
         assert m, f"menu {label} tidak ada"
         posisi.append(m.start())
         atribut = m.group(2)
-        if label in ("Batch", "Tinjau", "Rubrik", "Kalibrasi", "Sistem"):  # halaman sudah ada: tautan biasa
-            assert m.group(1) == "a" and f'href="{href}"' in atribut, label
-        else:  # belum ada halamannya: tidak bisa diklik ke 404, tetapi rutenya tercatat
-            assert "href=" not in atribut and 'aria-disabled="true"' in atribut, label
-            assert f'data-rute="{href}"' in atribut, label
+        assert m.group(1) == "a" and f'href="{href}"' in atribut, label  # semua halaman sudah ada: tautan biasa
     assert posisi == sorted(posisi), "urutan menu harus Batch, Tinjau, Rubrik, Kalibrasi, Sistem, Pengaturan"
 
 
@@ -394,7 +390,12 @@ def test_menu_menjadi_tautan_saat_fitur_aktif(tmp_path):
     app, _ = _app(tmp_path)
     nav = _nav(TestClient(app, base_url="http://localhost").get("/").text)
     assert re.search(r'<a [^>]*href="/tinjau"[^>]*>\s*Tinjau', nav)
+    assert re.search(r'<a [^>]*href="/pengaturan"[^>]*>\s*Pengaturan', nav)
+    # menu yang flag-nya dimatikan tampil nonaktif (tanpa href) tetapi rutenya tercatat
+    app.state.templates.env.globals["fitur_aktif"]["pengaturan"] = False
+    nav = _nav(TestClient(app, base_url="http://localhost").get("/").text)
     assert re.search(r'<span [^>]*aria-disabled="true"[^>]*data-rute="/pengaturan"', nav)
+    assert not re.search(r'<a [^>]*href="/pengaturan"', nav)
 
 
 @pytest.mark.parametrize("path,aktif", [("/", "Batch"), ("/rubrik", "Rubrik")])

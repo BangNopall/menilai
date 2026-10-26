@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set aktif = "pengaturan" %}
+{% block title %}Pengaturan{% endblock %}
+{% block isi %}
+<h1>Pengaturan</h1>
+<p class="redup">Nilai bawaan untuk batch baru dan perintah di Konsol. Perubahan berlaku untuk batch berikutnya, tanpa memulai ulang server; batch yang sedang berjalan tidak berubah. Isian di form Batch tetap bisa diubah per batch.</p>
+<noscript><p class="peringatan galat">Halaman ini butuh JavaScript untuk menyimpan pengaturan.</p></noscript>
+<form class="kartu form form-pengaturan" data-form-pengaturan action="/pengaturan" method="post"
+      data-bawaan-model="{{ bawaan.model }}" data-bawaan-jobs="{{ bawaan.jobs }}"
+      data-bawaan-timeout="{{ '%g' % bawaan.timeout }}" data-bawaan-tenang="{{ 'true' if bawaan.tenang else 'false' }}" data-bawaan>
+  <p class="peringatan galat" role="alert" data-galat-umum hidden></p>
+  {% if daftar_model %}
+  <div class="kolom">
+    <label for="p-model">Model bawaan</label>
+    <select id="p-model" name="model" data-pilih-model aria-describedby="h-model e-model">
+      {% for m in daftar_model %}<option value="{{ m }}"{% if not pakai_lain and m == p.model %} selected{% endif %}>{{ m }}</option>{% endfor %}
+      <option value="{{ model_lain }}"{% if pakai_lain %} selected{% endif %}>Model lain…</option>
+    </select>
+    <div data-model-lain{% if not pakai_lain %} hidden{% endif %}>
+      <label for="p-model-lain">Nama model lain</label>
+      <input id="p-model-lain" name="model_lain" value="{{ p.model if pakai_lain else '' }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-model">
+    </div>
+  {% else %}
+  <div class="kolom">
+    <label for="p-model">Model bawaan</label>
+    <input id="p-model" name="model" value="{{ p.model }}" pattern="[A-Za-z0-9][A-Za-z0-9._:/\-]*" maxlength="80" required autocomplete="off" spellcheck="false" aria-describedby="h-model e-model">
+  {% endif %}
+    <p class="kecil redup" id="h-model">Model agy yang menilai. Untuk batch besar, pilih yang berakhiran <code>-medium</code> atau <code>-low</code>: lebih cepat dan jarang kena batas pemakaian.{% if not daftar_model %} Daftar model tidak tersedia (agy belum terpasang atau belum login), jadi ketik namanya.{% endif %}</p>
+    <p class="kecil pesan-kolom" id="e-model" data-galat="model" role="alert" hidden></p>
+  </div>
+  <div class="kolom">
+    <label for="p-jobs">Jumlah proses paralel</label>
+    <input id="p-jobs" name="jobs" type="number" min="1" max="16" step="1" value="{{ p.jobs }}" required aria-describedby="h-jobs e-jobs">
+    <p class="kecil redup" id="h-jobs">Berapa laporan dinilai sekaligus (1 sampai 16). Lebih banyak lebih cepat, tetapi lebih cepat pula kena batas pemakaian agy. Untuk batch besar, 2 sampai 3 biasanya paling aman.</p>
+    <p class="kecil pesan-kolom" id="e-jobs" data-galat="jobs" role="alert" hidden></p>
+  </div>
+  <div class="kolom">
+    <label for="p-timeout">Batas waktu per butir (detik)</label>
+    <input id="p-timeout" name="timeout" type="number" min="30" max="1800" step="any" value="{{ '%g' % p.timeout }}" required aria-describedby="h-timeout e-timeout">
+    <p class="kecil redup" id="h-timeout">Lama maksimal menunggu agy menilai satu butir (30 sampai 1800). Terlewati berarti butir itu ditandai gagal dan bisa dinilai ulang. Naikkan bila model sering kehabisan waktu.</p>
+    <p class="kecil pesan-kolom" id="e-timeout" data-galat="timeout" role="alert" hidden></p>
+  </div>
+  <div class="kolom">
+    <label class="cek" for="p-tenang"><input id="p-tenang" type="checkbox" name="tenang"{% if p.tenang %} checked{% endif %} aria-describedby="h-tenang"> Tenang</label>
+    <p class="kecil redup" id="h-tenang">Jangan cetak peristiwa live (butir selesai, peringatan) ke terminal tempat server berjalan. Tidak mengubah hasil penilaian maupun log di halaman batch.</p>
+  </div>
+  <div class="bar-aksi">
+    <button class="utama" type="submit" data-simpan>Simpan</button>
+    <button type="button" class="bahaya" data-bawaan-tombol>Kembalikan bawaan</button>
+    <span class="kecil" role="status" aria-live="polite" data-status></span>
+  </div>
+</form>
+
+<h2>Informasi</h2>
+<dl class="status-sistem">
+  <div class="baris-status"><dt>Folder data</dt><dd><code class="path">{{ data_dir }}</code></dd></div>
+  <div class="baris-status"><dt>Folder rubrik</dt><dd><code class="path">{{ rubrik_dir }}</code></dd></div>
+  <div class="baris-status"><dt>Port</dt><dd>{{ port }}</dd></div>
+  <div class="baris-status"><dt>Versi MENILAI</dt><dd>{{ versi }}</dd></div>
+</dl>
+{% endblock %}
+{% block skrip_vendor %}<script src="/static/pengaturan.js" defer></script>{% endblock %}
