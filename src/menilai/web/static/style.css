@@ -882,3 +882,67 @@ button.hapus-baris { min-height: 2rem; padding: .1rem .55rem; font-size: var(--t
 .massal-hasil { font-weight: 600; font-variant-numeric: tabular-nums; }
 .riwayat-daftar { margin: .4rem 0; padding-left: 1.1rem; font-size: var(--t-1); font-variant-numeric: tabular-nums; }
 .riwayat .galat { margin: .4rem 0 0; }
+
+/* ---------- palet perintah (Task 19, static/palet.js) ----------
+ * Tombol "Cari" di rel tampil seperti kolom isian (bukan tombol tebal); dialog di tengah atas layar,
+ * lembar polos bergaris, opsi aktif ditandai garis pensil di kiri + latar kertas (bukan warna saja). */
+.buka-palet {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  margin: 0 .75rem; min-height: 2.25rem; padding: .3rem .6rem;
+  background: var(--lembar); color: var(--tinta-redup); font-weight: 400; text-align: left;
+  border: 1px solid var(--garis-kuat); border-radius: var(--r-kendali);
+}
+.buka-palet kbd, .palet-kaki kbd {
+  font: inherit; font-size: var(--t-1); padding: 0 .3rem; border: 1px solid var(--garis);
+  border-radius: var(--r-cap); color: var(--tinta-redup); white-space: nowrap;
+}
+.palet-latar {
+  position: fixed; inset: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start;
+  padding: 12vh var(--jarak) var(--jarak); background: rgb(16 25 27 / .45);
+}
+.palet-latar[hidden] { display: none; }
+.palet {
+  width: min(40rem, 100%); max-height: min(36rem, calc(88vh - 1rem)); max-height: min(36rem, calc(88dvh - 1rem));
+  display: flex; flex-direction: column;
+  background: var(--lembar); color: var(--tinta); border: 1px solid var(--garis-kuat);
+  border-radius: var(--r-lembar); box-shadow: 0 18px 48px -16px rgb(0 0 0 / .45);
+}
+.palet-kueri {
+  font: inherit; font-size: var(--t1); padding: .8rem 1rem; border: 0; border-bottom: 1px solid var(--garis);
+  background: transparent; color: var(--tinta); border-radius: var(--r-lembar) var(--r-lembar) 0 0;
+}
+.palet-kueri:focus-visible { outline: 2px solid var(--pensil); outline-offset: -2px; }
+.palet-status:empty { display: none; }
+.palet-status { margin: 0; padding: .6rem 1rem; color: var(--tinta-redup); }
+.palet-daftar { overflow-y: auto; padding: .25rem 0 .5rem; overscroll-behavior: contain; }
+.palet-grup-judul {
+  padding: .55rem 1rem .2rem; font-size: var(--t-1); font-weight: 700; color: var(--tinta-redup);
+}
+.palet-opsi {
+  padding: .45rem 1rem .45rem calc(1rem - 3px); border-left: 3px solid transparent; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.palet-opsi[aria-selected="true"] { background: var(--kertas); border-left-color: var(--pensil); font-weight: 600; }
+.palet-kaki { margin: 0; padding: .45rem 1rem; border-top: 1px solid var(--garis); }
+@media (prefers-reduced-motion: no-preference) {
+  .palet-latar:not([hidden]) .palet { animation: palet-muncul .12s ease-out; }
+  @keyframes palet-muncul { from { opacity: 0; transform: translateY(-4px); } }
+}
+@media (max-width: 760px) {
+  .buka-palet { margin: .35rem var(--jarak); }
+  .palet-latar { padding-top: 1rem; }
+  .palet { max-height: calc(100dvh - 2rem); }
+}
+
+/* ---------- bandingkan berdampingan (Task 19, templates/bandingkan.html) ---------- */
+.banding { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0 1rem; }
+.banding > * { min-width: 0; }
+.banding-tanda {
+  display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-right: .3rem;
+  border: 2px solid currentColor; border-radius: var(--r-cap); font-size: var(--t-1); vertical-align: .1em;
+}
+.banding-berkas { margin: 0 0 .4rem; overflow-wrap: anywhere; }
+.banding-skor { font-size: var(--t2); font-weight: 700; font-variant-numeric: tabular-nums; }
+.banding-pdf { margin: .25rem 0 .5rem; }
+.banding-kosong { max-width: 44rem; }
+.tautan-banding { margin: -.4rem 0 .75rem; }

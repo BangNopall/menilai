@@ -541,3 +541,55 @@ def test_urungkan_baris_lama_override_manual_tetap_dipulihkan(st):
     assert st.urungkan(lap, "1.1") is True
     r = st.butir_laporan(lap)[0]
     assert r["skor_override"] == 7.0 and r["disetujui"] is True
+
+
+# ---- Task 19: pasangan paling mirip per butir ----
+def test_simpan_butir_menyimpan_pasangan_mirip_dan_pemanggil_lama_tetap_jalan(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "111", "Ani", "a.pdf", "dinilai")
+    st.simpan_butir(lap, "t1", 0.5, 4.0, 0.9, "f", [], [], "otomatis", [], 1)  # posisi lama
+    r = st.butir_laporan(lap)[0]
+    assert r["mirip_dengan"] is None and r["mirip_skor"] is None
+    _butir(st, lap, "t2", flag=["mirip-tinggi"], mirip_dengan="222", mirip_skor=0.91)
+    r2 = next(x for x in st.butir_laporan(lap) if x["butir_id"] == "t2")
+    assert r2["mirip_dengan"] == "222" and r2["mirip_skor"] == pytest.approx(0.91)
+
+
+def test_db_lama_mendapat_kolom_mirip(tmp_path):
+    p = tmp_path / "lama.db"
+    with sqlite3.connect(p) as c:
+        c.execute("CREATE TABLE butir_nilai (laporan_id INTEGER NOT NULL, butir_id TEXT NOT NULL, "
+                  "rasio_agy REAL, skor_otomatis REAL, skor_override REAL, feedback TEXT, feedback_override TEXT, "
+                  "confidence REAL, bukti TEXT NOT NULL DEFAULT '[]', flag TEXT NOT NULL DEFAULT '[]', "
+                  "kriteria TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL, tokens INTEGER NOT NULL DEFAULT 0, "
+                  "disetujui INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (laporan_id, butir_id))")
+    Store(p)
+    with sqlite3.connect(p) as c:
+        kol = {r[1] for r in c.execute("PRAGMA table_info(butir_nilai)")}
+    assert {"mirip_dengan", "mirip_skor"} <= kol
+
+
+def test_isi_mirip_hanya_mengisi_null_tanpa_menyentuh_skor(st):
+    b = st.buat_batch(2, "m")
+    lap = st.simpan_laporan(b, "111", "Ani", "a.pdf", "dinilai")
+    _butir(st, lap, "t1")
+    _butir(st, lap, "t2", mirip_dengan="333", mirip_skor=0.5)
+    st.set_override(lap, "t1", 2.0, None, True)
+    st.isi_mirip(lap, "t1", "222", 0.9)
+    st.isi_mirip(lap, "t2", "222", 0.9)       # tidak menimpa
+    st.isi_mirip(lap, "zzz", "222", 0.9)      # baris tak ada: tanpa error
+    r = {x["butir_id"]: x for x in st.butir_laporan(lap)}
+    assert (r["t1"]["mirip_dengan"], r["t1"]["mirip_skor"]) == ("222", 0.9)
+    assert r["t1"]["skor_override"] == 2.0 and r["t1"]["disetujui"] and r["t1"]["skor_otomatis"] == 5.0
+    assert r["t2"]["mirip_dengan"] == "333"
+
+
+def test_cari_laporan_parameter_dan_wildcard_di_escape(st):
+    b = st.buat_batch(2, "m")
+    st.simpan_laporan(b, "255150301111009", "Ani Pertama", "a_b.pdf", "dinilai")
+    st.simpan_laporan(b, "255150301111010", "Budi 100%", "cd.pdf", "dinilai")
+    assert [r["file"] for r in st.cari_laporan("_", 20)] == ["a_b.pdf"]
+    assert [r["file"] for r in st.cari_laporan("%", 20)] == ["cd.pdf"]
+    assert [r["nama"] for r in st.cari_laporan("ani", 20)] == ["Ani Pertama"]
+    assert len(st.cari_laporan("2551", 1)) == 1
+    assert st.cari_laporan("1111010", 20)[0]["modul"] == 2

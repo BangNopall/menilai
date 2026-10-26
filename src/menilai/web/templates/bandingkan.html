@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% set aktif = "batch" %}
+{% block title %}Bandingkan {{ bt.id }}{% endblock %}
+{#- Bandingkan berdampingan (routes/bandingkan.py). Sisi pertama (a) memakai penampil PDF interaktif
+    (_panel_pdf.html + static/penampil.js, satu instans per halaman) dan section.butir[data-halaman] agar skornya
+    tertulis sebagai coretan margin; sisi kedua (b) membuka PDF-nya di penampil bawaan peramban (#page=N).
+    Tanpa pasangan: halaman biasa berisi pesan, tanpa penampil. -#}
+{% from "_lencana.html" import lencana %}
+{% from "_flag.html" import daftar_flag with context %}
+{% from "_nilai.html" import jawaban_mahasiswa %}
+{%- macro kepala_sisi(x, tanda) -%}
+  {%- set r = x.r %}{% set kelas = 'override' if (r and r.skor_override is not none) else (r.status if r else 'menunggu') %}
+  <h2 id="s-{{ tanda }}"><span class="banding-tanda" aria-hidden="true">{{ tanda|upper }}</span>
+    {{ x.lap.nim or 'NIM tidak terbaca' }} <span class="redup">{{ x.lap.nama or '' }}</span></h2>
+  <p class="kecil redup banding-berkas">{{ x.lap.file }} · <a href="/laporan/{{ x.lap.id }}#b-{{ bt.id }}">buka laporan lengkap</a></p>
+  <p class="status-butir">{% if r %}<span class="banding-skor">{{ x.skor_tampil or '-' }}</span> <span class="redup">dari {{ '%g' % bt.bobot }}</span>
+    {{ lencana(kelas, kelas if kelas == 'override' else r.status) }}{% if r.disetujui %}{{ lencana('disetujui', 'disetujui') }}{% endif %}
+    {%- else %}<span class="redup">Butir ini belum dinilai.</span>{% endif %}</p>
+{%- endmacro %}
+{% block ruang_kerja %}
+{%- if b %}
+<div class="tinjau{% if not pdf_ada %} tanpa-pdf{% endif %}" data-tinjau>
+{%- if pdf_ada %}
+{% include "_panel_pdf.html" %}
+{%- endif %}
+<div class="panel-nilai halaman">
+{%- else %}
+<div class="halaman">
+{%- endif %}
+<div class="judul-baris">
+  <h1>Bandingkan <span class="redup">{{ bt.id }} {{ bt.judul }}</span></h1>
+  <div class="aksi">
+    {% if b %}<a class="tombol" href="/bandingkan/{{ b.lap.id }}/{{ bt.id }}?dengan={{ lap.id }}">Tukar sisi</a>{% endif %}
+    <a class="tombol" href="/laporan/{{ lap.id }}#b-{{ bt.id }}">Kembali ke laporan</a>
+  </div>
+</div>
+<p class="meta-laporan">Batch {{ batch.id }} · Modul {{ batch.modul }}{% if b and persen is not none %} ·
+  <span class="banding-persen">{{ lencana('flag', 'kemiripan teks ' ~ persen ~ '%') }}</span>{% endif %}</p>
+{%- if b %}
+<p class="kecil redup">Kemiripan dihitung dari potongan lima kata yang sama di teks jawaban. Ini sinyal untuk diperiksa, bukan vonis; skor tidak diubah.</p>
+{%- if catatan_ganda %}
+<p class="peringatan" role="note">NIM {{ b.lap.nim }} ada di lebih dari satu laporan di batch ini; yang ditampilkan {{ b.lap.file }}. Bandingkan juga dengan:
+  {% for x in catatan_ganda %}<a href="/bandingkan/{{ lap.id }}/{{ bt.id }}?dengan={{ x.id }}">{{ x.file }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+{%- endif %}
+{%- if not pdf_ada %}
+<p class="pdf-kosong" role="note"><b>PDF sisi A tidak bisa ditampilkan.</b> {{ pdf_alasan }}. Teks jawaban keduanya ada di bawah.</p>
+{%- endif %}
+<div class="banding">
+  <section class="butir banding-sisi" id="b-{{ bt.id }}" tabindex="-1" data-butir{% if a.halaman %} data-halaman="{{ a.halaman }}"{% endif %} data-skor="{{ a.skor_tampil }}" data-bobot="{{ '%g' % bt.bobot }}" data-kelas="{{ 'override' if (a.r and a.r.skor_override is not none) else (a.r.status if a.r else 'kosong') }}" aria-labelledby="s-a">
+    {{ kepala_sisi(a, 'a') }}
+    <p class="banding-pdf kecil">{% if pdf_ada and a.halaman %}PDF di panel kiri <button type="button" class="ke-halaman" data-ke-halaman="{{ a.halaman }}" aria-label="Tampilkan halaman {{ a.halaman }} PDF sisi A">hal. {{ a.halaman }}</button>
+      {%- elif pdf_ada %}PDF di panel kiri; halaman jawaban belum tercatat.{% else %}<span class="redup">PDF tidak tersedia.</span>{% endif %}</p>
+    {% if a.r and a.r.flag %}{{ daftar_flag(a.r.flag) }}{% endif %}
+    <h3>Jawaban</h3>
+    {{ jawaban_mahasiswa(a.jawab, bt.id) }}
+  </section>
+  <section class="butir banding-sisi" aria-labelledby="s-b">
+    {{ kepala_sisi(b, 'b') }}
+    <p class="banding-pdf kecil">{% if b.pdf_ada %}<a href="/dokumen/{{ b.lap.id }}.pdf{% if b.halaman %}#page={{ b.halaman }}{% endif %}" target="_blank" rel="noopener">Buka PDF{% if b.halaman %} di halaman {{ b.halaman }}{% endif %}<span class="visually-hidden"> (tab baru)</span></a>
+      <span class="redup">· untuk penampil di samping, pakai Tukar sisi</span>{% else %}<span class="redup">PDF tidak tersedia: {{ b.pdf_alasan }}.</span>{% endif %}</p>
+    {% if b.r and b.r.flag %}{{ daftar_flag(b.r.flag) }}{% endif %}
+    <h3>Jawaban</h3>
+    {{ jawaban_mahasiswa(b.jawab, bt.id) }}
+  </section>
+</div>
+</div>
+</div>
+{%- else %}
+<div class="banding-kosong" role="status">
+{%- if pesan == "belum-tersimpan" %}
+  <p><b>Pasangan tidak tersimpan.</b> Butir ini ditandai mirip, tetapi dinilai sebelum laporan pasangannya dicatat. Untuk mengisinya tanpa mengubah nilai, lanjutkan <a href="/batch/{{ batch.id }}">batch {{ batch.id }}</a> dengan tombol <b>Lanjutkan</b>, atau dengan perintah terminal di bawah bila tombol itu tidak ada (batch sudah selesai).</p>
+  <details><summary>Perintah terminal</summary><code>{{ perintah }}</code></details>
+{%- elif pesan == "hilang" %}
+  <p><b>Laporan dengan NIM {{ nim_pasangan }} tidak ditemukan di batch {{ batch.id }}.</b> Mungkin berkasnya dihapus atau NIM-nya berubah. Buka <a href="/batch/{{ batch.id }}">tabel batch</a> untuk mencarinya.</p>
+{%- else %}
+  <p><b>Tidak ada jawaban mirip yang tercatat untuk butir ini.</b> Halaman ini dipakai untuk butir bertanda <i>mirip-tinggi</i>.</p>
+{%- endif %}
+</div>
+</div>
+{%- endif %}
+{% endblock %}
+{% block skrip_vendor %}{% if b and pdf_ada %}
+<script type="module" src="/static/penampil.js"></script>{% endif %}{% endblock %}

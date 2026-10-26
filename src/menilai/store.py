@@ -129,6 +129,11 @@ class Store:
             ada = {r["name"] for r in c.execute("PRAGMA table_info(jawaban)").fetchall()}
             if "halaman" not in ada:
                 c.execute("ALTER TABLE jawaban ADD COLUMN halaman INTEGER")
+            ada = {r["name"] for r in c.execute("PRAGMA table_info(butir_nilai)").fetchall()}
+            if "mirip_dengan" not in ada:  # NIM laporan lain yang jawabannya paling mirip (bukan vonis)
+                c.execute("ALTER TABLE butir_nilai ADD COLUMN mirip_dengan TEXT")
+            if "mirip_skor" not in ada:
+                c.execute("ALTER TABLE butir_nilai ADD COLUMN mirip_skor REAL")
             ada = {r["name"] for r in c.execute("PRAGMA table_info(override_log)").fetchall()}
             if "catatan" not in ada:
                 c.execute("ALTER TABLE override_log ADD COLUMN catatan TEXT")
@@ -268,9 +273,11 @@ class Store:
     def simpan_butir(self, laporan_id: int, butir_id: str, rasio: float | None,
                      skor_otomatis: float | None, confidence: float | None, feedback: str,
                      bukti: list[str], flag: list[str], status: str, kriteria: list[dict],
-                     tokens: int) -> None:
+                     tokens: int, mirip_dengan: str | None = None, mirip_skor: float | None = None) -> None:
         """Upsert hasil otomatis. Override/feedback asisten dipertahankan, tetapi bila
-        skor_otomatis berubah, persetujuan (disetujui) dihapus dan dicatat di override_log."""
+        skor_otomatis berubah, persetujuan (disetujui) dihapus dan dicatat di override_log.
+        ``mirip_dengan``/``mirip_skor``: NIM laporan lain di batch yang jawabannya paling mirip dan rasionya
+        (untuk halaman Bandingkan); ikut diperbarui bersama hasil otomatis."""
         with self._tx() as c:
             lama = c.execute("SELECT skor_otomatis, skor_override, feedback_override, disetujui "
                              "FROM butir_nilai WHERE laporan_id=? AND butir_id=?",
@@ -286,13 +293,35 @@ class Store:
                            _CATATAN_OTOMATIS, 1, lama["skor_otomatis"]))
             c.execute(
                 "INSERT INTO butir_nilai(laporan_id, butir_id, rasio_agy, skor_otomatis, confidence, feedback, "
-                "bukti, flag, kriteria, status, tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+                "bukti, flag, kriteria, status, tokens, mirip_dengan, mirip_skor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(laporan_id, butir_id) DO UPDATE SET rasio_agy=excluded.rasio_agy, "
                 "skor_otomatis=excluded.skor_otomatis, confidence=excluded.confidence, "
                 "feedback=excluded.feedback, bukti=excluded.bukti, flag=excluded.flag, "
-                "kriteria=excluded.kriteria, status=excluded.status, tokens=excluded.tokens",
+                "kriteria=excluded.kriteria, status=excluded.status, tokens=excluded.tokens, "
+                "mirip_dengan=excluded.mirip_dengan, mirip_skor=excluded.mirip_skor",
                 (laporan_id, butir_id, rasio, skor_otomatis, confidence, feedback,
-                 json.dumps(bukti), json.dumps(flag), json.dumps(kriteria), status, tokens))
+                 json.dumps(bukti), json.dumps(flag), json.dumps(kriteria), status, tokens,
+                 mirip_dengan, mirip_skor))
+
+    def isi_mirip(self, laporan_id: int, butir_id: str, nim: str, skor: float) -> None:
+        """Backfill pasangan mirip untuk butir lama (NULL) saat batch dilanjutkan; tidak pernah menimpa
+        pasangan yang sudah ada, dan skor/flag/persetujuan tidak disentuh."""
+        with self._tx() as c:
+            c.execute("UPDATE butir_nilai SET mirip_dengan=?, mirip_skor=? "
+                      "WHERE laporan_id=? AND butir_id=? AND mirip_dengan IS NULL",
+                      (nim, skor, laporan_id, butir_id))
+
+    def cari_laporan(self, q: str, batas: int = 20) -> list[dict]:
+        """Laporan yang NIM, nama, atau nama berkasnya memuat ``q`` (tanpa membedakan huruf besar).
+        Wildcard LIKE di ``q`` di-escape; NIM berawalan ``q`` didahulukan, lalu batch terbaru.
+        Hanya kolom identitas yang dikembalikan (tanpa jawaban/feedback)."""
+        pola = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        isi, awal = f"%{pola}%", f"{pola}%"
+        return self._all(
+            "SELECT l.id, l.nim, l.nama, l.file, l.batch_id, b.modul FROM laporan l JOIN batch b ON b.id=l.batch_id "
+            "WHERE l.nim LIKE ? ESCAPE '\\' OR l.nama LIKE ? ESCAPE '\\' OR l.file LIKE ? ESCAPE '\\' "
+            "ORDER BY CASE WHEN l.nim LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, l.batch_id DESC, l.id LIMIT ?",
+            (isi, isi, isi, awal, max(0, int(batas))))
 
     def set_override(self, laporan_id: int, butir_id: str, skor: float | None,
                      feedback: str | None, disetujui: bool) -> None:

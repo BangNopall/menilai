@@ -7,7 +7,7 @@
 {% block ruang_kerja %}
 {% from "_lencana.html" import lencana %}
 {%- set status_laporan = {"dinilai": "otomatis", "gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
-{% from "_flag.html" import daftar_flag with context %}
+{% from "_flag.html" import daftar_flag, tautan_banding with context %}
 {% from "_nilai.html" import kriteria_bukti, jawaban_mahasiswa %}
 <div class="tinjau{% if not pdf_ada %} tanpa-pdf{% endif %}" data-tinjau>
 {%- if pdf_ada %}
@@ -63,7 +63,7 @@
           <span class="sa-dari">dari {{ '%g' % bt.bobot }}</span></p>
         <p class="status-butir">{{ lencana(kelas, kelas if kelas == 'override' else r.status) }}{% if kelas == 'override' %}{{ lencana(r.status, r.status) }}{% endif %}{% if r.disetujui %}{{ lencana('disetujui', 'disetujui') }}{% endif %}</p>
       </div>
-      {% if r.flag %}{{ daftar_flag(r.flag) }}{% endif %}
+      {% if r.flag %}{{ daftar_flag(r.flag) }}{{ tautan_banding(lap.id, bt.id, r) }}{% endif %}
       <dl class="skor">
         <div><dt>Skor agy (rasio)</dt><dd>{{ '%.2f'|format(r.rasio_agy) if r.rasio_agy is not none else '-' }}</dd></div>
         <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>

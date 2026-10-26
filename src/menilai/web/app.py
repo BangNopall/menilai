@@ -18,8 +18,8 @@ from menilai.penilai import Penilai
 from menilai.rubrik import Rubrik
 from menilai.store import Store
 from menilai.web.keamanan import _cek_origin, _host_ok
-from menilai.web.routes import (batch, batch_aksi, dokumen, kalibrasi, konsol, laporan, rubrik, rubrik_edit,
-                                sistem, tinjau)
+from menilai.web.routes import (bandingkan, batch, batch_aksi, cari, dokumen, kalibrasi, konsol, laporan, rubrik,
+                                rubrik_edit, sistem, tinjau)
 from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, FITUR_AKTIF, HERE, _MODEL_OK,
                               PESAN_TERPUTUS, perintah_lanjut)
 
@@ -101,7 +101,9 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     s.render, s.model_tersedia, s.segarkan_model = render, model_tersedia, segarkan_model
     s.templates = templates
 
+    app.include_router(bandingkan.router)
     app.include_router(batch.router)
+    app.include_router(cari.router)
     app.include_router(batch_aksi.router)
     app.include_router(dokumen.router)
     app.include_router(kalibrasi.router)
