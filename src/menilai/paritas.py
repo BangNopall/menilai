@@ -93,6 +93,8 @@ def rute_terdaftar(app) -> set[tuple[str, str]]:
 def rute_hilang(app, peta: dict[str, str] | None = None) -> list[str]:
     peta = PETA if peta is None else peta
     ada = rute_terdaftar(app)
+    for c in peta:
+        assert c in METODE, f"perintah {c!r} ada di PETA tetapi tidak punya metode di METODE"
     hilang = [f"{c}: {METODE[c]} {p}" for c, p in peta.items() if (METODE[c], _norm(p)) not in ada]
     hilang += [f"{m} {p}" for m, p in PENDAMPING if (m, _norm(p)) not in ada]
     return hilang
