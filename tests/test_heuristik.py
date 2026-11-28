@@ -69,3 +69,10 @@ def test_cover_lengkap():
     assert cover_lengkap(d) is True
     assert cover_lengkap(Dokumen(Path("x.pdf"), "123", None, 1)) is False
     assert cover_lengkap(Dokumen(Path("x.pdf"), None, "Budi", 1)) is False
+
+
+def test_screenshot_tanpa_teks_bukan_placeholder():
+    # jawaban praktik berupa gambar saja adalah jawaban, bukan isian templat kosong
+    assert hitung_sinyal(_jb("", [Path("a.png")]), _butir()).placeholder is False
+    assert hitung_sinyal(_jb("Lampirkan screenshot beserta penjelasan anda di sini", [Path("a.png")]),
+                         _butir()).placeholder is False

@@ -741,11 +741,11 @@ def _print_timeout(argv):
     return argv[argv.index("--print-timeout") + 1]
 
 
-def test_batas_waktu_bawaan_300_detik(butir):
+def test_batas_waktu_bawaan_600_detik(butir):
     run = FakeRun(_env(_hasil()))
     _p(run).nilai(_req(butir))
-    assert _print_timeout(run.calls[0][0]) == "300s"
-    assert run.calls[0][1]["timeout"] == 315
+    assert _print_timeout(run.calls[0][0]) == "600s"
+    assert run.calls[0][1]["timeout"] == 615
 
 
 def test_balasan_kosong_mendekati_batas_dikenali_waktu_habis_dan_diulang_lebih_lama(butir):
@@ -786,7 +786,7 @@ def test_dua_kali_subprocess_timeout_agy_waktu_habis(butir):
 
 def test_waktu_habis_tanpa_ulangan_bila_retries_nol(butir):
     from menilai.penilai import AgyWaktuHabis
-    run = FakeRun(_env_kosong(300.0))
+    run = FakeRun(_env_kosong(600.0))
     with pytest.raises(AgyWaktuHabis):
         _p(run, retries=0).nilai(_req(butir))
     assert len(run.calls) == 1

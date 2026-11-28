@@ -40,7 +40,7 @@ _RE_KONFIG = re.compile(r"invalid model selection|conflicts with --|unknown mode
 
 # Batas waktu satu panggilan agy. Model "thinking" (mis. gemini-3.8-flash-high) bisa berpikir
 # sampai ~3 menit untuk butir bergambar; bila dipotong, agy membalas "berhasil" tanpa jawaban.
-TIMEOUT_BAWAAN = 300.0
+TIMEOUT_BAWAAN = 600.0
 _TIMEOUT_MAKS = 900.0
 _FAKTOR_TIMEOUT = 1.5      # ulangan setelah waktu habis memakai batas yang lebih panjang
 _TOLERANSI_TIMEOUT = 5.0   # balasan kosong dengan durasi >= batas - 5 detik dianggap waktu habis

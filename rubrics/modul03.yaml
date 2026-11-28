@@ -3,6 +3,12 @@ judul: Process dan Thread
 # Bobot dari rapat: Tugas Praktik 70 = 14 poin x 5 (3.5.1 Process a-l = 12 poin,
 # 3.5.2 Thread a-b = 2 poin); Soal Latihan 30 = 5 soal x 6.
 # Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
+# Catatan rapat: Process wajib bergambar; selain ps/kill/pstree/top cukup dijelaskan (tp_a);
+# Thread cukup penjelasan (tt_a, tt_b bertipe teori, jadi tidak kena gerbang screenshot).
+# tp_h-tp_k (nano, simpan, gcc, ./loop) juga cukup penjelasan (keputusan pengguna).
+# Yang tetap wajib gambar: tp_b-tp_g (top, ps, ps -ax, kill, pstree) dan tp_l (pstree/top/fork).
+# ID butir sengaja tp_*/tt_* (bukan t1..t14): laporan yang penomoran "Soal N"-nya diulang
+# di bagian Thread (1-12 lalu 1-2) akan menumpuk teks Thread ke butir t1/t2 bila memakai t1..t14.
 # Catatan sectioner: poin berhuruf (a., b.) belum dipetakan sectioner berbasis nomor;
 # butir tp_* / tt_* mengandalkan fallback segmentasi agy atau ditandai "perlu dicek".
 sumber_bobot: rapat
@@ -16,14 +22,13 @@ bagian:
       - id: tp_a
         judul: "Process (a): man ps"
         bobot: 5
-        tipe: praktik
+        tipe: teori   # rapat: selain ps/kill/pstree/top cukup dijelaskan (tanpa gerbang screenshot)
         soal: >-
           Apa hasil yang didapat setelah menjalankan Perintah 1 (3.4.1 poin a, man ps)?
           Jelaskan perintah ini dan bagaimana informasi didapatkan.
         kriteria:
-          - {id: k1, deskripsi: "Screenshot hasil menjalankan man ps (halaman manual ps)", bobot: 0.4}
-          - {id: k2, deskripsi: "Menjelaskan bahwa man ps menampilkan dokumentasi/manual perintah ps beserta opsinya", bobot: 0.4}
-          - {id: k3, deskripsi: "Menjelaskan bagaimana informasi itu didapat/dipakai (membaca manual sebelum memakai ps)", bobot: 0.2}
+          - {id: k1, deskripsi: "Menjelaskan bahwa man ps menampilkan dokumentasi/manual perintah ps beserta opsinya", bobot: 0.6}
+          - {id: k2, deskripsi: "Menjelaskan bagaimana informasi itu didapat/dipakai (membaca manual sebelum memakai ps)", bobot: 0.4}
         kunci_poin: ["man menampilkan manual", "dokumentasi dan opsi perintah ps"]
         keyword: [man, ps, manual]
       - id: tp_b
@@ -106,13 +111,13 @@ bagian:
       - id: tp_h
         judul: "Process (h): Langkah (g) menulis Loop_NIM.c"
         bobot: 5
-        tipe: praktik
+        tipe: teori   # rapat: selain ps/kill/pstree/top cukup dijelaskan
         soal: >-
           Apa hasil yang didapat setelah Langkah (g) (menulis kode loop dengan nano)?
           Jelaskan kode tersebut.
         kriteria:
-          - {id: k1, deskripsi: "Screenshot kode program loop di nano", bobot: 0.5}
-          - {id: k2, deskripsi: "Menjelaskan program berisi perulangan tak berhingga (while(1)) yang tidak berhenti sendiri", bobot: 0.5}
+          - {id: k1, deskripsi: "Menjelaskan kode ditulis dengan nano berupa program C dengan fungsi main()", bobot: 0.3}
+          - {id: k2, deskripsi: "Menjelaskan program berisi perulangan tak berhingga (while(1)) yang tidak berhenti sendiri", bobot: 0.7}
         kunci_poin: ["while(1)", "perulangan tak berhingga"]
         kode_referensi: |-
           // praktikum-sistem-operasi/Modul3/Loop_NIM.c
@@ -125,37 +130,37 @@ bagian:
       - id: tp_i
         judul: "Process (i): Langkah (h) menyimpan Loop_NIM.c"
         bobot: 5
-        tipe: praktik
+        tipe: teori   # rapat: selain ps/kill/pstree/top cukup dijelaskan
         soal: >-
           Apa hasil yang didapat setelah Langkah (h) (menyimpan kode dengan nama
           Loop_NIM.c)? Jelaskan.
         kriteria:
-          - {id: k1, deskripsi: "Bukti berkas tersimpan dengan nama Loop_NIM.c (NIM praktikan)", bobot: 0.6}
+          - {id: k1, deskripsi: "Menyebut berkas tersimpan dengan nama Loop_NIM.c (NIM praktikan)", bobot: 0.6}
           - {id: k2, deskripsi: "Penjelasan singkat langkah penyimpanan/berkas yang dihasilkan", bobot: 0.4}
         kunci_poin: ["Loop_NIM.c tersimpan"]
         keyword: [Loop_]
       - id: tp_j
         judul: "Process (j): Langkah (i) kompilasi gcc"
         bobot: 5
-        tipe: praktik
+        tipe: teori   # rapat: selain ps/kill/pstree/top cukup dijelaskan
         soal: >-
           Apa hasil yang didapat setelah Langkah (i) (gcc Loop_NIM.c -o Loop_NIM)?
           Jelaskan perintah ini.
         kriteria:
-          - {id: k1, deskripsi: "Screenshot perintah gcc Loop_NIM.c -o Loop_NIM berhasil (tanpa error)", bobot: 0.5}
-          - {id: k2, deskripsi: "Menjelaskan gcc mengompilasi kode C menjadi berkas executable (opsi -o menentukan nama output)", bobot: 0.5}
+          - {id: k1, deskripsi: "Menjelaskan gcc mengompilasi kode C menjadi berkas executable (opsi -o menentukan nama output)", bobot: 0.6}
+          - {id: k2, deskripsi: "Menyebut hasil kompilasi berhasil (tanpa error, executable Loop_NIM terbentuk)", bobot: 0.4}
         kunci_poin: ["gcc menghasilkan executable", "-o nama output"]
         keyword: [gcc, "-o"]
       - id: tp_k
         judul: "Process (k): Langkah (j) menjalankan loop"
         bobot: 5
-        tipe: praktik
+        tipe: teori   # rapat: selain ps/kill/pstree/top cukup dijelaskan
         soal: >-
           Apa hasil yang didapat setelah Langkah (j) (menjalankan program loop di
           terminal 1)? Jelaskan.
         kriteria:
-          - {id: k1, deskripsi: "Screenshot program loop dijalankan di terminal 1", bobot: 0.5}
-          - {id: k2, deskripsi: "Menjelaskan program terus berjalan tanpa keluaran dan prompt tidak kembali", bobot: 0.5}
+          - {id: k1, deskripsi: "Menjelaskan program loop dijalankan di terminal 1 (./Loop_NIM)", bobot: 0.3}
+          - {id: k2, deskripsi: "Menjelaskan program terus berjalan tanpa keluaran dan prompt tidak kembali", bobot: 0.7}
         kunci_poin: ["proses terus berjalan", "prompt tidak kembali"]
       - id: tp_l
         judul: "Process (l): Langkah (k) sampai (t)"
@@ -195,14 +200,14 @@ bagian:
       - id: tt_b
         judul: "Thread (b): hasil eksekusi threadtiga (langkah o-p)"
         bobot: 5
-        tipe: praktik
+        tipe: teori   # rapat: bagian Thread cukup penjelasan (tanpa gerbang screenshot)
         soal: >-
           Dari Langkah (o) sampai (p), apa yang Anda ketahui dari hasil eksekusi
           program (threadtiga_NIM)? Mengapa demikian dan apa dasar penjelasan Anda?
         kriteria:
-          - {id: k1, deskripsi: "Screenshot eksekusi threadtiga_NIM (versi multi thread)", bobot: 0.4}
-          - {id: k2, deskripsi: "Mendeskripsikan hasil (mis. pesan ERROR original_sum != sum atau Values are still consistent)", bobot: 0.3}
-          - {id: k3, deskripsi: "Menjelaskan alasan berbasis konsep (akses data bersama tanpa sinkronisasi / race condition)", bobot: 0.3}
+          - {id: k1, deskripsi: "Mendeskripsikan hasil eksekusi (mis. pesan ERROR original_sum != sum atau Values are still consistent)", bobot: 0.4}
+          - {id: k2, deskripsi: "Menjelaskan alasan berbasis konsep (akses data bersama tanpa sinkronisasi / race condition)", bobot: 0.4}
+          - {id: k3, deskripsi: "Menyebut dasar penjelasan (thread berbagi memori/variabel yang sama; hasil bergantung penjadwalan sehingga bisa berbeda tiap eksekusi)", bobot: 0.2}
         kunci_poin: ["dua thread mengakses akun bersama", "race condition tanpa sinkronisasi", "jumlah saldo bisa tidak konsisten"]
         kode_referensi: |-
           // praktikum-sistem-operasi/Modul3/threadtiga_NIM.c (inti)

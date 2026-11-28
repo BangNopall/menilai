@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set aktif = "kalibrasi" %}
+{% block title %}Penilaian buta {{ laporan.nim or laporan.file }}{% endblock %}
+{#- Layar penilaian buta satu laporan sampel. Konteks hanya dari operasi.layar_buta (rubrik, nilai buta,
+    halaman jawaban): skor, flag, feedback, confidence, dan kemiripan engine sengaja tidak pernah dikirim.
+    Panel PDF sama dengan detail.html/tinjau.html (_panel_pdf.html, static/penampil.js). -#}
+{% block ruang_kerja %}
+{%- set dinilai = butir|rejectattr('skor', 'none')|list|length %}
+<div class="tinjau{% if not pdf_ada %} tanpa-pdf{% endif %}">
+{%- if pdf_ada %}
+{% include "_panel_pdf.html" %}
+{%- endif %}
+<div class="panel-nilai halaman">
+{%- if not pdf_ada %}
+<p class="pdf-kosong" role="note"><b>PDF tidak bisa ditampilkan.</b> {{ pdf_alasan }}.</p>
+{%- endif %}
+<div class="judul-baris">
+  <h1>Penilaian buta <span class="redup">batch {{ batch.id }}</span></h1>
+  <div class="aksi">
+    <p class="progres"><b>{{ dinilai }}</b> dari {{ butir|length }} butir dinilai</p>
+    <a class="tombol" href="/kalibrasi?batch={{ batch.id }}#sampel">Daftar sampel</a>
+  </div>
+</div>
+<p class="meta-laporan"><b>{{ laporan.nim or 'NIM tidak terbaca' }}</b> {{ laporan.nama or laporan.file }}</p>
+<p class="kecil redup">Nilai engine disembunyikan di layar ini supaya penilaian Anda tidak terpengaruh. Centang kriteria yang terpenuhi; skor dihitung dari bobotnya kecuali Anda mengisi angka sendiri.</p>
+{% for b in butir %}
+<section class="butir" id="b-{{ b.id }}" tabindex="-1" data-butir{% if b.halaman %} data-halaman="{{ b.halaman }}"{% endif %} data-skor="{{ '%g' % b.skor if b.skor is not none else '' }}" data-bobot="{{ '%g' % b.bobot }}" aria-labelledby="j-{{ b.id }}">
+  <h2 id="j-{{ b.id }}"><span class="sel id">{{ b.id }}</span> {{ b.judul }}
+    <span class="redup kecil">{{ b.bagian }} - maks {{ '%g' % b.bobot }}</span>
+    {%- if pdf_ada and b.halaman %} <button type="button" class="ke-halaman" data-ke-halaman="{{ b.halaman }}" aria-label="Tampilkan halaman {{ b.halaman }} di PDF">hal. {{ b.halaman }}</button>{% endif %}</h2>
+  <p class="soal-buta">{{ b.soal }}</p>
+  <form class="form" method="post" action="/kalibrasi/batch/{{ batch.id }}/sampel/{{ laporan.id }}/butir/{{ b.id }}" data-kirim-js>
+    <fieldset>
+      <legend>Kriteria terpenuhi</legend>
+      {% for k in b.kriteria %}
+      <label class="cek"><input type="checkbox" name="kriteria" value="{{ k.id }}"{% if k.terpenuhi %} checked{% endif %}> <span><b>{{ k.id }}</b> {{ k.deskripsi }} <span class="redup kecil">bobot {{ '%g' % k.bobot }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    <label class="skor-tinjau">Skor sendiri, opsional (0 sampai {{ '%g' % b.bobot }})
+      <input name="skor" inputmode="decimal" autocomplete="off" value="{{ '%g' % b.skor_manual if b.skor_manual is not none else '' }}"></label>
+    <p class="kecil" role="status">{% if b.skor is not none %}Tersimpan: {{ '%g' % b.skor }} dari {{ '%g' % b.bobot }}.{% else %}Belum dinilai.{% endif %}</p>
+    <p><button class="utama" type="submit">Simpan butir {{ b.id }}</button></p>
+    <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+  </form>
+</section>
+{% endfor %}
+</div>
+</div>
+{% endblock %}
+{% block skrip_vendor %}{% if pdf_ada %}
+<script type="module" src="/static/penampil.js"></script>{% endif %}{% endblock %}

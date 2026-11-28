@@ -3,28 +3,133 @@
 {% block title %}Kalibrasi{% endblock %}
 {% block isi %}
 <h1>Kalibrasi</h1>
-<p class="redup">Bandingkan skor otomatis dengan skor manual (gold set) untuk melihat butir mana yang masih meleset. Tidak ada data yang diubah.</p>
-<form class="kartu form" method="post" action="/kalibrasi" enctype="multipart/form-data" data-form-kalibrasi>
+<p class="redup">Bandingkan skor otomatis dengan skor manual untuk melihat butir mana yang masih meleset.</p>
+
+<section id="sampel" aria-labelledby="h-sampel">
+  <h2 id="h-sampel">Sampel kalibrasi</h2>
+  {% if sampel.daftar_batch %}
+  <form class="aksi" method="get" action="/kalibrasi#sampel">
+    <label>Batch
+      <select name="batch">
+        {% for b in sampel.daftar_batch|reverse %}<option value="{{ b.id }}"{% if b.id == sampel.batch %} selected{% endif %}>Batch {{ b.id }}, modul {{ b.modul }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Tampilkan</button>
+  </form>
+  {% if sampel.laporan %}
+  <p class="kecil redup">{{ sampel.laporan|length }} laporan dipilih acak dari laporan berstatus dinilai atau sebagian. Pilihan ini tersimpan.{% if not sampel.bisa_ganti %} Tidak ada laporan lain yang bisa menjadi pengganti.{% endif %}</p>
+  <div class="gulir">
+  <table class="polos">
+    <thead><tr><th>NIM</th><th>Nama</th><th>Berkas</th><th>Penilaian buta</th>{% if sampel.bisa_ganti %}<th><span class="visually-hidden">Aksi</span></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for l in sampel.laporan %}
+      <tr data-sampel="{{ l.id }}"><td>{{ l.nim or '-' }}</td><td>{{ l.nama or '-' }}</td><td>{{ l.file }}</td>
+      <td><a href="/kalibrasi/batch/{{ sampel.batch }}/sampel/{{ l.id }}" aria-label="Penilaian buta {{ l.nim or l.file }}{% if l.total is defined %}: {{ l.dinilai }} dari {{ l.total }} butir{% endif %}">{% if l.total is defined %}{{ l.dinilai }} dari {{ l.total }} butir{% else %}Nilai{% endif %}</a></td>
+      {% if sampel.bisa_ganti %}<td>
+        <form method="post" action="/kalibrasi/batch/{{ sampel.batch }}/sampel/{{ l.id }}/ganti" data-kirim-js>
+          <button type="submit" aria-label="Ganti laporan {{ l.nim or l.file }}">Ganti laporan ini</button>
+          <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+        </form>
+      </td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <form method="post" action="/kalibrasi/batch/{{ sampel.batch }}/sampel" data-kirim-js>
+    <p class="kecil redup">Batch {{ sampel.batch }} belum punya sampel. Sistem memilih 8 laporan acak berstatus dinilai atau sebagian.</p>
+    <button class="utama" type="submit">Pilih sampel batch {{ sampel.batch }}</button>
+    <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
+  </form>
+  {% endif %}
+  {% if sampel.mae is not none %}
+  <h3>MAE per butir dari nilai buta</h3>
+  {% if sampel.mae %}
+  <div class="gulir">
+  <table class="polos">
+    <thead><tr><th>Butir</th><th class="angka">MAE</th><th class="angka">Bobot</th><th class="angka">n</th><th>Bermasalah</th></tr></thead>
+    <tbody>
+    {% for b in sampel.mae %}
+      <tr data-mae="{{ b.id }}"{% if b.bermasalah %} class="bermasalah"{% endif %}><td>{{ b.id }}</td><td class="angka">{{ '%.2f' % b.mae }}</td>
+      <td class="angka">{{ '%g' % b.bobot }}</td><td class="angka">{{ b.n }}</td>
+      <td>{% if b.bermasalah %}<strong class="st st-gagal"><span aria-hidden="true">✕</span> bermasalah</strong>{% else %}<span class="redup">-</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="kecil redup">Dibandingkan dengan skor otomatis batch {{ sampel.batch }}, bukan skor override. Bermasalah berarti MAE lebih dari {{ sampel.ambang_persen }} bobot butir dengan minimal {{ sampel.min_sampel }} nilai buta.</p>
+  {% else %}
+  <p class="kecil redup">Belum ada nilai buta yang bisa dibandingkan dengan skor otomatis batch ini. Nilai laporan sampel di atas untuk mulai mengisi MAE.</p>
+  {% endif %}
+  {% endif %}
+  {% if sampel.petunjuk is not none %}
+  <h3>Kriteria yang paling sering berbeda</h3>
+  {% if sampel.petunjuk.kriteria %}
+  <div class="gulir">
+  <table class="polos">
+    <thead><tr><th>Butir</th><th>Kriteria</th><th class="angka">Berbeda</th><th class="angka">n</th></tr></thead>
+    <tbody>
+    {% for k in sampel.petunjuk.kriteria %}
+      <tr data-kriteria="{{ k.butir }}:{{ k.kriteria }}"><td>{{ k.butir }}</td><td>{{ k.kriteria }}</td>
+      <td class="angka">{{ k.berbeda }}</td><td class="angka">{{ k.n }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="kecil redup">Belum ada centang nilai buta yang berbeda dari keputusan engine.</p>
+  {% endif %}
+  <p class="kecil redup">Berbeda: berapa kali centang asisten tidak sama dengan keputusan engine, dari n nilai buta. Hanya nilai buta dengan versi rubrik saat ini; nilai buta versi lain tetap dipakai untuk MAE.</p>
+
+  <h3>Indikator kasar dari override (bias, hanya petunjuk)</h3>
+  {% if sampel.petunjuk.indikator %}
+  <div class="gulir">
+  <table class="polos">
+    <thead><tr><th>Butir</th><th class="angka">Rerata selisih override</th><th class="angka">n</th></tr></thead>
+    <tbody>
+    {% for b, v in sampel.petunjuk.indikator|dictsort %}
+      <tr data-indikator="{{ b }}"><td>{{ b }}</td><td class="angka">{{ '%.2f' % v.rerata }}</td><td class="angka">{{ v.n }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="kecil redup">Belum ada override skor di batch ini.</p>
+  {% endif %}
+  <p class="kecil redup">Rerata jarak skor override dari skor otomatis saat override dibuat. Hanya butir yang sempat dikoreksi ikut terhitung, jadi angka ini bukan MAE. Override dari nilai buta tidak dihitung.</p>
+  {% endif %}
+  {% else %}
+  <p class="redup">Belum ada batch. Nilai laporan dulu di <a href="/">beranda</a>.</p>
+  {% endif %}
+</section>
+
+<h2>Impor gold set (CSV)</h2>
+<p class="kecil redup">Skor di gold disimpan sebagai nilai buta modul itu. Nilai buta yang sudah diisi di halaman ini tidak ditimpa.</p>
+<form class="kartu form" method="post" action="/kalibrasi" enctype="multipart/form-data" data-form-kalibrasi data-kirim-js>
   {% if galat %}<p class="peringatan galat" role="alert">{{ galat }}</p>{% endif %}
+  <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
   <label>Modul
     <select name="modul" required>
       {% for m, r in rubrics|dictsort %}<option value="{{ m }}"{% if pilihan.modul == m %} selected{% endif %}>Modul {{ m }} - {{ r.judul }}</option>{% endfor %}
     </select>
   </label>
-  <label>Nomor batch <span class="redup">(kosongkan untuk batch terakhir modul ini)</span>
+  <label>Batch pembanding <span class="redup">(kosongkan untuk batch terakhir modul ini)</span>
     <input name="batch" inputmode="numeric" pattern="[0-9]*" value="{{ pilihan.batch or '' }}" autocomplete="off">
   </label>
   <label>Berkas gold (.csv, maksimal 2 MB)
     <input type="file" name="gold" accept=".csv,text/csv" required>
   </label>
-  <p class="kecil redup">Kolom pertama <code>nim</code>, lalu satu kolom per butir (dan boleh kolom <code>total</code>). Pemisah koma atau titik koma, UTF-8.</p>
-  <div class="aksi"><button type="submit" class="tombol tombol-utama">Bandingkan</button></div>
+  <p class="kecil redup">Kolom pertama <code>nim</code>, lalu satu kolom per butir (kolom <code>total</code> dibuang). Pemisah koma atau titik koma, UTF-8.</p>
+  <div class="aksi"><button type="submit" class="tombol tombol-utama">Impor</button></div>
 </form>
 
 {% if hasil %}
 {% set lap = hasil.lap %}
 <section aria-labelledby="h-hasil">
-  <h2 id="h-hasil">Hasil: Batch {{ hasil.batch }}, modul {{ hasil.modul }}</h2>
+  <h2 id="h-hasil">Hasil impor: Batch {{ hasil.batch }}, modul {{ hasil.modul }}</h2>
+  <p>{{ hasil.impor.disimpan }} nilai butir disimpan sebagai nilai buta.</p>
+  {% if hasil.impor.dilewati %}<p>Tidak ditimpa karena sudah dinilai buta: {{ hasil.impor.dilewati|join(', ') }}</p>{% endif %}
+  {% if hasil.impor.total_dibuang %}<p class="peringatan" role="status">Kolom total dibuang. MAE total dihitung dari jumlah skor butir.</p>{% endif %}
   {% if lap.mae_per_butir %}
   <div class="gulir">
   <table class="polos">
@@ -38,26 +143,13 @@
     </tbody>
   </table>
   </div>
-  <p class="kecil redup">Bermasalah berarti MAE lebih dari {{ hasil.ambang_persen }} bobot butir.</p>
+  <p class="kecil redup">Bermasalah berarti MAE lebih dari {{ hasil.ambang_persen }} bobot butir dengan minimal {{ sampel.min_sampel }} nilai buta.</p>
   {% else %}
   <p class="redup">Tidak ada butir yang bisa dibandingkan. Periksa daftar ketidakcocokan di bawah, lalu pastikan NIM dan nama kolom butir di gold sama dengan di batch.</p>
   {% endif %}
   <p><strong>MAE total:</strong> {% if lap.mae_total is none %}tidak tersedia (tidak ada butir yang dibandingkan){% else %}{{ '%.2f' % lap.mae_total }}{% endif %}</p>
 
-  {% if lap.total_gold %}
-  <h3>Total menurut gold</h3>
-  <div class="gulir">
-  <table class="polos">
-    <thead><tr><th>NIM</th><th class="angka">Gold</th><th class="angka">Sistem</th><th class="angka">Selisih</th></tr></thead>
-    <tbody>{% for r in lap.total_gold %}<tr><td>{{ r.nim }}</td><td class="angka">{{ '%g' % r.gold }}</td><td class="angka">{{ '%g' % r.sistem }}</td><td class="angka">{{ '%g' % r.selisih }}</td></tr>{% endfor %}</tbody>
-  </table>
-  </div>
-  {% if lap.mae_total_gold is not none %}<p><strong>MAE total (gold total):</strong> {{ '%.2f' % lap.mae_total_gold }}</p>{% endif %}
-  {% endif %}
-
   {% set ketidakcocokan = [
-    ("Total sistem belum lengkap (tidak dibandingkan)", lap.total_tidak_lengkap),
-    ("NIM gold tidak ada di batch", lap.nim_tidak_ada),
     ("Butir gold tanpa data di batch", lap.butir_tidak_ada),
     ("NIM gold tanpa pasangan skor", lap.nim_tanpa_pasangan),
     ("NIM ganda atau kosong di batch (dikecualikan)", lap.nim_ganda_batch),

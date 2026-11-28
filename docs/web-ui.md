@@ -13,40 +13,21 @@ menilai serve --port 8100
 - Port tetap diatur dari CLI (`--port`). Timeout dan jumlah job bawaan diatur di halaman Pengaturan.
 - Tidak ada aset dari internet: semua pustaka dan font disajikan dari `static/vendor/` sehingga bekerja offline.
 
-## Panduan per halaman
+## Panduan pemakaian
 
-### Batch dan beranda (`/`)
-Daftar batch, status, jumlah perlu dicek, dan masalah lintas batch (padanan `status`). **Batch baru** menerima unggahan PDF/DOCX **atau** path folder di komputer ini (mis. `/Users/saya/classroom/modul1`). Opsi: modul, model, jobs, timeout, paksa modul, mode tenang. Pada batch yang ada: **Lanjutkan** (`--resume`), **Nilai ulang yang menunggu**, **Batalkan**, **Hapus**, dan panel log. Tombol ekspor CSV/XLSX per batch ada di halaman batch.
+Cara memakai setiap halaman, ditulis untuk asisten, ada di halaman **Panduan** di Web UI (`/panduan`, tautan di menu utama). Selain bagian Kalibrasi sementara di bawah, dokumen ini memuat bagian teknis: paritas, model keamanan, pustaka vendor, batas, dan pintasan.
 
-### Tinjau / antrean (`/tinjau`, `/tinjau/{batch}`)
-Satu butir per layar, urut dari yang paling perlu dicek. PDF laporan tampil di samping panel nilai. Pintasan: `Enter` terima skor otomatis (atau simpan override bila kolom skor terisi), `s` lewati, `q` keluar dari antrean. Ketik angka di kolom skor lalu `Enter` untuk override.
+## Kalibrasi (`/kalibrasi`)
 
-### Detail laporan (`/laporan/{id}`)
-Panel PDF (pdf.js) di kiri: zoom, lompat halaman, cari teks. Klik sebuah butir untuk melompat ke halaman jawabannya; klik kutipan bukti untuk menyorotnya di PDF (bila teks tidak cocok persis, hanya melompat ke halaman). Laporan lama tanpa nomor halaman dibuka di halaman 1; nilai ulang untuk mendapat tautan halaman. Riwayat perubahan per butir tersedia dengan tombol **Urungkan**.
+Bagian ini akan dipindah ke `/panduan` setelah kalibrasi buta selesai (rencana `2026-11-19-panduan-web/09`). Sampai saat itu, penjelasannya ada di sini.
 
-### Konsol (laci dan `/konsol`)
-Laci konsol ada di setiap halaman (tombol `` ` ``), halaman penuh `/konsol` memuat riwayat job. Log mengalir langsung (xterm.js). Dari konsol Anda dapat menjalankan perintah resmi dari **daftar putih**: `grade`, `doctor`, `export`, `calibrate`, `rubric-check`, `log`. Argumen divalidasi (pydantic, `extra="forbid"`) dan perintah memanggil fungsi MENILAI langsung, tidak lewat shell. **Tidak ada shell bebas** dengan sengaja: server tanpa login yang menjalankan shell sembarang berarti situs mana pun yang berhasil menembus pemeriksaan origin dapat menjalankan perintah di komputer Anda. Teks laporan tidak pernah ditulis ke log.
+**Sampel kalibrasi**: pilih batch (bawaan batch terbaru), lalu **Pilih sampel** memilih 8 laporan acak berstatus `dinilai`/`sebagian` (semuanya bila kurang dari 8). Pilihan tersimpan per batch. **Ganti laporan ini** menukar satu sampel dengan laporan layak acak lain; tombolnya tidak muncul bila tidak ada pengganti.
 
-### Rubrik (`/rubrik`, `/rubrik/{modul}/ubah`)
-Editor terstruktur dan editor YAML dengan validasi langsung (padanan `rubric check`, validator yang sama: total 100, bobot kriteria 1.0). Bobot kini dapat diubah dari web. Penyimpanan memakai **versi dasar**: bila rubrik berubah sejak editor dimuat (mis. diedit dari CLI atau tab lain), server menjawab **409** dan Anda memuat ulang dulu. Setiap simpan membuat cadangan di `rubrics/.riwayat/modulNN-<cap waktu>.yaml`. Peringatan: menyimpan dari editor menulis ulang YAML, sehingga **komentar YAML hilang** dari berkas utama (versi berkomentar tetap ada di `.riwayat`). Perubahan berlaku untuk batch berikutnya; job yang sedang berjalan memakai rubrik lamanya.
+**Penilaian buta**: kolom *Penilaian buta* di daftar sampel menunjukkan progres (butir dinilai dari total butir rubrik) dan membuka layar penilaian buta laporan itu. PDF ada di kiri; di kanan tiap butir menampilkan soal, centang per kriteria, kolom angka opsional, dan tombol halaman jawaban. Skor, flag, feedback, confidence, dan kemiripan engine tidak ditampilkan. Tanpa angka, skor = bobot butir x jumlah bobot kriteria yang dicentang; angka yang diisi (0 sampai bobot butir) menggantikannya. Nilai buta disimpan per modul, NIM, dan butir; menyimpan ulang menimpa yang lama. Butir yang di engine masih `menunggu` tetap bisa dinilai. Laporan tanpa NIM tidak bisa dinilai buta.
 
-### Kalibrasi (`/kalibrasi`)
-Unggah CSV gold (kolom pertama `nim`, lalu satu kolom per id butir, mis. `t1,t2,s1`; opsional kolom `total`), lihat tabel MAE per butir dan saran ambang. **Terapkan ke rubrik** menyimpan ambang saran lewat jalur simpan rubrik yang sama (dengan cadangan).
+**MAE per butir**: di bawah daftar sampel, nilai buta modul itu dibandingkan dengan `skor_otomatis` laporan di batch terpilih yang NIM-nya sama (tidak pernah dengan `skor_override`, termasuk override dari nilai buta). Butir `menunggu` dilewati. Kolom *n* adalah jumlah nilai buta yang dibandingkan. Butir ditandai **bermasalah** bila MAE lebih dari 20% bobot butir dan n minimal 5; butir dengan n di bawah 5 tidak pernah ditandai. Padanan CLI: `menilai calibrate --modul N [--batch ID]` tanpa `--gold`.
 
-### Sistem (`/sistem`)
-Status `agy`, login, model, PyMuPDF, LibreOffice, dan lokasi data (padanan `doctor`). **Segarkan** menjalankan ulang pemeriksaan.
-
-### Pengaturan (`/pengaturan`)
-Model, jobs, timeout, dan mode tenang bawaan; disimpan di `data/settings.json` dan dipakai sebagai nilai awal form Batch baru. Nilai di luar rentang ditolak. Timeout kosong (bawaan) berarti mengikuti `menilai serve --timeout`; timeout hanya menimpa `serve --timeout` bila diisi.
-
-### Palet perintah (`Ctrl+K` / `Cmd+K`)
-Cari laporan (nama, NIM), butir, dan perintah/halaman dari mana saja. `Panah atas/bawah` memilih, `Enter` membuka, `Esc` atau `Ctrl/Cmd+K` menutup.
-
-### Bandingkan (`/bandingkan/{laporan}/{butir}`)
-Untuk butir bertanda `mirip-tinggi`: buka dua jawaban berdampingan pada halaman yang mirip. Bila laporan lawan punya NIM ganda, dipilih yang paling mirip. Penampil interaktif hanya untuk sisi A; sisi B berupa tautan ke halaman terkait dengan tombol **Tukar sisi**.
-
-### Setujui massal dan urungkan
-Di halaman batch: pilih ambang confidence, **Hitung** untuk pratinjau "N butir akan disetujui", lalu **Setujui**. Server menghitung ulang dan menolak (409) bila jumlahnya berubah sejak pratinjau. Setiap perubahan tercatat di riwayat butir dan dapat diurungkan satu per satu; urungkan tidak menyetujui skor otomatis yang baru.
+**Impor gold set**: unggah CSV gold (kolom pertama `nim`, lalu satu kolom per id butir, mis. `t1,t2,s1`) untuk menyimpan skornya sebagai nilai buta modul itu (`sumber` `impor-csv`, tanpa centang kriteria). Skor harus 0 sampai bobot butir; bila ada yang di luar itu, tidak ada yang disimpan. Nilai buta yang sudah diisi di layar penilaian buta tidak ditimpa. Kolom `total` dibuang dengan peringatan; MAE total dihitung dari jumlah skor butir. Setelah impor, halaman menampilkan MAE per butir dari DB untuk batch pembanding dan saran ambang. `menilai calibrate --gold` tetap hanya membandingkan tanpa menyimpan. **Terapkan ke rubrik** menyimpan ambang saran lewat jalur simpan rubrik yang sama (dengan cadangan).
 
 ## Paritas CLI dan web
 
@@ -68,7 +49,8 @@ Registri ini ada di `src/menilai/paritas.py`; `tests/test_paritas.py` gagal bila
 
 - **Host allowlist**: header `Host` harus loopback (`127.0.0.1`, `localhost`, `[::1]`); menangkis DNS rebinding.
 - **Cek origin**: permintaan `POST` lintas situs (`Sec-Fetch-Site: cross-site`, atau `Origin` yang tidak sama dengan `Host`) ditolak.
-- **Header `X-Menilai: 1`**: wajib pada rute yang memulai job (`POST /batch`, aksi konsol `/api/konsol/jalankan` dan batalnya), mengubah rubrik atau pengaturan (`POST /rubrik/baru`, `/rubrik/{modul}`, `/kalibrasi/terapkan`, `/pengaturan`), atau aksi massal/lintas batch (setujui massal, urungkan butir, `/sistem/segarkan`, dan Lanjutkan/Nilai ulang/Batalkan/Hapus batch). Form lintas situs tidak dapat memasangnya; JS halaman memasangnya lewat `Menilai.kirim`. Rute tinjau, simpan/reset override per butir, dan unggah kalibrasi (`POST /kalibrasi`, hanya membandingkan) tidak memakai header ini; itu dilindungi oleh host allowlist dan cek origin saja.
+- **Header `X-Menilai: 1`**: wajib pada rute yang memulai job (`POST /batch`, aksi konsol `/api/konsol/jalankan` dan batalnya), mengubah rubrik atau pengaturan (`POST /rubrik/baru`, `/rubrik/{modul}`, `/kalibrasi/terapkan`, `/pengaturan`), memilih atau mengganti sampel kalibrasi (`/kalibrasi/batch/{id}/sampel`, `.../sampel/{laporan}/ganti`), menyimpan nilai buta (`.../sampel/{laporan}/butir/{butir}`) atau mengimpor gold (`POST /kalibrasi`), atau aksi massal/lintas batch (setujui massal, urungkan butir, `/sistem/segarkan`, dan Lanjutkan/Nilai ulang/Batalkan/Hapus batch). Form lintas situs tidak dapat memasangnya; JS halaman memasangnya lewat `Menilai.kirim`. Rute tinjau serta simpan/reset override per butir tidak memakai header ini; itu dilindungi oleh host allowlist dan cek origin saja.
+- **Konsol tanpa shell**: konsol hanya menjalankan perintah daftar putih (`grade`, `doctor`, `export`, `calibrate`, `rubric-check`, `log`) dengan argumen yang divalidasi pydantic (`extra="forbid"`), dan memanggil fungsi MENILAI langsung, tidak lewat shell. Shell bebas sengaja tidak ada: server tanpa login yang menjalankan shell sembarang berarti situs mana pun yang berhasil menembus pemeriksaan origin dapat menjalankan perintah di komputer Anda. Teks laporan tidak pernah ditulis ke log.
 - **Folder lokal**: path harus absolut (atau `~`), `..` dinormalisasi lebih dulu, folder harus ada, bukan symlink, dan berkas di dalamnya yang symlink harus menunjuk ke dalam folder itu.
 - **`/dokumen/{id}.pdf`**: hanya berkas `.pdf` yang setelah `resolve()` berada di bawah folder batch atau folder kerja. Gambar bukti (`/gambar/...`) juga dibatasi ke folder kerja.
 - **Tanpa aset eksternal**: tes memastikan template tidak memuat skrip, gaya, atau font dari luar.

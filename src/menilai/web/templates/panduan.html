@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% set aktif = "panduan" %}
+{% block title %}Panduan{% endblock %}
+{% block isi %}
+<article class="panduan">
+<h1>Panduan</h1>
+<p class="redup">Alur kerja asisten dari unggah laporan sampai ekspor nilai, lalu penjelasan setiap halaman.</p>
+
+<h2 id="alur">Alur kerja</h2>
+<ol>
+  <li>Buka <a href="/sistem">Sistem</a>. Pastikan <code>agy</code> terpasang dan sudah login.</li>
+  <li>Di <a href="/">Batch</a>, buat batch baru dari folder laporan atau unggahan PDF/DOCX.</li>
+  <li>Tunggu penilaian selesai. Jalannya penilaian terlihat di panel log batch dan di konsol.</li>
+  <li>Buka <a href="/tinjau">Tinjau</a> dan putuskan setiap butir yang perlu dicek.</li>
+  <li>Di halaman batch, periksa laporan yang totalnya kosong, lalu ekspor CSV atau XLSX.</li>
+</ol>
+<p>Engine hanya membuat draft nilai. Nilai yang diekspor adalah skor akhir: override Anda bila ada, selain itu skor otomatis.</p>
+
+<h2 id="beranda">Beranda dan batch baru (<code>/</code>)</h2>
+<p>Beranda menampilkan semua batch beserta statusnya, jumlah butir perlu dicek, dan masalah lintas batch.</p>
+<p>Untuk membuat batch baru, unggah berkas PDF/DOCX atau isi path folder di komputer ini, misalnya <code>/Users/saya/classroom/modul1</code>. Pilih modul dan model. Di <b>Opsi lanjutan</b> ada <b>Paralel (jobs)</b> dan <b>Batas waktu per butir</b>. Centang <b>Paksa modul</b> bila laporan tetap harus dinilai dengan rubrik modul ini walau sampulnya menyebut modul lain. Centang <b>Tenang</b> bila log tidak perlu ditulis ke terminal server.</p>
+<p>Pada batch yang sudah ada:</p>
+<ul>
+  <li><b>Lanjutkan</b> meneruskan penilaian yang terhenti.</li>
+  <li><b>Nilai ulang yang menunggu</b> menilai lagi butir yang belum punya skor, misalnya karena <code>agy</code> gagal.</li>
+  <li><b>Batalkan</b> menghentikan penilaian yang sedang berjalan.</li>
+  <li><b>Hapus batch</b> membuang batch. Anda perlu mengetik HAPUS untuk memastikan.</li>
+</ul>
+<p>Jangan pakai Hapus atau Lanjutkan pada batch yang sedang dinilai lewat <code>menilai grade</code> di terminal. Web tidak melihat proses itu, jadi Hapus bisa merusak data dan Lanjutkan bisa menilai butir yang sama dua kali.</p>
+
+<h2 id="tinjau">Tinjau (<code>/tinjau</code>)</h2>
+<p>Tinjau menampilkan satu butir per layar, dimulai dari yang paling perlu dicek. PDF laporan ada di samping panel nilai.</p>
+<ul>
+  <li><kbd>Enter</kbd> menerima skor otomatis.</li>
+  <li>Ketik angka di kolom skor lalu tekan <kbd>Enter</kbd> untuk menyimpan override.</li>
+  <li><kbd>s</kbd> melewati butir ini.</li>
+  <li><kbd>q</kbd> keluar dari antrean.</li>
+</ul>
+
+<h2 id="detail-laporan">Detail laporan (<code>/laporan/{id}</code>)</h2>
+<p>PDF laporan ada di kiri. Anda bisa memperbesar, lompat ke halaman tertentu, dan mencari teks. Klik sebuah butir untuk melompat ke halaman jawabannya. Klik kutipan bukti untuk menyorotnya di PDF. Bila teks kutipan tidak cocok persis, penampil hanya melompat ke halamannya.</p>
+<p>Laporan lama tanpa nomor halaman dibuka di halaman 1. Nilai ulang laporan itu supaya tautan halamannya muncul.</p>
+<p>Setiap butir punya riwayat perubahan. Tombol <b>Urungkan</b> mengembalikan satu perubahan. Pindah butir dengan <kbd>j</kbd> dan <kbd>k</kbd>, pindah ke laporan berikutnya dengan <kbd>n</kbd>.</p>
+
+<h2 id="tabel-ekspor">Tabel batch dan ekspor (<code>/batch/{id}</code>)</h2>
+<p>Halaman batch berisi semua laporan dalam batch itu dan tombol ekspor CSV dan XLSX.</p>
+<p>Kolom total hanya terisi bila laporan lengkap. Total laporan kosong bila ada butir yang belum punya skor, atau butir berflag tidak terpetakan atau segmentasi agy yang belum Anda tinjau. Jumlah sementaranya masuk ke kolom <code>total_sementara</code>. Isi skor atau setujui butir itu bila Anda butuh total lengkap. Laporan yang gagal dibaca juga tidak punya total.</p>
+<p><b>Setujui massal</b> menyetujui banyak butir sekaligus:</p>
+<ol>
+  <li>Pilih ambang confidence.</li>
+  <li>Tekan <b>Hitung</b> untuk melihat berapa butir yang akan disetujui.</li>
+  <li>Tekan <b>Setujui</b>.</li>
+</ol>
+<p>Butir berflag mirip-tinggi, placeholder, konflik-heuristik, tidak terpetakan, tanpa screenshot, agy gagal, segmentasi agy, atau kalibrasi buruk tidak ikut dan tetap ada di antrean Tinjau. Setujui massal tidak bisa dipakai selama batch masih dinilai. Bila jumlah butir berubah sejak Anda menekan Hitung, server menolak dan Anda perlu menghitung ulang. Setiap persetujuan tercatat di riwayat butir dan bisa diurungkan satu per satu. Mengurungkan tidak ikut menyetujui skor otomatis yang baru.</p>
+
+<h2 id="rubrik">Rubrik (<code>/rubrik</code>)</h2>
+<p>Rubrik bisa diubah lewat editor terstruktur atau editor YAML. Validasi berjalan saat Anda mengetik: total bobot harus 100, bobot butir dalam satu bagian harus berjumlah sama dengan bobot bagian, dan bobot kriteria dalam satu butir harus berjumlah 1.</p>
+<p>Bila rubrik berubah sejak editor dibuka, misalnya dari CLI atau tab lain, penyimpanan ditolak. Muat ulang halaman lalu ulangi perubahan Anda.</p>
+<p>Setiap simpan membuat cadangan di <code>rubrics/.riwayat/</code>. Menyimpan dari editor menghapus komentar YAML di berkas utama; versi berkomentar tetap ada di cadangan. Perubahan berlaku untuk batch berikutnya. Penilaian yang sedang berjalan tetap memakai rubrik lama.</p>
+
+<h2 id="sistem">Sistem (<code>/sistem</code>)</h2>
+<p>Sistem memeriksa yang dibutuhkan untuk menilai: <code>agy</code> dan login-nya, daftar model, PyMuPDF, LibreOffice, dan lokasi data. Buka halaman ini dulu bila penilaian gagal dimulai.</p>
+
+<h2 id="pengaturan">Pengaturan (<code>/pengaturan</code>)</h2>
+<p>Pengaturan menyimpan model, jobs, timeout, dan mode tenang bawaan. Nilai ini menjadi isian awal form batch baru. Nilai di luar rentang ditolak. Biarkan timeout kosong untuk mengikuti timeout dari <code>menilai serve</code>.</p>
+
+<h2 id="konsol">Konsol (laci dan <code>/konsol</code>)</h2>
+<p>Laci konsol bisa dibuka dari setiap halaman dengan tombol <kbd>`</kbd>. Halaman <code>/konsol</code> juga memuat riwayat job. Log tampil langsung saat perintah berjalan.</p>
+<p>Konsol hanya menjalankan perintah MENILAI yang terdaftar: <code>grade</code>, <code>doctor</code>, <code>export</code>, <code>calibrate</code>, <code>rubric-check</code>, dan <code>log</code>. Perintah shell lain tidak bisa dijalankan dari sini.</p>
+
+<h2 id="bandingkan">Bandingkan (<code>/bandingkan/{laporan}/{butir}</code>)</h2>
+<p>Untuk butir berflag <code>mirip-tinggi</code>. Dua jawaban yang mirip tampil berdampingan pada halaman yang mirip. Bila NIM laporan lawan muncul lebih dari sekali, yang dipilih adalah yang paling mirip. Penampil PDF hanya ada di sisi A; sisi B berupa tautan ke halaman terkait. Tekan <b>Tukar sisi</b> untuk membalik. Flag ini tidak mengubah skor; Anda yang memutuskan apakah jawabannya salinan.</p>
+
+<h2 id="palet">Palet perintah</h2>
+<p>Tekan <kbd>Ctrl K</kbd> atau <kbd>Cmd K</kbd> dari halaman mana saja untuk mencari laporan (nama atau NIM), butir, atau perintah. Pilih dengan panah atas dan bawah, buka dengan <kbd>Enter</kbd>, tutup dengan <kbd>Esc</kbd>.</p>
+</article>
+{% endblock %}

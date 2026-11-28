@@ -696,7 +696,7 @@ def test_cli_grade_meneruskan_timeout_ke_agy(tmp_path, r2dir, monkeypatch):
     assert dibuat["timeout"] == 420
 
 
-def test_cli_grade_timeout_bawaan_300(tmp_path, r2dir, monkeypatch):
+def test_cli_grade_timeout_bawaan_600(tmp_path, r2dir, monkeypatch):
     dibuat = {}
 
     class _Rekam(_AgyPalsu):
@@ -710,4 +710,4 @@ def test_cli_grade_timeout_bawaan_300(tmp_path, r2dir, monkeypatch):
     _pdf_cli(inp / "255150301111001_a.pdf", 2)
     runner.invoke(cli.app, ["grade", str(inp), "--modul", "2",
                             "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
-    assert dibuat["timeout"] == 300
+    assert dibuat["timeout"] == 600

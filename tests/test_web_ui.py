@@ -682,3 +682,18 @@ def test_css_ruang_tinjau_dan_coretan_margin():
     for sel in (".tinjau", ".panel-pdf", ".pembagi", ".coretan", ".textLayer", ".sorot"):
         assert sel in css, sel
     assert re.search(r"\.pembagi:focus-visible", css)
+
+
+ANCHOR_PANDUAN = ("beranda", "tinjau", "detail-laporan", "tabel-ekspor", "rubrik", "sistem",
+                  "pengaturan", "konsol", "bandingkan")
+
+
+def test_panduan_ada_di_menu_dan_memuat_bagian_per_halaman(client):
+    assert 'href="/panduan"' in client.get("/").text
+    r = client.get("/panduan")
+    assert r.status_code == 200
+    terkini = re.findall(r'<a [^>]*aria-current="page"[^>]*>([^<]+)</a>', r.text)
+    assert terkini == ["Panduan"]
+    for kunci in ANCHOR_PANDUAN:
+        assert re.search(rf'<h2 [^>]*id="{kunci}"', r.text), kunci
+    assert 'id="kalibrasi"' not in r.text  # ditulis bersama kalibrasi buta (tiket 09)

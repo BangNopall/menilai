@@ -43,7 +43,7 @@ def test_ringkas_status_menghitung_perlu_dicek(store):
         lid = store.simpan_laporan(bid, f[0], "N", f, "dinilai")
         store.simpan_butir(lid, "t1", 1.0, 10, 0.9, "", [], [],
                            "perlu_dicek" if f == "a.pdf" else "otomatis", [], 0)
-    hasil = ringkas_status(store)
+    hasil = ringkas_status(store, {})
     assert len(hasil) == 1
     assert hasil[0]["n_laporan"] == 2
     assert hasil[0]["n_perlu"] == 1

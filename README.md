@@ -9,6 +9,39 @@ nilai sebelum dipakai. Sistem ini tidak mengunggah nilai ke Classroom.
 
 Antarmuka: CLI (`menilai ...`) dan Web UI lokal (`menilai serve`, hanya `127.0.0.1`).
 
+## Yang baru: log `agy` dan tampilan Web UI
+
+Dua perubahan besar terakhir, dalam bahasa sederhana:
+
+**1. Log proses `agy` (untuk memantau dan mencari penyebab error).**
+- Saat `menilai grade` berjalan, terminal langsung menampilkan apa yang sedang terjadi:
+  berkas dibaca, `agy` dipanggil, hasil tiap butir, retry, dan error. Panggilan `agy` yang
+  lambat menampilkan "masih menunggu agy ..." tiap 15 detik, jadi proses yang lama tidak
+  terlihat seperti macet. Matikan dengan `--tenang`; tambah detail dengan `-v`.
+- Semua kejadian juga disimpan ke berkas di `data/log/`. Isi laporan mahasiswa dan jawaban
+  model tidak ikut disimpan.
+- Di akhir ada ringkasan: jumlah panggilan `agy`, cache hit, retry, error, token, dan
+  durasi. Satu butir yang gagal dihitung sebagai satu error.
+- Dari terminal lain, `menilai log --follow -v` mengikuti proses yang sedang berjalan, dan
+  `menilai log --errors -v` hanya menampilkan error lengkap dengan pesan dari `agy`.
+- Halaman batch di Web UI punya panel log dengan ringkasan dan error terakhir. Batch dari
+  `menilai grade` juga tampil di panel ini.
+
+**2. Tampilan Web UI yang lebih mudah dipakai.**
+- Halaman Batch: model dipilih dari daftar yang diambil dari `agy`, berkas bisa diseret ke
+  area unggah, dan daftar berkas terpilih bisa dihapus satuan sebelum dikirim. Galat tampil
+  di dalam form.
+- Halaman batch: ada strip ringkasan (jumlah laporan, perlu dicek, bermasalah, error
+  `agy`), kotak pencarian, kolom NIM dan nama yang tetap terlihat saat menggulir, dan panel
+  log.
+- Halaman detail laporan: pintasan keyboard `j`/`k`/`n`, tautan "Butir perlu dicek
+  berikutnya", bilah aksi di bawah, dan penjelasan singkat untuk setiap flag.
+- Status tidak hanya dibedakan lewat warna (ada simbol dan teks), ada mode gelap, dan tidak
+  ada aset dari internet.
+
+Detailnya ada di bagian [Alur Web UI](#alur-web-ui) dan
+[Log dan troubleshooting](#log-dan-troubleshooting) di bawah.
+
 ## Kebutuhan
 
 - Python 3.12 atau lebih baru.
@@ -49,6 +82,13 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
      ke `agy`; bila model ditolak atau belum login, proses berhenti dengan pesan lengkap dan
      tidak ada batch yang dibuat. `-high` lebih lambat dan lebih boros kuota daripada
      `-medium`/`-low`.
+   - **Batas waktu.** `--timeout` (bawaan 600 detik) membatasi lama `agy` menilai satu butir.
+     Model "berpikir" seperti `gemini-3.8-flash-high` kadang butuh lebih dari 3 menit pada
+     soal bergambar; bila terpotong, `agy` membalas kosong. Program mengenali ini sebagai
+     *waktu habis* (bukan "respons kosong"), mengulang **satu kali** dengan batas 1,5× lebih
+     panjang (maksimal 900 detik), dan bila tetap gagal butir berstatus `menunggu` dengan pesan
+     "agy melewati batas waktu ...". Untuk batch besar pakai `gemini-3.8-flash-medium` atau
+     `-low` dan `--jobs 2` sampai `3`; lalu lanjutkan butir yang menunggu dengan `--batch ID`.
    - `--resume` melanjutkan batch terakhir modul itu. Butir yang sudah selesai tidak
      dinilai ulang, dan butir `menunggu` (misalnya karena kuota `agy` habis) dicoba lagi.
    - `--batch ID` melanjutkan batch tertentu dan otomatis berarti `--resume`. `FOLDER` boleh
@@ -83,6 +123,10 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
    menilai calibrate --gold gold.csv --modul N [--batch ID]
    ```
    Hasilnya MAE per butir dan total, butir bermasalah, serta saran ambang confidence.
+   Tanpa `--gold`, `calibrate` membandingkan nilai buta yang diisi di halaman Kalibrasi
+   web dengan skor otomatis batch; butir bermasalah butuh minimal 5 nilai buta.
+   `gold.csv` lama bisa diimpor sekali menjadi nilai buta lewat form impor di halaman
+   Kalibrasi (nilai buta yang sudah diisi tidak ditimpa, kolom `total` dibuang).
    Format `gold.csv` (UTF-8): kolom pertama `nim`, lalu satu kolom per id butir rubrik.
    Sel kosong berarti butir itu tidak dibandingkan.
    ```csv
