@@ -26,7 +26,8 @@ STATUS_PERLU_DICEK = ("perlu_dicek", "menunggu")
 FITUR_AKTIF: dict[str, bool] = {"tinjau": True, "kalibrasi": True, "sistem": True, "pengaturan": True}
 
 # Penjelasan berbahasa biasa untuk flag yang dikeluarkan pipeline (merger.gabung dan
-# Store.simpan_laporan untuk nim-ganda). Flag lain tampil apa adanya tanpa penjelasan.
+# Store.simpan_laporan untuk nim-ganda) serta kalibrasi-buruk yang dihitung saat dibaca.
+# Flag lain tampil apa adanya tanpa penjelasan.
 PENJELASAN_FLAG: dict[str, str] = {
     "tidak-terpetakan": "Jawaban untuk butir ini tidak ditemukan di laporan, jadi skornya 0 sampai diperiksa.",
     "mirip-tinggi": "Jawaban sangat mirip dengan laporan lain di batch ini. Skor tidak diubah; periksa kemungkinan salinan.",
@@ -37,6 +38,8 @@ PENJELASAN_FLAG: dict[str, str] = {
     "segmentasi-agy": "Judul soal tidak terbaca, jadi potongan jawaban ini ditentukan agy. Pastikan potongannya benar.",
     "agy-gagal": "Penilai otomatis gagal menilai butir ini. Isi skor sendiri atau nilai ulang batch.",
     "nim-ganda": "NIM yang sama muncul di lebih dari satu laporan di batch ini.",
+    "kalibrasi-buruk": "Di batch ini skor otomatis butir ini rata-rata meleset lebih dari 20% bobot dari nilai buta "
+                       "asisten. Skor tidak diubah; periksa sendiri sebelum menyetujui.",
 }
 
 

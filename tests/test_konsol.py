@@ -393,3 +393,16 @@ def test_stream_job_hidup_tetap_mengalir(tmp_path, rubrics):
     t.join(8)
     assert hasil["s"] == {"status": "selesai", "job_id": jid}
     assert jm.aktif(jid) is False
+
+
+def test_calibrate_tanpa_gold_membaca_nilai_buta_db(env, rubrics):
+    st = env["st"]
+    t = rubrics[2].semua_butir()[0]
+    bid = st.buat_batch(2, "m")
+    lid = st.simpan_laporan(bid, "100", "N", "a.pdf", "dinilai")
+    st.simpan_butir(lid, t.id, None, 0.0, 0.9, "f", [], [], "dinilai", [], 0)
+    st.simpan_nilai_buta(2, "100", t.id, t.bobot, [], None, "buta")
+    jid = _jalankan(env, "calibrate", {"modul": 2}).json()["job_id"]
+    data, selesai = _stream(env, jid)
+    assert selesai["status"] == "selesai"
+    assert any(f"{t.id}: MAE {t.bobot:.2f}" in str(d) for d in data)

@@ -40,9 +40,9 @@ def _gold(ids, selisih=0.0, total=None):
     return out.getvalue().encode()
 
 
-def _kirim(c, isi, nama="gold.csv", modul=2, batch=""):
+def _kirim(c, isi, nama="gold.csv", modul=2, batch="", headers={"X-Menilai": "1"}):
     return c.post("/kalibrasi", data={"modul": str(modul), "batch": batch},
-                  files={"gold": (nama, isi, "text/csv")})
+                  files={"gold": (nama, isi, "text/csv")}, headers=headers)
 
 
 def test_halaman_kalibrasi_form_dan_menu_aktif(tmp_path):
@@ -64,14 +64,6 @@ def test_kalibrasi_unggah_gold_menampilkan_mae(tmp_path):
     assert "1.00" in r.text
     assert f"Batch {bid}" in r.text
     assert "saran ambang" in r.text.lower()
-
-
-def test_kalibrasi_menampilkan_perbandingan_total_gold(tmp_path):
-    c, st, rub, ids, bid = _buat(tmp_path)
-    r = _kirim(c, _gold(ids, total=50))
-    assert r.status_code == 200
-    assert "MAE total (gold total)" in r.text
-    assert "111" in r.text
 
 
 def test_kalibrasi_tanpa_batch_untuk_modul_pesan_jelas(tmp_path):
@@ -97,7 +89,7 @@ def test_kalibrasi_hanya_csv_dan_batas_ukuran(tmp_path):
     assert r.status_code == 400 and ".csv" in r.text
     r = _kirim(c, b"a" * (2 * 1024 * 1024 + 1))
     assert r.status_code == 400 and "2 MB" in r.text
-    r = c.post("/kalibrasi", data={"modul": "2"})
+    r = c.post("/kalibrasi", data={"modul": "2"}, headers={"X-Menilai": "1"})
     assert r.status_code == 400
 
 
@@ -117,7 +109,13 @@ def test_kalibrasi_tidak_meninggalkan_berkas_sementara(tmp_path):
 
 def test_butir_bermasalah_ditandai_dengan_teks_bukan_hanya_warna(tmp_path):
     c, st, rub, ids, bid = _buat(tmp_path)
-    r = _kirim(c, _gold(ids, selisih=50.0))
+    for nim in ("444", "555"):  # bermasalah butuh minimal 5 nilai buta per butir
+        lid = st.simpan_laporan(bid, nim, f"N{nim}", f"{nim}.pdf", "dinilai")
+        for b in ids:
+            st.simpan_butir(lid, b, None, 4.0, 0.9, "f", [], [], "dinilai", [], 0)
+    isi = _gold(ids, selisih=-4.0) + b"".join(f"{n},{','.join(['0'] * len(ids))}\n".encode()
+                                             for n in ("444", "555"))
+    r = _kirim(c, isi)
     assert r.status_code == 200
     assert "bermasalah" in r.text and "✕" in r.text
     # tanpa folder rubrik (app tes ini) tombol tetap nonaktif dengan alasan tertulis (Task 17)
@@ -135,7 +133,7 @@ def test_nomor_batch_sangat_besar_400_di_form_bukan_500(tmp_path):
 def test_content_length_melebihi_batas_ditolak_413_sebelum_body_dibaca(tmp_path):
     c, st, rub, ids, bid = _buat(tmp_path)
     r = c.post("/kalibrasi", content=b"x", headers={"content-length": str(5 * 1024 * 1024),
-               "content-type": "multipart/form-data; boundary=abc"})
+               "content-type": "multipart/form-data; boundary=abc", "X-Menilai": "1"})
     assert r.status_code == 413
     assert "2 MB" in r.text and 'name="gold"' in r.text
 
@@ -146,3 +144,38 @@ def test_gold_tepat_di_batas_masih_diterima(tmp_path):
     isi += b"\n" * (2 * 1024 * 1024 - len(isi))
     assert len(isi) == 2 * 1024 * 1024
     assert _kirim(c, isi).status_code == 200
+
+
+def test_impor_gold_menyimpan_nilai_buta_dan_memperingatkan_total(tmp_path):
+    c, st, rub, ids, bid = _buat(tmp_path)
+    st.simpan_nilai_buta(2, "111", ids[0], 9.0, [], None, "buta")
+    r = _kirim(c, _gold(ids, selisih=1.0, total=50))
+    assert r.status_code == 200
+    assert "Kolom total dibuang" in r.text
+    assert st.nilai_buta(2, "111")[ids[0]]["sumber"] == "buta"
+    assert {r["sumber"] for r in st.nilai_buta(2, "222").values()} == {"impor-csv"}
+    assert len(st.nilai_buta(2, "222")) == len(ids)
+    assert f'data-mae="{ids[1]}"' in c.get(f"/kalibrasi?batch={bid}").text
+
+
+def test_impor_gold_wajib_header_dan_origin_sendiri(tmp_path):
+    c, st, rub, ids, bid = _buat(tmp_path)
+    assert _kirim(c, _gold(ids), headers={}).status_code == 403
+    assert _kirim(c, _gold(ids), headers={"X-Menilai": "1", "Origin": "http://jahat.example"}).status_code == 403
+    assert st.nilai_buta(2, "111") == {}
+
+
+def test_halaman_kalibrasi_selisih_kriteria_dan_indikator_kasar(tmp_path):
+    c, st, rub, ids, bid = _buat(tmp_path)
+    butir = rub[2].semua_butir()[0]
+    lid = st.laporan_batch(bid)[0]["id"]
+    st.simpan_butir(lid, butir.id, None, 4.0, 0.9, "f", [], [], "dinilai",
+                    [{"id": k.id, "terpenuhi": True, "catatan": ""} for k in butir.kriteria], 0)
+    st.simpan_nilai_buta(2, "111", butir.id, 0, [{"id": k.id, "terpenuhi": False} for k in butir.kriteria],
+                         rub[2].versi(), "buta")
+    st.set_override(lid, ids[1], 1.5, None, True)
+    r = c.get(f"/kalibrasi?batch={bid}")
+    assert r.status_code == 200
+    assert f'data-kriteria="{butir.id}:{butir.kriteria[0].id}"' in r.text
+    assert "bias, hanya petunjuk" in r.text
+    assert f'data-indikator="{ids[1]}"' in r.text and "2.50" in r.text

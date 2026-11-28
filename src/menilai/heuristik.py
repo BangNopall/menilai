@@ -55,7 +55,7 @@ def hitung_sinyal(jawaban: JawabanButir, butir: Butir) -> Sinyal:
     hit = [k for k in butir.keyword if _norm(k) and _norm(k) in norm]
     return Sinyal(
         n_gambar=len(jawaban.gambar),
-        placeholder=hanya_placeholder(jawaban.teks),
+        placeholder=hanya_placeholder(jawaban.teks) and not jawaban.gambar,  # screenshot saja = jawaban
         panjang_kata=len(norm.split()),
         keyword_hit=hit,
     )

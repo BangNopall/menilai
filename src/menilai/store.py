@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from collections.abc import Collection
 from pathlib import Path
 
 _SKEMA = """
@@ -72,6 +73,24 @@ CREATE TABLE IF NOT EXISTS override_log (
     disetujui_lama INTEGER,
     skor_otomatis_lama REAL
 );
+CREATE TABLE IF NOT EXISTS sampel_kalibrasi (
+    batch_id INTEGER NOT NULL REFERENCES batch(id),
+    laporan_id INTEGER NOT NULL REFERENCES laporan(id),
+    urutan INTEGER NOT NULL,
+    PRIMARY KEY (batch_id, laporan_id)
+);
+CREATE TABLE IF NOT EXISTS nilai_buta (
+    modul INTEGER NOT NULL,
+    nim TEXT NOT NULL,
+    butir_id TEXT NOT NULL,
+    skor REAL NOT NULL,
+    kriteria TEXT NOT NULL,
+    rubrik_versi TEXT,
+    sumber TEXT NOT NULL,
+    waktu TEXT NOT NULL,
+    laporan_id INTEGER,
+    PRIMARY KEY (modul, nim, butir_id)
+);
 """
 
 _JSON = ("bukti", "flag", "kriteria")
@@ -84,6 +103,9 @@ _CATATAN_URUNGKAN = "urungkan"
 # TIDAK dikecualikan: ambang pilihan asisten yang menentukannya.
 FLAG_TAK_AMAN_MASSAL = frozenset({"mirip-tinggi", "placeholder", "konflik-heuristik", "tidak-terpetakan",
                                   "tanpa-screenshot", "agy-gagal", "segmentasi-agy"})
+# Dihitung saat dibaca dari MAE nilai buta (kalibrasi.butir_kalibrasi_buruk), tidak pernah ditulis ke kolom flag.
+FLAG_KALIBRASI_BURUK = "kalibrasi-buruk"
+CATATAN_NILAI_BUTA = "nilai-buta"  # override_log: override yang berasal dari nilai buta lengkap
 
 
 def _now() -> str:
@@ -141,6 +163,9 @@ class Store:
                 c.execute("ALTER TABLE override_log ADD COLUMN disetujui_lama INTEGER")
             if "skor_otomatis_lama" not in ada:  # skor otomatis saat entri dibuat (anti-setujui skor yang belum ditinjau)
                 c.execute("ALTER TABLE override_log ADD COLUMN skor_otomatis_lama REAL")
+            ada = {r["name"] for r in c.execute("PRAGMA table_info(nilai_buta)").fetchall()}
+            if "laporan_id" not in ada:  # laporan sampel tempat nilai buta diberikan; kosong = impor/lama
+                c.execute("ALTER TABLE nilai_buta ADD COLUMN laporan_id INTEGER")
 
     @contextmanager
     def _tx(self):
@@ -197,6 +222,7 @@ class Store:
             sub = "SELECT id FROM laporan WHERE batch_id=?"
             for tabel in ("override_log", "jawaban", "butir_nilai"):
                 c.execute(f"DELETE FROM {tabel} WHERE laporan_id IN ({sub})", (batch_id,))
+            c.execute("DELETE FROM sampel_kalibrasi WHERE batch_id=?", (batch_id,))
             c.execute("DELETE FROM laporan WHERE batch_id=?", (batch_id,))
             c.execute("DELETE FROM batch WHERE id=?", (batch_id,))
             lain = [r["folder"] for r in c.execute("SELECT folder FROM batch WHERE folder IS NOT NULL")]
@@ -333,23 +359,28 @@ class Store:
             (isi, isi, isi, awal, max(0, int(batas))))
 
     def set_override(self, laporan_id: int, butir_id: str, skor: float | None,
-                     feedback: str | None, disetujui: bool) -> None:
-        """skor/feedback None = tidak diubah. skor_otomatis tidak pernah disentuh."""
+                     feedback: str | None, disetujui: bool, catatan: str | None = None) -> None:
+        """skor/feedback None = tidak diubah. skor_otomatis tidak pernah disentuh. ``catatan`` masuk override_log."""
         with self._tx() as c:
-            r = c.execute("SELECT skor_override, feedback_override, disetujui, skor_otomatis FROM butir_nilai "
-                          "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
-            if r is None:
-                raise KeyError((laporan_id, butir_id))
-            baru_s = r["skor_override"] if skor is None else skor
-            baru_f = r["feedback_override"] if feedback is None else feedback
-            c.execute("UPDATE butir_nilai SET skor_override=?, feedback_override=?, disetujui=? "
-                      "WHERE laporan_id=? AND butir_id=?",
-                      (baru_s, baru_f, int(disetujui), laporan_id, butir_id))
-            c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
-                      "feedback_baru, disetujui, waktu, disetujui_lama, skor_otomatis_lama) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                      (laporan_id, butir_id, r["skor_override"], baru_s, r["feedback_override"],
-                       baru_f, int(disetujui), _now(), r["disetujui"], r["skor_otomatis"]))
+            self._tulis_override(c, laporan_id, butir_id, skor, feedback, disetujui, catatan)
+
+    @staticmethod
+    def _tulis_override(c, laporan_id: int, butir_id: str, skor: float | None, feedback: str | None,
+                        disetujui: bool, catatan: str | None) -> None:
+        r = c.execute("SELECT skor_override, feedback_override, disetujui, skor_otomatis FROM butir_nilai "
+                      "WHERE laporan_id=? AND butir_id=?", (laporan_id, butir_id)).fetchone()
+        if r is None:
+            raise KeyError((laporan_id, butir_id))
+        baru_s = r["skor_override"] if skor is None else skor
+        baru_f = r["feedback_override"] if feedback is None else feedback
+        c.execute("UPDATE butir_nilai SET skor_override=?, feedback_override=?, disetujui=? "
+                  "WHERE laporan_id=? AND butir_id=?",
+                  (baru_s, baru_f, int(disetujui), laporan_id, butir_id))
+        c.execute("INSERT INTO override_log(laporan_id, butir_id, skor_lama, skor_baru, feedback_lama, "
+                  "feedback_baru, disetujui, waktu, catatan, disetujui_lama, skor_otomatis_lama) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  (laporan_id, butir_id, r["skor_override"], baru_s, r["feedback_override"],
+                   baru_f, int(disetujui), _now(), catatan, r["disetujui"], r["skor_otomatis"]))
 
     def hapus_override(self, laporan_id: int, butir_id: str) -> None:
         """Kembalikan butir ke nilai otomatis: hapus override skor/feedback dan persetujuan."""
@@ -367,11 +398,11 @@ class Store:
                        None, 0, _now(), r["disetujui"], r["skor_otomatis"]))
 
     def setujui_massal(self, batch_id: int, ambang: float, laporan_id: int | None = None,
-                       hanya_hitung: bool = False) -> int:
+                       hanya_hitung: bool = False, kalibrasi_buruk: Collection[str] = ()) -> int:
         """Setujui sekaligus butir yang aman disetujui tanpa dibuka satu per satu; kembalikan jumlahnya.
 
         Syarat butir: status ``perlu_dicek``, belum disetujui, punya skor_akhir, ``confidence >= ambang``,
-        dan tidak berflag apa pun dari ``FLAG_TAK_AMAN_MASSAL``. Semua persetujuan ditulis dalam SATU
+        tidak berflag apa pun dari ``FLAG_TAK_AMAN_MASSAL``, dan butir_id-nya tidak di ``kalibrasi_buruk``. Semua persetujuan ditulis dalam SATU
         transaksi (semua atau tidak sama sekali); tiap butir dicatat di override_log dengan
         catatan ``setujui-massal`` beserta keadaan sebelumnya. ``hanya_hitung`` tidak mengubah apa pun.
         ``laporan_id`` membatasi ke satu laporan."""
@@ -387,7 +418,8 @@ class Store:
             args.append(laporan_id)
         with self._tx() as c:
             layak = [r for r in c.execute(sql + " ORDER BY b.laporan_id, b.rowid", args).fetchall()
-                     if r["confidence"] >= ambang and not FLAG_TAK_AMAN_MASSAL.intersection(json.loads(r["flag"]))]
+                     if r["confidence"] >= ambang and r["butir_id"] not in kalibrasi_buruk
+                     and not FLAG_TAK_AMAN_MASSAL.intersection(json.loads(r["flag"]))]
             if hanya_hitung:
                 return len(layak)
             for r in layak:
@@ -542,14 +574,88 @@ class Store:
             return []
         return self._all("SELECT * FROM butir_nilai WHERE laporan_id=? ORDER BY rowid", (laporan_id,))
 
-    def antrean_review(self, batch_id: int) -> list[dict]:
-        """Butir berflag atau berstatus menunggu/perlu_dicek yang belum disetujui."""
+    def antrean_review(self, batch_id: int, kalibrasi_buruk: Collection[str] = ()) -> list[dict]:
+        """Butir berflag, berstatus menunggu/perlu_dicek, atau butir_id-nya di ``kalibrasi_buruk``, yang belum
+        disetujui. Butir ``kalibrasi_buruk`` mendapat flag ``kalibrasi-buruk`` di hasil (tidak disimpan)."""
         if not -(2**63) <= batch_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
             return []
-        return self._all(
+        buruk = sorted(kalibrasi_buruk)
+        rows = self._all(
             "SELECT b.*, l.nim, l.nama, l.file FROM butir_nilai b JOIN laporan l ON l.id=b.laporan_id "
-            "WHERE l.batch_id=? AND b.disetujui=0 AND (b.flag != '[]' OR b.status IN ('menunggu','perlu_dicek')) "
-            "ORDER BY l.id, b.rowid", (batch_id,))
+            "WHERE l.batch_id=? AND b.disetujui=0 AND (b.flag != '[]' OR b.status IN ('menunggu','perlu_dicek') "
+            f"OR b.butir_id IN ({','.join('?' * len(buruk))})) ORDER BY l.id, b.rowid", (batch_id, *buruk))
+        for r in rows:
+            if r["butir_id"] in kalibrasi_buruk:
+                r["flag"].append(FLAG_KALIBRASI_BURUK)
+        return rows
+
+    def sampel_batch(self, batch_id: int) -> list[dict]:
+        """Laporan sampel kalibrasi batch, urut sesuai pilihan."""
+        if not -(2**63) <= batch_id < 2**63:  # di luar INTEGER SQLite: pasti tidak ada (hindari OverflowError)
+            return []
+        return self._all("SELECT l.* FROM sampel_kalibrasi s JOIN laporan l ON l.id=s.laporan_id "
+                         "WHERE s.batch_id=? ORDER BY s.urutan", (batch_id,))
+
+    def simpan_sampel(self, batch_id: int, laporan_ids: list[int]) -> None:
+        """Simpan pilihan sampel, kecuali batch sudah punya sampel (dua permintaan bersamaan: yang pertama menang)."""
+        with self._tx() as c:
+            if c.execute("SELECT 1 FROM sampel_kalibrasi WHERE batch_id=?", (batch_id,)).fetchone():
+                return
+            c.executemany("INSERT INTO sampel_kalibrasi(batch_id, laporan_id, urutan) VALUES (?,?,?)",
+                          [(batch_id, lid, i) for i, lid in enumerate(laporan_ids)])
+
+    def ganti_sampel(self, batch_id: int, lama: int, baru: int) -> bool:
+        """False bila sampel sudah berubah lebih dulu (``lama`` bukan sampel lagi atau ``baru`` sudah sampel)."""
+        with self._tx() as c:
+            if c.execute("SELECT 1 FROM sampel_kalibrasi WHERE batch_id=? AND laporan_id=?",
+                         (batch_id, baru)).fetchone():
+                return False
+            return c.execute("UPDATE sampel_kalibrasi SET laporan_id=? WHERE batch_id=? AND laporan_id=?",
+                             (baru, batch_id, lama)).rowcount == 1
+
+    def simpan_nilai_buta(self, modul: int, nim: str, butir_id: str, skor: float, kriteria: list[dict],
+                          rubrik_versi: str | None, sumber: str) -> None:
+        """Upsert nilai buta satu butir; menyimpan ulang menimpa baris lama."""
+        with self._tx() as c:
+            self._tulis_nilai_buta(c, modul, nim, butir_id, skor, kriteria, rubrik_versi, sumber, None)
+
+    @staticmethod
+    def _tulis_nilai_buta(c, modul: int, nim: str, butir_id: str, skor: float, kriteria: list[dict],
+                          rubrik_versi: str | None, sumber: str, laporan_id: int | None) -> None:
+        c.execute("INSERT OR REPLACE INTO nilai_buta(modul, nim, butir_id, skor, kriteria, rubrik_versi, sumber, "
+                  "waktu, laporan_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (modul, nim, butir_id, skor, json.dumps(kriteria), rubrik_versi, sumber, _now(), laporan_id))
+
+    def simpan_nilai_buta_sampel(self, laporan_id: int, modul: int, nim: str, butir_id: str, skor: float,
+                                 kriteria: list[dict], rubrik_versi: str, wajib: set[str]) -> None:
+        """Simpan nilai buta yang diberikan di laporan sampel ini. Begitu semua butir ``wajib`` punya nilai buta
+        dari laporan ini (bukan dari batch lain atau impor), nilainya menjadi override yang disetujui dalam
+        transaksi yang sama. Butir yang sudah pernah mendapatkannya hanya diperbarui saat butir itu sendiri
+        disimpan ulang, jadi persetujuan yang dicabut penilaian ulang tidak dinyalakan lagi diam-diam."""
+        with self._tx() as c:
+            self._tulis_nilai_buta(c, modul, nim, butir_id, skor, kriteria, rubrik_versi, "buta", laporan_id)
+            buta = {r["butir_id"]: r["skor"] for r in c.execute(
+                "SELECT butir_id, skor FROM nilai_buta WHERE modul=? AND nim=? AND laporan_id=?",
+                (modul, nim, laporan_id))}
+            if not wajib <= buta.keys():
+                return
+            sudah = {r["butir_id"] for r in c.execute(
+                "SELECT DISTINCT butir_id FROM override_log WHERE laporan_id=? AND catatan=?",
+                (laporan_id, CATATAN_NILAI_BUTA))}
+            # butir tanpa baris butir_nilai (belum pernah dinilai engine) tidak punya tempat override
+            for r in c.execute("SELECT butir_id FROM butir_nilai WHERE laporan_id=?", (laporan_id,)).fetchall():
+                bi = r["butir_id"]
+                if bi in buta and (bi == butir_id or bi not in sudah):
+                    self._tulis_override(c, laporan_id, bi, buta[bi], None, True, CATATAN_NILAI_BUTA)
+
+    def override_log_batch(self, batch_id: int) -> list[dict]:
+        """Semua entri override_log laporan di batch, urut id."""
+        return self._all("SELECT o.* FROM override_log o JOIN laporan l ON l.id = o.laporan_id "
+                         "WHERE l.batch_id=? ORDER BY o.id", (batch_id,))
+
+    def nilai_buta(self, modul: int, nim: str) -> dict[str, dict]:
+        """Nilai buta satu mahasiswa per butir_id; ``kriteria`` sudah di-decode."""
+        return {r["butir_id"]: r for r in self._all("SELECT * FROM nilai_buta WHERE modul=? AND nim=?", (modul, nim))}
 
     def batch_terakhir(self, modul: int) -> int | None:
         with self._read() as c:

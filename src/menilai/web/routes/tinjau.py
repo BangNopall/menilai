@@ -36,9 +36,9 @@ def _selesai(request: Request, batch=None):
 
 @router.get("/tinjau")
 def tinjau_terakhir(request: Request):
-    store = request.app.state.store
-    for b in sorted(store.daftar_batch(), key=lambda b: b["id"], reverse=True):
-        if store.antrean_review(b["id"]):
+    s = request.app.state
+    for b in sorted(s.store.daftar_batch(), key=lambda b: b["id"], reverse=True):
+        if s.store.antrean_review(b["id"], operasi.kalibrasi_buruk(s.store, s.rubrics, b)):
             return RedirectResponse(f"/tinjau/{b['id']}", status_code=303)
     return _selesai(request)
 
@@ -73,7 +73,7 @@ def _tampil(request: Request, batch_id: int, i: int, galat: str | None = None, s
 def tinjau(request: Request, batch_id: int, i: str = "1"):
     s = request.app.state
     _, rubrik = _batch_rubrik(s, batch_id)
-    n = len(s.store.antrean_review(batch_id))
+    n = len(operasi.antrean_tinjau(s.store, rubrik, batch_id))
     if n == 0:
         return _tampil(request, batch_id, 1)
     try:
@@ -114,12 +114,12 @@ def aksi(request: Request, batch_id: int, laporan_id: int, butir_id: str, aksi: 
                 raise HTTPException(400, "Isi skor untuk override")
             s.store.set_override(laporan_id, butir_id, validasi_skor(skor, bt.bobot), None, True)
     except HTTPException as e:
-        n = len(s.store.antrean_review(batch_id))
+        n = len(operasi.antrean_tinjau(s.store, rubrik, batch_id))
         return _tampil(request, batch_id, min(idx, max(n, 1)), galat=e.detail, status=e.status_code,
                        pilih=(laporan_id, butir_id))
     if aksi == "lewati":
         idx += 1
-    n = len(s.store.antrean_review(batch_id))
+    n = len(operasi.antrean_tinjau(s.store, rubrik, batch_id))
     if idx > n:
         idx = 1
     return RedirectResponse(f"/tinjau/{batch_id}?i={idx}", status_code=303)

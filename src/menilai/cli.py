@@ -322,9 +322,9 @@ def log_cmd(
 
 
 @app.command()
-def status(data_dir: Path = DataDir):
+def status(data_dir: Path = DataDir, rubrics: Path = RubricsDir):
     """Ringkasan batch dan antrean perlu dicek."""
-    batches = operasi.ringkas_status(_store(data_dir))
+    batches = operasi.ringkas_status(_store(data_dir), _muat(rubrics))
     if not batches:
         typer.echo("Belum ada batch")
         return
@@ -413,14 +413,15 @@ def export(
 
 @app.command()
 def calibrate(
-    gold: Path = typer.Option(..., "--gold", exists=True, dir_okay=False, help="CSV gold: nim + kolom per butir"),
+    gold: Path = typer.Option(None, "--gold", exists=True, dir_okay=False,
+                              help="CSV gold: nim + kolom per butir (default: nilai buta di DB)"),
     modul: int = typer.Option(..., "--modul"),
     batch: int = typer.Option(None, "--batch", help="ID batch (default: terakhir untuk modul)"),
     data_dir: Path = DataDir,
     rubrics: Path = RubricsDir,
 ):
-    """Bandingkan skor otomatis dengan gold set manual."""
-    from menilai.kalibrasi import RASIO_BERMASALAH
+    """Bandingkan skor otomatis dengan nilai buta di DB, atau dengan gold set CSV (--gold)."""
+    from menilai.kalibrasi import MIN_SAMPEL, RASIO_BERMASALAH
 
     semua = _muat(rubrics)
     if modul not in semua:
@@ -440,7 +441,8 @@ def calibrate(
         typer.echo("MAE total: n/a (tidak ada butir yang dibandingkan)")
     else:
         typer.echo(f"MAE total: {lap.mae_total:.2f}")
-    typer.echo(f"(bermasalah = MAE > {RASIO_BERMASALAH:.0%} bobot butir)")
+    syarat_n = "" if gold else f" dan n >= {MIN_SAMPEL}"
+    typer.echo(f"(bermasalah = MAE > {RASIO_BERMASALAH:.0%} bobot butir{syarat_n})")
     if lap.total_gold:
         typer.echo(f"{'total':<12}{'gold':>8}{'sistem':>8}{'selisih':>9}  nim")
         for r in lap.total_gold:

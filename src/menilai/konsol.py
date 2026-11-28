@@ -82,12 +82,14 @@ def _jalur_out(a: ArgExport) -> Path | None:
 
 class ArgCalibrate(_Dasar):
     modul: int
-    gold: str
+    gold: str | None = None  # None: nilai buta di DB
     batch: int | None = None
 
     @field_validator("gold")
     @classmethod
     def _gold(cls, v):
+        if v is None:
+            return v
         p = _path_absolut(v)
         if p.suffix.lower() != ".csv":
             raise ValueError("gold harus berkas .csv")
@@ -209,7 +211,7 @@ def siapkan(nama: str, argumen: dict, s=None) -> tuple[str, Callable[[Jejak, thr
 
         def isi(jejak, batal):
             try:
-                bid, lap = operasi.kalibrasi(Path(a.gold), s.store, s.rubrics[a.modul], a.modul, a.batch)
+                bid, lap = operasi.kalibrasi(a.gold and Path(a.gold), s.store, s.rubrics[a.modul], a.modul, a.batch)
             except OperasiGalat as e:
                 raise RuntimeError(str(e))
             _keluar(jejak, f"Batch {bid}, modul {a.modul}")

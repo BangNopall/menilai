@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from menilai import operasi, settings
 from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
 from menilai.jejak import baca_log, format_baris, ringkas_event
+from menilai.store import FLAG_KALIBRASI_BURUK
 from menilai.web.keamanan import _nama_aman, wajib_header
 from menilai.web.routes.batch_aksi import (baca_timeout, buat_dan_mulai_batch, periksa_agy,
                                                  periksa_folder_lokal)
@@ -31,7 +32,7 @@ def _halaman_batch(request: Request, status_code: int = 200, galat: str | None =
     for j in s.store.daftar_job(500):  # terbaru dulu: simpan yang pertama per batch
         if j.get("batch_id") is not None:
             job_terakhir.setdefault(j["batch_id"], j)
-    ringkas = list(reversed(operasi.ringkas_status(s.store)))
+    ringkas = list(reversed(operasi.ringkas_status(s.store, s.rubrics)))
     for b in ringkas:
         b["job"] = job_terakhir.get(b["id"])
     return s.render(request, "batch.html", status_code, batches=ringkas,
@@ -174,7 +175,8 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
     if rubrik is None:
         raise HTTPException(404, f"rubrik modul {batch['modul']} tidak dimuat")
     antre: dict[int, int] = {}
-    for r in store.antrean_review(batch_id):
+    buruk = operasi.kalibrasi_buruk(store, s.rubrics, batch)
+    for r in store.antrean_review(batch_id, buruk):
         antre[r["laporan_id"]] = antre.get(r["laporan_id"], 0) + 1
     semua = store.laporan_batch(batch_id)
     baris = []
@@ -189,7 +191,8 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
             kelas = "override" if r["skor_override"] is not None else r["status"]
             mirip = mirip or "mirip-tinggi" in r["flag"]
             sel.append({"id": bt.id, "kelas": kelas, "skor": r["skor_akhir"],
-                        "flag": r["flag"], "disetujui": r["disetujui"]})
+                        "flag": r["flag"] + ([FLAG_KALIBRASI_BURUK] if bt.id in buruk else []),
+                        "disetujui": r["disetujui"]})
         masalah_lap = lap["status"] in STATUS_MASALAH or "nim-ganda" in lap["flag"]
         rk = ringkas_laporan(lap, butir, rubrik)
         baris.append({"lap": lap, "sel": sel,
@@ -233,8 +236,12 @@ async def setujui_massal(request: Request, batch_id: int):
 
     Isian ``ambang`` (0..1; form atau JSON) dan ``pratinjau`` (1 = hanya hitung). Selalu JSON ``{jumlah}``."""
     s = request.app.state
-    if s.store.get_batch(batch_id) is None:
+    batch = s.store.get_batch(batch_id)
+    if batch is None:
         raise HTTPException(404, "batch tidak ada")
+    if batch["modul"] not in s.rubrics:  # tanpa rubrik flag kalibrasi-buruk tak terhitung: jangan setujui buta
+        raise HTTPException(404, f"rubrik modul {batch['modul']} tidak dimuat")
+    buruk = operasi.kalibrasi_buruk(s.store, s.rubrics, batch)
     try:
         if "json" in request.headers.get("content-type", ""):
             isi = await request.json()
@@ -258,9 +265,9 @@ async def setujui_massal(request: Request, batch_id: int):
             harap = int(str(isi["harap"]).strip())
         except ValueError:
             raise HTTPException(400, "harap harus bilangan bulat")
-        if s.store.setujui_massal(batch_id, ambang, hanya_hitung=True) != harap:
+        if s.store.setujui_massal(batch_id, ambang, hanya_hitung=True, kalibrasi_buruk=buruk) != harap:
             raise HTTPException(409, "Jumlah butir berubah sejak dihitung; hitung ulang.")
-    return {"jumlah": s.store.setujui_massal(batch_id, ambang, hanya_hitung=pratinjau)}
+    return {"jumlah": s.store.setujui_massal(batch_id, ambang, hanya_hitung=pratinjau, kalibrasi_buruk=buruk)}
 
 
 def _berkas(s, batch_id: int, ext: str):

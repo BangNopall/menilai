@@ -10,7 +10,7 @@ judul: VPS
 # Kriteria adalah DRAF dari isi modul; perlu ditinjau pengguna sebelum dipakai.
 sumber_bobot: default
 gerbang_screenshot_maks: 0.3
-ambang_confidence: 0.6
+ambang_confidence: 0.95
 bagian:
   - id: tugas
     judul: Tugas Praktik

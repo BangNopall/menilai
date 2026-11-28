@@ -2,7 +2,7 @@ import pytest
 from typer.testing import CliRunner
 
 import menilai.cli as cli
-from menilai.kalibrasi import bandingkan
+from menilai.kalibrasi import bandingkan, bandingkan_gold
 from menilai.rubrik import Bagian, Butir, Kriteria, Rubrik
 from menilai.store import Store
 
@@ -381,3 +381,13 @@ def test_cli_calibrate_menampilkan_perbandingan_total(tmp_path, rubrik):
     assert r.exit_code == 0, r.output
     assert "total" in r.output.lower() and "90" in r.output and "80" in r.output and "-10" in r.output
     assert "MAE total (gold total): 10.00" in r.output
+
+
+def test_gold_dict_sama_dengan_gold_csv(tmp_path, store, rubrik):
+    bid = _isi(store, {"1": {"a": (30, 0.9), "b": (50, 0.9)}, "2": {"a": (20, 0.8), "b": (None, None)}})
+    g = _gold(tmp_path / "g.csv", ["nim", "a", "b"], [["1", "28", "55"], ["2", "25", "40"]])
+    dari_csv = bandingkan(g, store, bid, rubrik)
+    dari_dict = bandingkan_gold({"1": {"a": 28, "b": 55}, "2": {"a": 25, "b": 40}}, store, bid, rubrik)
+    assert dari_dict.mae_per_butir == dari_csv.mae_per_butir == {"a": 3.5, "b": 5.0}
+    assert dari_dict.mae_total == dari_csv.mae_total
+    assert dari_dict.butir_menunggu == dari_csv.butir_menunggu == ["2:b"]

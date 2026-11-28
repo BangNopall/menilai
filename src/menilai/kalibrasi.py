@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from menilai.rubrik import Rubrik
-from menilai.store import Store
+from menilai.store import CATATAN_NILAI_BUTA, Store
 
 RASIO_BERMASALAH = 0.20
 RASIO_SARAN = 0.10
@@ -28,6 +28,7 @@ class LaporanKalibrasi:
     total_gold: list[dict] = field(default_factory=list)
     mae_total_gold: float | None = None
     total_tidak_lengkap: list[str] = field(default_factory=list)
+    n_per_butir: dict[str, int] = field(default_factory=dict)
 
 
 MIN_SAMPEL_SARAN = 3
@@ -101,8 +102,95 @@ def _saran(pasangan: list[tuple[float | None, float, float]]) -> float | None:
 
 
 def bandingkan(gold_csv: Path, store: Store, batch_id: int, rubrik: Rubrik) -> LaporanKalibrasi:
+    gold, gold_total = _baca_gold(Path(gold_csv), {b.id for b in rubrik.semua_butir()})
+    return bandingkan_gold(gold, store, batch_id, rubrik, gold_total)
+
+
+def impor_gold(gold_csv: Path, store: Store, rubrik: Rubrik) -> dict:
+    """Simpan skor gold.csv sebagai nilai buta ``impor-csv`` modul rubrik. Nilai ``buta`` yang sudah ada
+    tidak ditimpa (``dilewati``: "nim:butir"); kolom ``total`` dibuang karena MAE total dihitung dari butir."""
     bobot = {b.id: b.bobot for b in rubrik.semua_butir()}
     gold, gold_total = _baca_gold(Path(gold_csv), set(bobot))
+    for nim, skor in gold.items():  # semua dicek dulu agar CSV salah tidak tersimpan sebagian
+        for bid, v in skor.items():
+            if not 0 <= v <= bobot[bid]:
+                raise ValueError(f"NIM {nim}, butir {bid}: skor {v:g} harus 0 sampai {bobot[bid]:g}")
+    disimpan, dilewati = 0, []
+    for nim, skor in gold.items():
+        lama = store.nilai_buta(rubrik.modul, nim)
+        for bid, v in skor.items():
+            if lama.get(bid, {}).get("sumber") == "buta":
+                dilewati.append(f"{nim}:{bid}")
+                continue
+            store.simpan_nilai_buta(rubrik.modul, nim, bid, v, kriteria=[], rubrik_versi=None,
+                                    sumber="impor-csv")
+            disimpan += 1
+    return {"disimpan": disimpan, "dilewati": dilewati, "total_dibuang": bool(gold_total)}
+
+
+def bandingkan_buta(store: Store, batch_id: int, rubrik: Rubrik) -> LaporanKalibrasi:
+    """Gold dari nilai buta modul batch untuk NIM yang ada di batch; butir di luar rubrik diabaikan."""
+    modul = store.get_batch(batch_id)["modul"]
+    gold: dict[str, dict[str, float]] = {}
+    for nim in {(l["nim"] or "").strip() for l in store.laporan_batch(batch_id)} - {""}:
+        buta = store.nilai_buta(modul, nim)
+        skor = {b.id: buta[b.id]["skor"] for b in rubrik.semua_butir() if b.id in buta}
+        if skor:
+            gold[nim] = skor
+    return bandingkan_gold(gold, store, batch_id, rubrik, min_sampel=MIN_SAMPEL)
+
+
+def selisih_kriteria(store: Store, batch_id: int, rubrik: Rubrik) -> list[dict]:
+    """Per kriteria: berapa kali centang nilai buta berbeda dari kriteria engine (``berbeda``) dari ``n``
+    pasangan, hanya kriteria yang pernah berbeda, terbanyak dulu. Hanya nilai buta dengan ``rubrik_versi``
+    rubrik saat ini; NIM ganda di batch dilewati seperti pada MAE."""
+    versi = rubrik.versi()
+    laporan = [l for l in store.laporan_batch(batch_id) if (l["nim"] or "").strip()]
+    jumlah: dict[str, int] = {}
+    for l in laporan:
+        jumlah[l["nim"].strip()] = jumlah.get(l["nim"].strip(), 0) + 1
+    hitung: dict[tuple[str, str], list[int]] = {}
+    for l in laporan:
+        nim = l["nim"].strip()
+        if jumlah[nim] > 1:
+            continue
+        buta = store.nilai_buta(rubrik.modul, nim)
+        for b in store.butir_laporan(l["id"]):
+            nb = buta.get(b["butir_id"])
+            if nb is None or nb["rubrik_versi"] != versi:
+                continue
+            engine = {k["id"]: k["terpenuhi"] for k in b["kriteria"]}
+            for k in nb["kriteria"]:
+                if k["id"] in engine:
+                    h = hitung.setdefault((b["butir_id"], k["id"]), [0, 0])
+                    h[0] += engine[k["id"]] != k["terpenuhi"]
+                    h[1] += 1
+    baris = [{"butir": b, "kriteria": k, "berbeda": h[0], "n": h[1]} for (b, k), h in hitung.items() if h[0]]
+    return sorted(baris, key=lambda r: -r["berbeda"])
+
+
+def indikator_kasar(store: Store, batch_id: int) -> dict[str, dict]:
+    """Per butir: rerata |skor_baru - skor_otomatis_lama| override di batch, tanpa override dari nilai buta.
+    Bias (hanya butir yang sempat dikoreksi), jadi hanya petunjuk, bukan MAE."""
+    galat: dict[str, list[float]] = {}
+    for e in store.override_log_batch(batch_id):
+        if e["skor_baru"] is None or e["skor_otomatis_lama"] is None or e["catatan"] == CATATAN_NILAI_BUTA:
+            continue
+        galat.setdefault(e["butir_id"], []).append(abs(e["skor_baru"] - e["skor_otomatis_lama"]))
+    return {b: {"rerata": sum(v) / len(v), "n": len(v)} for b, v in galat.items()}
+
+
+def butir_kalibrasi_buruk(store: Store, batch_id: int, rubrik: Rubrik) -> frozenset[str]:
+    """Butir berflag ``kalibrasi-buruk`` di batch: dihitung saat dibaca, tidak pernah disimpan."""
+    return frozenset(bandingkan_buta(store, batch_id, rubrik).butir_bermasalah)
+
+
+def bandingkan_gold(gold: dict[str, dict[str, float]], store: Store, batch_id: int, rubrik: Rubrik,
+                    gold_total: dict[str, float] | None = None, min_sampel: int = 1) -> LaporanKalibrasi:
+    """gold: NIM -> butir -> skor, sudah divalidasi pemanggil; gold_total: NIM -> total (opsional).
+    Butir dengan kurang dari ``min_sampel`` pasangan tidak pernah ditandai bermasalah."""
+    bobot = {b.id: b.bobot for b in rubrik.semua_butir()}
+    gold_total = gold_total or {}
 
     per_nim: dict[str, dict[str, dict]] = {}
     jumlah: dict[str, int] = {}
@@ -168,7 +256,8 @@ def bandingkan(gold_csv: Path, store: Store, batch_id: int, rubrik: Rubrik) -> L
     return LaporanKalibrasi(
         mae_per_butir=mae,
         mae_total=sum(galat_total) / len(galat_total) if galat_total else None,
-        butir_bermasalah=[b for b, m in mae.items() if m > RASIO_BERMASALAH * bobot[b]],
+        butir_bermasalah=[b for b, m in mae.items()
+                          if len(galat_butir[b]) >= min_sampel and m > RASIO_BERMASALAH * bobot[b]],
         saran_ambang_confidence=_saran(pasangan),
         nim_tidak_ada=nim_tidak_ada,
         butir_menunggu=menunggu,
@@ -179,4 +268,5 @@ def bandingkan(gold_csv: Path, store: Store, batch_id: int, rubrik: Rubrik) -> L
         mae_total_gold=(sum(abs(r["selisih"]) for r in total_rows) / len(total_rows)
                         if total_rows else None),
         total_tidak_lengkap=total_tidak_lengkap,
+        n_per_butir={b: len(v) for b, v in galat_butir.items()},
     )

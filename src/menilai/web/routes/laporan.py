@@ -3,8 +3,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
+from menilai import operasi
 from menilai.dokumen import cari_pdf
 from menilai.export import ringkas_laporan
+from menilai.store import FLAG_KALIBRASI_BURUK
 from menilai.web.keamanan import wajib_header
 from menilai.web.umum import EKSTENSI_GAMBAR, PENJELASAN_FLAG, _bisa_float, perintah_lanjut, perlu_dicek
 
@@ -28,6 +30,8 @@ def detail(request: Request, laporan_id: int):
     store = s.store
     lap, batch, rubrik = _lap_rubrik(s, laporan_id)
     butir = {b["butir_id"]: b for b in store.butir_laporan(laporan_id)}
+    for bid in operasi.kalibrasi_buruk(store, s.rubrics, batch) & butir.keys():
+        butir[bid]["flag"].append(FLAG_KALIBRASI_BURUK)
     jawaban = store.jawaban_laporan(laporan_id)
     ada_riwayat = store.butir_beririwayat(laporan_id)
     item = []

@@ -314,7 +314,8 @@ window.Menilai.kirim = function (url, opsi) {
 };
 
 // Form aksi job (data-kirim-js): dikirim lewat Menilai.kirim (header X-Menilai: 1).
-// Sukses -> pindah ke halaman tujuan redirect; galat HTML (form 400) -> halaman diganti;
+// Sukses -> pindah ke halaman tujuan redirect; galat HTML (form 400) atau sukses HTML tanpa redirect
+// (hasil impor kalibrasi) -> halaman diganti;
 // galat JSON (409 dan lainnya) -> pesan di [data-galat-aksi] form itu.
 (function () {
   if (!window.fetch || !window.FormData) return;
@@ -340,9 +341,10 @@ window.Menilai.kirim = function (url, opsi) {
     };
     window.Menilai.kirim(form.action, { body: new FormData(form), accept: "text/html, application/json" })
     .then(function (res) {
-      if (res.ok) { location.assign(res.url); return; }
       var jenis = res.headers.get("content-type") || "";
-      if (jenis.indexOf("text/html") === 0) {
+      var html = jenis.indexOf("text/html") === 0;
+      if (res.ok && (res.redirected || !html)) { location.assign(res.url); return; }
+      if (html) {
         return res.text().then(function (html) { document.open(); document.write(html); document.close(); });
       }
       return res.json().catch(function () { return {}; }).then(function (d) {
