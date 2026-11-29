@@ -1,0 +1,17 @@
+{# Kerangka bantuan halaman. Dipakai: {% from "_bantuan.html" import pengantar, info with context %} #}
+{% macro pengantar(halaman, istilah) -%}
+{% set h = bantuan.halaman[halaman] -%}
+<p class="pengantar">{{ h.pengantar }} <a href="#bantuan-{{ halaman }}">Arti istilah di halaman ini</a></p>
+<details class="bantuan" id="bantuan-{{ halaman }}">
+  <summary>Cara memakai halaman ini</summary>
+  <ol>{% for l in h.langkah %}<li>{{ l }}</li>{% endfor %}</ol>
+  <dl>{% for k in istilah %}{% set t = bantuan.istilah[k] %}
+    <dt id="istilah-{{ k }}" tabindex="-1">{{ t[0] }}</dt><dd>{{ t[1] }}</dd>{% endfor %}
+  </dl>
+  <p class="kecil"><a href="/panduan#{{ h.panduan }}">Baca bagian ini di Panduan</a></p>
+</details>
+{%- endmacro %}
+
+{% macro info(kunci) -%}
+<a class="info" href="#istilah-{{ kunci }}" aria-label="Arti istilah {{ bantuan.istilah[kunci][0] }}">i</a>
+{%- endmacro %}

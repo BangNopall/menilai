@@ -41,9 +41,7 @@ def _sampel(s, batch_id: int | None) -> dict:
     if rubrik is not None:
         sampel = operasi.progres_sampel(s.store, rubrik, sampel)
         _, lap = operasi.kalibrasi(None, s.store, rubrik, modul, batch_id)
-        bobot = {b.id: b.bobot for b in rubrik.semua_butir()}
-        mae = [{"id": b, "mae": m, "bobot": bobot[b], "n": lap.n_per_butir[b],
-                "bermasalah": b in lap.butir_bermasalah} for b, m in lap.mae_per_butir.items()]
+        mae = operasi.baris_mae(rubrik, lap)
         petunjuk = operasi.petunjuk_kalibrasi(s.store, rubrik, batch_id)
     return {"batch": batch_id, "daftar_batch": daftar, "laporan": sampel, "bisa_ganti": bisa_ganti,
             "mae": mae, "petunjuk": petunjuk, "ambang_persen": f"{RASIO_BERMASALAH:.0%}", "min_sampel": MIN_SAMPEL}
@@ -161,10 +159,7 @@ def _proses(request: Request, form):
             return galat(f"Gold tidak valid: {e}")
     finally:
         Path(tmp).unlink(missing_ok=True)
-    bobot = {b.id: b.bobot for b in s.rubrics[modul].semua_butir()}
-    baris = [{"id": b, "mae": m, "bobot": bobot.get(b), "bermasalah": b in lap.butir_bermasalah}
-             for b, m in lap.mae_per_butir.items()]
-    hasil = {"batch": bid, "modul": modul, "baris": baris, "lap": lap, "impor": impor,
+    hasil = {"batch": bid, "modul": modul, "baris": operasi.baris_mae(s.rubrics[modul], lap), "lap": lap, "impor": impor,
              "ambang_persen": f"{RASIO_BERMASALAH:.0%}"}
     return s.render(request, "kalibrasi.html", rubrics=s.rubrics, galat=None, pilihan=pilihan, hasil=hasil,
                     bisa_terapkan=s.rubrics_dir is not None, sampel=_sampel(s, bid))

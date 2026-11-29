@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% set aktif = "rubrik" %}
 {% block title %}Ubah rubrik modul {{ modul }}{% endblock %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {% block isi %}
 <p class="remah kecil"><a href="/rubrik#modul-{{ modul }}">Rubrik</a> <span aria-hidden="true">/</span> Modul {{ modul }}</p>
 <div class="judul-editor">
   <h1>Ubah rubrik modul {{ modul }}</h1>
   <span class="lencana {{ 'lc-perlu' if sumber == 'default' else 'lc-ok' }}" data-lencana-sumber>{{ 'belum disahkan rapat' if sumber == 'default' else 'bobot rapat' }}</span>
 </div>
+{{ pengantar("rubrik", ["bobot-rapat", "ambang-confidence", "gerbang-screenshot"]) }}
 <p class="peringatan catatan-batch">Perubahan berlaku untuk batch berikutnya; batch yang sedang berjalan memakai rubrik lama.
   Berkas sebelumnya disalin ke <code>.riwayat/</code> setiap kali disimpan; komentar YAML tidak ikut ditulis ulang.</p>
 

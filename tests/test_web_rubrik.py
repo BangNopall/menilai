@@ -262,7 +262,7 @@ def test_butir_dihapus_tidak_merusak_halaman_batch_lama(env):
     bid = st.buat_batch(2, "m")
     lid = st.simpan_laporan(bid, "111", "N", "a.pdf", "dinilai")
     for b in ids:
-        st.simpan_butir(lid, b, None, 4.0, 0.9, "f", [], [], "dinilai", [], 0)
+        st.simpan_butir(lid, b, None, 4.0, 0.9, "f", [], [], "otomatis", [], 0)
     data = _data(env)
     hapus = data["bagian"][1]["butir"].pop()  # l3 (bobot 10) dihapus ...
     data["bagian"][1]["butir"][0]["bobot"] += hapus["bobot"]  # ... bobotnya pindah ke l1

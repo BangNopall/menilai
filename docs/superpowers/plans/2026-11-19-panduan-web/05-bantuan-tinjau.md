@@ -8,9 +8,9 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Status:** ready-for-agent
 
-- [ ] Pengantar + panel tertutup bawaan, menaut ke anchor Tinjau di `/panduan`.
-- [ ] Panel tidak mendorong ruang kerja Tinjau ke bawah saat tertutup.
-- [ ] Istilah di atas punya entri kamus dan penanda "i" yang menunjuk ke id di panel.
-- [ ] Antrean kosong: sebab + satu tindakan.
-- [ ] Penjelasan flag tetap di samping flag.
-- [ ] Tes `TestClient`: pengantar, panel tertutup, "i" valid, keadaan kosong.
+- [x] Pengantar + panel tertutup bawaan, menaut ke anchor Tinjau di `/panduan`.
+- [x] Panel tidak mendorong ruang kerja Tinjau ke bawah saat tertutup.
+- [x] Istilah di atas punya entri kamus dan penanda "i" yang menunjuk ke id di panel.
+- [x] Antrean kosong: sebab + satu tindakan.
+- [x] Penjelasan flag tetap di samping flag.
+- [x] Tes `TestClient`: pengantar, panel tertutup, "i" valid, keadaan kosong.

@@ -8,10 +8,10 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Status:** ready-for-agent
 
-- [ ] Kamus memuat label kata biasa dan penjelasan untuk setiap nilai status per pemilik (laporan: dinilai, sebagian, gagal-ingest, gagal-nilai, modul-berbeda; butir: otomatis, perlu_dicek, menunggu; batch; job).
-- [ ] Makro lencana yang sudah ada menerima label kata biasa; glif dan warna tetap ditentukan oleh kode status.
-- [ ] Label status di halaman selalu menyebut pemiliknya.
-- [ ] Nama status di kode, DB, ekspor, dan CLI tidak berubah.
-- [ ] Tes: setiap flag yang bisa dikeluarkan pipeline punya entri `PENJELASAN_FLAG`; daftar flag diambil dari sumbernya (merger, store), bukan disalin ke tes. Flag tanpa penjelasan yang ditemukan tes diberi teks.
-- [ ] Tes: setiap nilai status punya label dan penjelasan; daftar status diambil dari sumbernya.
-- [ ] Tes: HTML lencana memuat label kata biasa, bukan kode bergaris bawah.
+- [x] Kamus memuat label kata biasa dan penjelasan untuk setiap nilai status per pemilik (laporan: dinilai, sebagian, gagal-ingest, gagal-nilai, modul-berbeda; butir: otomatis, perlu_dicek, menunggu; batch; job).
+- [x] Makro lencana yang sudah ada menerima label kata biasa; glif dan warna tetap ditentukan oleh kode status.
+- [x] Label status di halaman selalu menyebut pemiliknya.
+- [x] Nama status di kode, DB, ekspor, dan CLI tidak berubah.
+- [x] Tes: setiap flag yang bisa dikeluarkan pipeline punya entri `PENJELASAN_FLAG`; daftar flag diambil dari sumbernya (merger, store), bukan disalin ke tes. Flag tanpa penjelasan yang ditemukan tes diberi teks.
+- [x] Tes: setiap nilai status punya label dan penjelasan; daftar status diambil dari sumbernya.
+- [x] Tes: HTML lencana memuat label kata biasa, bukan kode bergaris bawah.

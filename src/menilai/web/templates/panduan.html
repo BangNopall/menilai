@@ -58,6 +58,24 @@
 <p>Bila rubrik berubah sejak editor dibuka, misalnya dari CLI atau tab lain, penyimpanan ditolak. Muat ulang halaman lalu ulangi perubahan Anda.</p>
 <p>Setiap simpan membuat cadangan di <code>rubrics/.riwayat/</code>. Menyimpan dari editor menghapus komentar YAML di berkas utama; versi berkomentar tetap ada di cadangan. Perubahan berlaku untuk batch berikutnya. Penilaian yang sedang berjalan tetap memakai rubrik lama.</p>
 
+<h2 id="kalibrasi">Kalibrasi (<code>/kalibrasi</code>)</h2>
+<p>Kalibrasi mengukur seberapa jauh skor otomatis meleset dari penilaian Anda sendiri. Hasilnya indikator kasar, bukan bukti.</p>
+<h3>Sampel</h3>
+<p>Pilih batch (bawaan batch terbaru), lalu tekan <b>Pilih sampel</b>. Halaman memilih 8 laporan acak berstatus dinilai atau sebagian, atau semuanya bila kurang dari 8. Pilihan tersimpan per batch. <b>Ganti laporan ini</b> menukar satu sampel dengan laporan layak lain; tombolnya tidak muncul bila tidak ada pengganti.</p>
+<h3>Penilaian buta</h3>
+<p>Kolom <b>Penilaian buta</b> menunjukkan progres (butir dinilai dari total butir rubrik) dan membuka layar penilaian laporan itu. PDF ada di kiri. Di kanan, tiap butir menampilkan namanya, centang per kriteria, kolom angka opsional, dan tombol halaman jawaban. Skor otomatis, flag, feedback, confidence, dan kemiripan tidak ditampilkan supaya Anda tidak terpengaruh.</p>
+<ul>
+  <li>Tanpa angka, skor adalah bobot butir dikali jumlah bobot kriteria yang dicentang. Angka yang Anda isi (0 sampai bobot butir) menggantikannya.</li>
+  <li>Nilai buta disimpan per modul, NIM, dan butir. Menyimpan ulang menimpa yang lama.</li>
+  <li>Setelah semua butir sebuah laporan Anda nilai di layar ini, nilainya menjadi override yang disetujui. Nilai dari impor gold atau dari batch lain tidak memicunya.</li>
+  <li>Butir yang masih menunggu penilai otomatis tetap bisa dinilai. Laporan tanpa NIM tidak bisa dinilai buta.</li>
+</ul>
+<h3>MAE per butir</h3>
+<p>Di bawah daftar sampel, nilai buta dibandingkan dengan skor otomatis laporan yang NIM-nya sama di batch terpilih, tidak pernah dengan override. Butir yang masih menunggu dilewati. Kolom <b>n</b> adalah jumlah nilai buta yang dibandingkan.</p>
+<p>Butir ditandai <b>bermasalah</b> bila MAE-nya lebih dari 20% bobot butir dan n minimal 5. Butir yang bermasalah mendapat flag <code>kalibrasi-buruk</code> di Tinjau: skornya tidak diubah, tetapi butir itu tidak ikut setujui massal dan perlu Anda periksa sendiri. Butir dengan n di bawah 5 tidak pernah ditandai, karena sampel sekecil itu hanya indikator kasar. Padanan CLI: <code>menilai calibrate --modul N [--batch ID]</code>.</p>
+<h3>Impor gold set</h3>
+<p>Unggah CSV gold (kolom pertama <code>nim</code>, lalu satu kolom per id butir, misalnya <code>t1,t2,s1</code>) untuk menyimpan skornya sebagai nilai buta modul itu. Skor harus 0 sampai bobot butir; bila ada yang di luar itu, tidak ada yang disimpan. Nilai yang sudah diisi di layar penilaian buta tidak ditimpa. Kolom <code>total</code> dibuang dengan peringatan. Setelah impor, halaman menampilkan MAE per butir dan saran ambang confidence. <b>Terapkan ke rubrik</b> menyimpan saran itu lewat jalur simpan rubrik yang sama, dengan cadangan.</p>
+
 <h2 id="sistem">Sistem (<code>/sistem</code>)</h2>
 <p>Sistem memeriksa yang dibutuhkan untuk menilai: <code>agy</code> dan login-nya, daftar model, PyMuPDF, LibreOffice, dan lokasi data. Buka halaman ini dulu bila penilaian gagal dimulai.</p>
 

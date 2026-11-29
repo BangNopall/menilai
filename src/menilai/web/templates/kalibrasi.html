@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% set aktif = "kalibrasi" %}
 {% block title %}Kalibrasi{% endblock %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {% block isi %}
 <h1>Kalibrasi</h1>
-<p class="redup">Bandingkan skor otomatis dengan skor manual untuk melihat butir mana yang masih meleset.</p>
+{{ pengantar("kalibrasi", ["sampel", "nilai-buta", "mae", "kalibrasi-buruk", "n-sampel", "indikator-kasar"]) }}
 
 <section id="sampel" aria-labelledby="h-sampel">
-  <h2 id="h-sampel">Sampel kalibrasi</h2>
+  <h2 id="h-sampel">Sampel kalibrasi {{ info("sampel") }}</h2>
   {% if sampel.daftar_batch %}
   <form class="aksi" method="get" action="/kalibrasi#sampel">
     <label>Batch
@@ -20,7 +21,7 @@
   <p class="kecil redup">{{ sampel.laporan|length }} laporan dipilih acak dari laporan berstatus dinilai atau sebagian. Pilihan ini tersimpan.{% if not sampel.bisa_ganti %} Tidak ada laporan lain yang bisa menjadi pengganti.{% endif %}</p>
   <div class="gulir">
   <table class="polos">
-    <thead><tr><th>NIM</th><th>Nama</th><th>Berkas</th><th>Penilaian buta</th>{% if sampel.bisa_ganti %}<th><span class="visually-hidden">Aksi</span></th>{% endif %}</tr></thead>
+    <thead><tr><th>NIM</th><th>Nama</th><th>Berkas</th><th>Penilaian buta {{ info("nilai-buta") }}</th>{% if sampel.bisa_ganti %}<th><span class="visually-hidden">Aksi</span></th>{% endif %}</tr></thead>
     <tbody>
     {% for l in sampel.laporan %}
       <tr data-sampel="{{ l.id }}"><td>{{ l.nim or '-' }}</td><td>{{ l.nama or '-' }}</td><td>{{ l.file }}</td>
@@ -47,7 +48,7 @@
   {% if sampel.mae %}
   <div class="gulir">
   <table class="polos">
-    <thead><tr><th>Butir</th><th class="angka">MAE</th><th class="angka">Bobot</th><th class="angka">n</th><th>Bermasalah</th></tr></thead>
+    <thead><tr><th>Butir</th><th class="angka">MAE {{ info("mae") }}</th><th class="angka">Bobot</th><th class="angka">n {{ info("n-sampel") }}</th><th>Bermasalah {{ info("kalibrasi-buruk") }}</th></tr></thead>
     <tbody>
     {% for b in sampel.mae %}
       <tr data-mae="{{ b.id }}"{% if b.bermasalah %} class="bermasalah"{% endif %}><td>{{ b.id }}</td><td class="angka">{{ '%.2f' % b.mae }}</td>
@@ -81,7 +82,7 @@
   {% endif %}
   <p class="kecil redup">Berbeda: berapa kali centang asisten tidak sama dengan keputusan engine, dari n nilai buta. Hanya nilai buta dengan versi rubrik saat ini; nilai buta versi lain tetap dipakai untuk MAE.</p>
 
-  <h3>Indikator kasar dari override (bias, hanya petunjuk)</h3>
+  <h3>Indikator kasar dari override (bias, hanya petunjuk) {{ info("indikator-kasar") }}</h3>
   {% if sampel.petunjuk.indikator %}
   <div class="gulir">
   <table class="polos">

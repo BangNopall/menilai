@@ -527,4 +527,21 @@ window.Menilai.kirim = function (url, opsi) {
       }).catch(function (e) { galat.textContent = e.message || "Server tidak bisa dihubungi."; galat.hidden = false; tombol.disabled = false; });
     });
   });
+  // ---- bantuan: hash yang menunjuk ke dalam <details> membuka panelnya, lalu memfokuskan istilah ----
+  var bukaBantuan = function (hash) {
+    var id;
+    try { id = decodeURIComponent((typeof hash === "string" ? hash : location.hash).slice(1)); } catch (e) { return; } // hash rusak, mis. #%E0
+    var el = id && document.getElementById(id);
+    var d = el && el.closest("details");
+    if (!d) return;
+    d.open = true;
+    if (el !== d) el.focus();
+  };
+  window.addEventListener("hashchange", function () { bukaBantuan(); });
+  // hash yang sama tidak memicu hashchange: klik kedua pada "i" tetap harus membuka panel yang sudah ditutup
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (a) bukaBantuan(a.getAttribute("href"));
+  });
+  bukaBantuan();
 })();

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pasang: git config core.hooksPath scripts
+exec .venv/bin/ruff check src tests

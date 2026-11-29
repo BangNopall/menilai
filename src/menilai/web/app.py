@@ -20,8 +20,8 @@ from menilai.store import Store
 from menilai.web.keamanan import _cek_origin, _host_ok
 from menilai.web.routes import (bandingkan, batch, batch_aksi, cari, dokumen, kalibrasi, konsol, laporan, panduan,
                                 pengaturan, rubrik, rubrik_edit, sistem, tinjau)
-from menilai.web.umum import (CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, FITUR_AKTIF, HERE, _MODEL_OK,
-                              PESAN_TERPUTUS, perintah_lanjut)
+from menilai.web.umum import (BANTUAN, CACHE_MODEL_DETIK, CACHE_MODEL_GAGAL_DETIK, FITUR_AKTIF, HERE, LABEL_STATUS,
+                              _MODEL_OK, PESAN_TERPUTUS, perintah_lanjut)
 
 
 def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
@@ -54,6 +54,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
     env = Environment(loader=FileSystemLoader(HERE / "templates"),
                       autoescape=select_autoescape(["html"]))
     env.globals["fitur_aktif"] = dict(FITUR_AKTIF)  # salinan per app: tes bisa menyalakan menu
+    env.globals["label_status"] = LABEL_STATUS
     env.filters["waktu_lokal"] = konsol.waktu_lokal
     templates = Jinja2Templates(env=env)
 
@@ -90,7 +91,7 @@ def create_app(store: Store, rubrics: dict[int, Rubrik], kerja: Path,
             cache_model.update(sampai=None, isi=[])
 
     def render(request: Request, name: str, status_code: int = 200, **ctx):
-        return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+        return templates.TemplateResponse(request, name, {"bantuan": BANTUAN, **ctx}, status_code=status_code)
 
     s = app.state
     s.store, s.rubrics, s.kerja = store, rubrics, kerja

@@ -4,15 +4,24 @@
 {#- Antrean tinjau: satu butir per layar. Panel PDF dan kontrak penampil sama dengan detail.html
     (_panel_pdf.html, static/penampil.js); pintasan papan ketik ada di static/app.js ([data-antrean]). -#}
 {% block ruang_kerja %}
-{% from "_lencana.html" import lencana %}
+{% from "_lencana.html" import lencana, lencana_status %}
 {% from "_flag.html" import daftar_flag, tautan_banding with context %}
 {% from "_nilai.html" import kriteria_bukti, jawaban_mahasiswa %}
+{% from "_bantuan.html" import pengantar, info with context %}
+{% set istilah_tinjau = ["status-butir", "skor-otomatis", "skor-akhir", "override", "confidence", "disetujui", "setujui-massal"] %}
 {%- if sebagai == "selesai" %}
 <div class="halaman">
 <h1>Tinjau</h1>
-<p class="bt-beres tinjau-selesai" role="status">Semua butir sudah dicek</p>
-<p>{% if batch %}Tidak ada butir yang menunggu keputusan di batch {{ batch.id }}. {% else %}Tidak ada butir yang menunggu keputusan di batch mana pun. {% endif %}
-  {% if batch %}<a class="tombol" href="/batch/{{ batch.id }}">Tabel batch {{ batch.id }}</a> {% endif %}<a class="tombol" href="/">Semua batch</a></p>
+<div class="bantuan-tinjau">{{ pengantar("tinjau", istilah_tinjau) }}</div>
+<div class="kosong-ajakan">
+{%- if batch %}
+  <p class="bt-beres tinjau-selesai" role="status"><strong>Semua butir sudah dicek.</strong> Butir di batch {{ batch.id }} sudah Anda setujui atau memang yakin dinilai otomatis, jadi tidak ada yang menunggu keputusan.</p>
+  <a class="tombol tombol-utama" href="/batch/{{ batch.id }}">Buka tabel batch {{ batch.id }}</a>
+{%- else %}
+  <p class="bt-beres tinjau-selesai" role="status"><strong>Semua butir sudah dicek.</strong> Belum ada batch, atau semua butir di semua batch sudah Anda setujui.</p>
+  <a class="tombol tombol-utama" href="/">Semua batch</a>
+{%- endif %}
+</div>
 </div>
 {%- else %}
 {%- set bt_bobot = '%g' % r.bobot if r.bobot is not none else '?' %}
@@ -44,6 +53,7 @@
     </details>
   </div>
 </div>
+<div class="bantuan-tinjau">{{ pengantar("tinjau", istilah_tinjau) }}</div>
 {% if galat %}<p class="alasan besar galat-tinjau" role="alert">{{ galat }}</p>{% endif %}
 <p class="meta-laporan"><b>{{ lap.nim or 'NIM tidak terbaca' }}</b> {{ lap.nama or lap.file }}
   <a class="kecil" href="/laporan/{{ lap.id }}#b-{{ r.butir_id }}">buka laporan lengkap</a></p>
@@ -51,12 +61,13 @@
   <h2 id="j-{{ r.butir_id }}"><span class="sel st-{{ kelas }} id">{{ r.butir_id }}</span> {{ r.judul or r.butir_id }}
     <span class="redup kecil">{{ r.bagian or '' }} - maks {{ bt_bobot }}</span>
     {%- if pdf_ada and jawab and jawab.halaman %} <button type="button" class="ke-halaman" data-ke-halaman="{{ jawab.halaman }}" aria-label="Tampilkan halaman {{ jawab.halaman }} di PDF">hal. {{ jawab.halaman }}</button>{% endif %}</h2>
-  <p class="status-butir">{{ lencana(kelas, kelas if kelas == 'override' else r.status) }}</p>
+  <p class="status-butir">{% if kelas == 'override' %}{{ lencana('override', 'override') }}{% else %}{{ lencana_status('butir', r.status) }}{% endif %} {{ info("status-butir") }}</p>
+  <p class="kecil redup">Terima menandai butir ini disetujui {{ info("disetujui") }}. Override menimpa skor otomatis {{ info("override") }}. Tidak semua butir ikut setujui massal {{ info("setujui-massal") }}.</p>
   {% if r.flag %}{{ daftar_flag(r.flag) }}{{ tautan_banding(lap.id, r.butir_id, r) }}{% endif %}
   <dl class="skor">
-    <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
-    <div><dt>Confidence</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>
-    <div><dt>Skor akhir</dt><dd>{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</dd></div>
+    <div><dt>Skor otomatis {{ info("skor-otomatis") }}</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
+    <div><dt>Confidence {{ info("confidence") }}</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>
+    <div><dt>Skor akhir {{ info("skor-akhir") }}</dt><dd>{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</dd></div>
   </dl>
   {{ kriteria_bukti(krit, r.bukti, pdf_ada) }}
   <h3>Feedback</h3>

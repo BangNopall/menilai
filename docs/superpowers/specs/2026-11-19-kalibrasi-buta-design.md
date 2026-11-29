@@ -1,6 +1,6 @@
 # Kalibrasi buta: mengukur akurasi tanpa menulis gold.csv
 
-Tanggal: 2026-11-19. Status: disetujui dalam percakapan, menunggu tinjauan dokumen.
+Tanggal: 2026-11-19. Status: diimplementasikan (tiket 01-08 selesai). Turunan siap-agen: `2026-11-19-kalibrasi-buta-spec.md`.
 
 ## Maksud
 

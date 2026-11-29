@@ -8,7 +8,7 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Status:** ready-for-agent
 
-- [ ] Rubrik (termasuk editor), Sistem, Pengaturan, Konsol (laci dan halaman), Bandingkan: pengantar + panel tertutup bawaan.
-- [ ] Keadaan kosong hasil cari, log, dan rubrik: sebab + satu tindakan.
-- [ ] Tes `TestClient` per halaman: pengantar, panel tertutup, "i" valid; keadaan kosong.
+- [x] Rubrik (termasuk editor), Sistem, Pengaturan, Konsol (laci dan halaman), Bandingkan: pengantar + panel tertutup bawaan.
+- [x] Keadaan kosong hasil cari, log, dan rubrik: sebab + satu tindakan.
+- [x] Tes `TestClient` per halaman: pengantar, panel tertutup, "i" valid; keadaan kosong.
 - [ ] Pemeriksaan manual sekali di browser setelah tiket ini: kedua tema, lebar ponsel, papan ketik saja (Tab ke "i", Enter, panel terbuka, fokus di istilah).

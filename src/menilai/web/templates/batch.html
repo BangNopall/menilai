@@ -1,22 +1,26 @@
 {% extends "base.html" %}
 {% set aktif = "batch" %}
+{% from "_lencana.html" import lencana_status %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {% block title %}Batch{% endblock %}
 {% block isi %}
 <h1>Batch penilaian</h1>
+{{ pengantar("beranda", ["batch", "laporan", "status-butir", "status-laporan", "status-batch", "status-job"]) }}
+{% if langkah %}<p class="langkah-berikutnya" data-langkah-berikutnya><strong>Langkah berikutnya:</strong> {{ langkah.teks }} <a href="{{ langkah.tautan }}">{{ langkah.label }}</a></p>{% endif %}
 <div class="dua-kolom">
 <section aria-labelledby="h-riwayat">
-<h2 id="h-riwayat">Batch sebelumnya</h2>
+<h2 id="h-riwayat">Batch sebelumnya {{ info("batch") }}</h2>
 {% if batches %}
 <div class="gulir">
 <table class="polos">
-<thead><tr><th>Batch</th><th>Modul</th><th>Model</th><th>Dibuat</th><th class="angka">Laporan</th><th>Perlu dicek</th><th>Bermasalah</th><th>Status</th></tr></thead>
+<thead><tr><th>Batch</th><th>Modul</th><th>Model</th><th>Dibuat</th><th class="angka">Laporan {{ info("laporan") }}</th><th>Perlu dicek {{ info("status-butir") }}</th><th>Bermasalah {{ info("status-laporan") }}</th><th>Status {{ info("status-batch") }} {{ info("status-job") }}</th></tr></thead>
 <tbody>
 {% for b in batches %}
 <tr data-batch="{{ b.id }}"><td class="nowrap"><a href="/batch/{{ b.id }}">Batch {{ b.id }}</a></td><td class="nowrap">Modul {{ b.modul }}</td><td>{{ b.model }}</td><td class="nowrap">{{ b.dibuat }}</td>
 <td class="angka nowrap">{{ b.n_laporan }} laporan</td>
 <td class="nowrap">{% if b.n_perlu %}<strong><span aria-hidden="true">⚑</span> {{ b.n_perlu }} perlu dicek</strong>{% else %}<span class="redup">0 perlu dicek</span>{% endif %}</td>
 <td class="nowrap">{% if b.bermasalah %}<strong><span aria-hidden="true">✕</span> {{ b.bermasalah|length }} bermasalah</strong>{% else %}<span class="redup">0 bermasalah</span>{% endif %}</td>
-<td>{% if b.status %}<span class="lencana" data-status="{{ b.status }}">{{ b.status }}</span>{% if b.pesan %} <span class="kecil alasan">{{ b.pesan }}</span>{% endif %}{% endif %}{% if b.job %} <span class="kecil redup">job {{ b.job.status }}</span>{% endif %}</td></tr>
+<td>{% if b.status %}{{ lencana_status('batch', b.status) }}{% if b.pesan %} <span class="kecil alasan">{{ b.pesan }}</span>{% endif %}{% endif %}{% if b.job %} <span class="kecil redup">Status job: {{ label_status['job'][b.job.status][0] }}</span>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table>
 </div>
@@ -26,7 +30,7 @@
 {% endfor %}</p>
 {% else %}
 <div class="kosong-ajakan">
-  <p><strong>Belum ada batch.</strong> Unggah laporan di samping untuk mulai menilai.</p>
+  <p><strong>Belum ada batch.</strong> Batch dibuat saat Anda mengunggah laporan untuk dinilai. Unggah laporan pertama untuk memulai.</p>
   <a class="tombol tombol-utama" href="#unggah">Unggah laporan</a>
 </div>
 {% endif %}

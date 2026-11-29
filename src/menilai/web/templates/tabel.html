@@ -2,15 +2,18 @@
 {% set aktif = "batch" %}
 {% block title %}Batch {{ batch.id }}{% endblock %}
 {% block isi %}
-{% from "_lencana.html" import lencana %}
+{% from "_lencana.html" import lencana, lencana_status %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {%- set status_lencana = {"gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
 <div class="judul-baris">
   <h1>Batch {{ batch.id }} <span class="redup">Modul {{ batch.modul }} - {{ rubrik.judul }}</span></h1>
-  <div class="aksi">
+  <div class="aksi" id="ekspor">
     <a class="tombol" href="/batch/{{ batch.id }}/export.csv">Ekspor CSV</a>
     <a class="tombol" href="/batch/{{ batch.id }}/export.xlsx">Ekspor XLSX</a>
   </div>
 </div>
+<div class="bantuan-tinjau">{{ pengantar("tabel", ["status-laporan", "total-kosong"]) }}</div>
+{% if langkah %}<p class="langkah-berikutnya" data-langkah-berikutnya><strong>Langkah berikutnya:</strong> {{ langkah.teks }} <a href="{{ langkah.tautan }}">{{ langkah.label }}</a></p>{% endif %}
 <section class="aksi-batch" aria-label="Aksi batch">
   {% if aksi.berjalan %}
   <form method="post" action="/batch/{{ batch.id }}/batal" data-kirim-js>
@@ -58,7 +61,7 @@
   <p class="peringatan galat" role="alert" data-galat-aksi hidden></p>
 </details>
 {% endif %}
-{% if batch.status in ('gagal', 'terputus', 'dibatalkan') %}<p class="peringatan{{ ' galat' if batch.status != 'dibatalkan' }}">Batch {{ batch.status }}: {{ batch.pesan }}</p>
+{% if batch.status in ('gagal', 'terputus', 'dibatalkan') %}<p class="peringatan{{ ' galat' if batch.status != 'dibatalkan' }}">Status batch: {{ label_status['batch'][batch.status][0] }}. {{ batch.pesan }}</p>
 <p class="kecil">Lanjutkan dari terminal: <code>{{ perintah }}</code></p>
 {% elif batch.status == 'selesai' and batch.pesan %}<p class="peringatan">Batch selesai: {{ batch.pesan }}</p>
 {% elif batch.status == 'berjalan' and not progres %}<p class="peringatan">Batch sedang berjalan.</p>{% endif %}
@@ -128,9 +131,9 @@
 <table class="nilai">
 <thead>
 <tr>
-  <th rowspan="2" class="kiri kol-nim" scope="col">NIM</th><th rowspan="2" class="kiri kol-nama" scope="col">Nama / berkas</th><th rowspan="2" class="kiri" scope="col">Status</th>
+  <th rowspan="2" class="kiri kol-nim" scope="col">NIM</th><th rowspan="2" class="kiri kol-nama" scope="col">Nama / berkas</th><th rowspan="2" class="kiri" scope="col">Status {{ info("status-laporan") }}</th>
   {% for bag in rubrik.bagian %}<th colspan="{{ bag.butir|length }}" class="bag">{{ bag.judul }}</th>{% endfor %}
-  <th rowspan="2" scope="col">Total</th>
+  <th rowspan="2" scope="col">Total {{ info("total-kosong") }}</th>
 </tr>
 <tr>
   {% for bag in rubrik.bagian %}{% for bt in bag.butir %}<th title="{{ bt.judul }} (maks {{ '%g' % bt.bobot }})">{{ bt.id }}</th>{% endfor %}{% endfor %}
@@ -145,7 +148,7 @@
     {% if l.nama %}<div class="redup kecil">{{ l.file }}</div>{% endif %}
     {% if l.alasan %}<div class="alasan">{{ l.alasan }}</div>{% endif %}</td>
   <td class="kiri lencana-sel">
-    {% if l.status != 'dinilai' %}{{ lencana(status_lencana.get(l.status, 'menunggu'), l.status) }}{% endif %}
+    {% if l.status != 'dinilai' %}{{ lencana_status('laporan', l.status, status_lencana.get(l.status, 'menunggu')) }}{% endif %}
     {% for f in l.flag %}{{ lencana('flag', f) }}{% endfor %}
     {% if b.perlu %}{{ lencana('perlu_dicek', b.perlu ~ ' perlu dicek') }}{% endif %}
     {% if b.mirip %}{{ lencana('flag', 'mirip-tinggi') }}{% endif %}

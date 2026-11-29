@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% set aktif = "rubrik" %}
 {% block title %}Rubrik{% endblock %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {% block isi %}
 <h1>Rubrik</h1>
+{{ pengantar("rubrik", ["bobot-rapat", "ambang-confidence", "gerbang-screenshot"]) }}
 {% if not bisa_ubah %}
 <p class="redup">Hanya baca: folder rubrik tidak diketahui, jadi rubrik tidak bisa diubah dari sini. Jalankan lewat <code>menilai serve</code>.</p>
 {% endif %}
@@ -19,7 +21,7 @@
   {% elif ambang == m %}
   <p class="peringatan" role="status"><span aria-hidden="true">✓</span> Ambang confidence modul {{ m }} sekarang {{ '%g' % r.ambang_confidence }}. Berlaku untuk batch berikutnya.</p>
   {% endif %}
-  <p class="kecil redup">Ambang confidence {{ '%g' % r.ambang_confidence }} · gerbang screenshot {{ '%g' % r.gerbang_screenshot_maks }}</p>
+  <p class="kecil redup">Ambang confidence {{ info("ambang-confidence") }} {{ '%g' % r.ambang_confidence }} · gerbang screenshot {{ info("gerbang-screenshot") }} {{ '%g' % r.gerbang_screenshot_maks }}</p>
   <table class="polos">
     <thead><tr><th>Butir</th><th>Judul</th><th>Tipe</th><th class="angka">Bobot</th></tr></thead>
     <tbody>
@@ -32,6 +34,10 @@
     </tbody>
   </table>
 </section>
+{% else %}
+<div class="kosong-ajakan">
+  <p><strong>Belum ada rubrik.</strong> Rubrik dibaca dari folder <code>rubrics/</code>. Taruh berkas <code>modulNN.yaml</code> di sana, lalu muat ulang halaman ini.</p>
+</div>
 {% endfor %}
 {% if bisa_ubah %}
 <section class="modul-baru" aria-labelledby="h-modul-baru">

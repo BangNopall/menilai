@@ -15,19 +15,7 @@ menilai serve --port 8100
 
 ## Panduan pemakaian
 
-Cara memakai setiap halaman, ditulis untuk asisten, ada di halaman **Panduan** di Web UI (`/panduan`, tautan di menu utama). Selain bagian Kalibrasi sementara di bawah, dokumen ini memuat bagian teknis: paritas, model keamanan, pustaka vendor, batas, dan pintasan.
-
-## Kalibrasi (`/kalibrasi`)
-
-Bagian ini akan dipindah ke `/panduan` setelah kalibrasi buta selesai (rencana `2026-11-19-panduan-web/09`). Sampai saat itu, penjelasannya ada di sini.
-
-**Sampel kalibrasi**: pilih batch (bawaan batch terbaru), lalu **Pilih sampel** memilih 8 laporan acak berstatus `dinilai`/`sebagian` (semuanya bila kurang dari 8). Pilihan tersimpan per batch. **Ganti laporan ini** menukar satu sampel dengan laporan layak acak lain; tombolnya tidak muncul bila tidak ada pengganti.
-
-**Penilaian buta**: kolom *Penilaian buta* di daftar sampel menunjukkan progres (butir dinilai dari total butir rubrik) dan membuka layar penilaian buta laporan itu. PDF ada di kiri; di kanan tiap butir menampilkan soal, centang per kriteria, kolom angka opsional, dan tombol halaman jawaban. Skor, flag, feedback, confidence, dan kemiripan engine tidak ditampilkan. Tanpa angka, skor = bobot butir x jumlah bobot kriteria yang dicentang; angka yang diisi (0 sampai bobot butir) menggantikannya. Nilai buta disimpan per modul, NIM, dan butir; menyimpan ulang menimpa yang lama. Butir yang di engine masih `menunggu` tetap bisa dinilai. Laporan tanpa NIM tidak bisa dinilai buta.
-
-**MAE per butir**: di bawah daftar sampel, nilai buta modul itu dibandingkan dengan `skor_otomatis` laporan di batch terpilih yang NIM-nya sama (tidak pernah dengan `skor_override`, termasuk override dari nilai buta). Butir `menunggu` dilewati. Kolom *n* adalah jumlah nilai buta yang dibandingkan. Butir ditandai **bermasalah** bila MAE lebih dari 20% bobot butir dan n minimal 5; butir dengan n di bawah 5 tidak pernah ditandai. Padanan CLI: `menilai calibrate --modul N [--batch ID]` tanpa `--gold`.
-
-**Impor gold set**: unggah CSV gold (kolom pertama `nim`, lalu satu kolom per id butir, mis. `t1,t2,s1`) untuk menyimpan skornya sebagai nilai buta modul itu (`sumber` `impor-csv`, tanpa centang kriteria). Skor harus 0 sampai bobot butir; bila ada yang di luar itu, tidak ada yang disimpan. Nilai buta yang sudah diisi di layar penilaian buta tidak ditimpa. Kolom `total` dibuang dengan peringatan; MAE total dihitung dari jumlah skor butir. Setelah impor, halaman menampilkan MAE per butir dari DB untuk batch pembanding dan saran ambang. `menilai calibrate --gold` tetap hanya membandingkan tanpa menyimpan. **Terapkan ke rubrik** menyimpan ambang saran lewat jalur simpan rubrik yang sama (dengan cadangan).
+Cara memakai setiap halaman, ditulis untuk asisten, ada di halaman **Panduan** di Web UI (`/panduan`, tautan di menu utama). Dokumen ini memuat bagian teknis: paritas, model keamanan, pustaka vendor, batas, dan pintasan.
 
 ## Paritas CLI dan web
 
@@ -42,6 +30,8 @@ Bagian ini akan dipindah ke `/panduan` setelah kalibrasi buta selesai (rencana `
 | `rubric check` | Rubrik (`/rubrik`, validasi `/api/rubrik/{modul}/validasi`) |
 | `doctor` | Sistem (`/sistem`) |
 | `serve` | Pengaturan (`/pengaturan`): `serve` adalah proses host web, `--timeout` hanya ditimpa pengaturan web bila diisi (kosong = ikuti `--timeout`), `--port` tetap dari CLI |
+
+Pilih/ganti sampel dan penilaian buta hanya ada di web (sengaja: input nilai buta butuh PDF di samping butir); CLI hanya membaca hasilnya lewat `calibrate`. Karena registri ini memetakan perintah CLI ke web, rute itu tidak punya entri.
 
 Registri ini ada di `src/menilai/paritas.py`; `tests/test_paritas.py` gagal bila ada perintah CLI baru tanpa entri atau rute padanannya tidak terdaftar.
 

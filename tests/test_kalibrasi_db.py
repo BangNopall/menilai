@@ -168,3 +168,11 @@ def test_indikator_kasar_tanpa_entri_nilai_buta(store, rubrik):
     _, lain = _isi(store, {"1": {"a": 0}})
     store.set_override(lain["1"], "a", 40, None, True)  # batch lain
     assert indikator_kasar(store, bid) == {"a": {"rerata": 4.0, "n": 2}}
+
+
+def test_indikator_kasar_persetujuan_tanpa_ubah_skor_tidak_dihitung_dua_kali(store, rubrik):
+    from menilai.kalibrasi import indikator_kasar
+    bid, lids = _isi(store, {"1": {"a": 20}})
+    store.set_override(lids["1"], "a", 26, None, False)  # koreksi nyata: selisih 6
+    store.set_override(lids["1"], "a", None, None, True)  # hanya menyetujui, skor tetap 26
+    assert indikator_kasar(store, bid) == {"a": {"rerata": 6.0, "n": 1}}

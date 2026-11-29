@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from menilai import rubrik_io
-from menilai.penilai import CachedPenilai, FakePenilai, HasilAgy, PermintaanNilai, kunci_cache
+from menilai.penilai import CachedPenilai, HasilAgy, PermintaanNilai, kunci_cache
 from menilai.rubrik import Rubrik, RubrikTidakValid, muat_semua
 
 RUBRICS = Path(__file__).parent.parent / "rubrics"

@@ -1,6 +1,14 @@
 {#- Lencana: glif (dibaca mata, aria-hidden) + teks (dibaca semua). Status menentukan warna dan glif.
     `judul` opsional menjadi atribut title (penjelasan singkat saat kursor diam di atasnya). -#}
 {% macro lencana(status, teks, judul=none) -%}
-{%- set glif = {"otomatis": "✓", "disetujui": "✓", "perlu_dicek": "!", "override": "✎", "menunggu": "○", "gagal": "✕", "flag": "⚑"} -%}
+{%- set glif = {"otomatis": "✓", "disetujui": "✓", "perlu_dicek": "!", "override": "✎", "menunggu": "○", "gagal": "✕", "terputus": "✕", "selesai": "✓", "berjalan": "◐", "flag": "⚑"} -%}
 <span class="lencana ber-glif" data-status="{{ status }}"{% if judul %} title="{{ judul }}"{% endif %}><span class="glif" aria-hidden="true">{{ glif.get(status, "○") }}</span>{{ teks }}</span>
+{%- endmacro %}
+
+
+{#- Lencana status: teks selalu "Status <pemilik>: <label>" dari kamus; kelas (warna/glif) mengikuti kode,
+    atau `kelas` bila kode perlu dipetakan ke warna lain. Penjelasan jadi title. -#}
+{% macro lencana_status(pemilik, kode, kelas=none) -%}
+{%- set t = label_status[pemilik][kode] -%}
+{{ lencana(kelas or kode, "Status " ~ pemilik ~ ": " ~ t[0], t[1]) }}
 {%- endmacro %}
