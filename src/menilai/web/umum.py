@@ -15,7 +15,7 @@ from menilai.store import FLAG_TAK_AMAN_MASSAL
 HERE = Path(__file__).resolve().parent
 STATUS_MASALAH = ("gagal-ingest", "modul-berbeda", "gagal-nilai", "sebagian")
 EKSTENSI_GAMBAR = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
-MODEL_DEFAULT = "gemini-3.8-flash-medium"
+MODEL_DEFAULT = "gemini-4-hydrogen-medium"
 MODEL_LAIN = "__lain__"  # nilai opsi "Model lain..." pada select model
 CACHE_MODEL_DETIK = 60
 CACHE_MODEL_GAGAL_DETIK = 10

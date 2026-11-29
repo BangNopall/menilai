@@ -70,24 +70,24 @@ diberi label dan dijalankan terpisah dengan `pytest -m agy`.
    Bobot yang belum disahkan rapat diberi tanda `[!]`.
 2. **Nilai satu folder.**
    ```sh
-   menilai grade FOLDER --modul 2 [--model gemini-3.8-flash-medium] [--jobs 4]
+   menilai grade FOLDER --modul 2 [--model gemini-4-hydrogen-medium] [--jobs 4]
    ```
    Perintah ini memproses semua `.pdf`/`.docx` di folder, menyimpan hasil ke DB, dan
    mencetak lokasi data yang dipakai. Menjalankannya lagi tidak memanggil ulang `agy` untuk
    butir yang sudah ada di cache.
    - **Model.** Pilih salah satu model dari `menilai doctor`. Level *effort* sudah ada di
-     nama model (`gemini-3.8-flash-high`, `-medium`, `-low`, `gpt-oss-120b-medium`), sehingga
+     nama model (`gemini-4-hydrogen-high`, `-medium`, `-low`, `gpt-oss-120b-medium`), sehingga
      program tidak mengirim `--effort` untuk model itu (agy menolak kombinasi keduanya).
      Sebelum memproses, `grade` (dan unggahan di Web UI) menjalankan satu pemeriksaan kecil
      ke `agy`; bila model ditolak atau belum login, proses berhenti dengan pesan lengkap dan
      tidak ada batch yang dibuat. `-high` lebih lambat dan lebih boros kuota daripada
      `-medium`/`-low`.
    - **Batas waktu.** `--timeout` (bawaan 600 detik) membatasi lama `agy` menilai satu butir.
-     Model "berpikir" seperti `gemini-3.8-flash-high` kadang butuh lebih dari 3 menit pada
+     Model "berpikir" seperti `gemini-4-hydrogen-high` kadang butuh lebih dari 3 menit pada
      soal bergambar; bila terpotong, `agy` membalas kosong. Program mengenali ini sebagai
      *waktu habis* (bukan "respons kosong"), mengulang **satu kali** dengan batas 1,5× lebih
      panjang (maksimal 900 detik), dan bila tetap gagal butir berstatus `menunggu` dengan pesan
-     "agy melewati batas waktu ...". Untuk batch besar pakai `gemini-3.8-flash-medium` atau
+     "agy melewati batas waktu ...". Untuk batch besar pakai `gemini-4-hydrogen-medium` atau
      `-low` dan `--jobs 2` sampai `3`; lalu lanjutkan butir yang menunggu dengan `--batch ID`.
    - `--resume` melanjutkan batch terakhir modul itu. Butir yang sudah selesai tidak
      dinilai ulang, dan butir `menunggu` (misalnya karena kuota `agy` habis) dicoba lagi.

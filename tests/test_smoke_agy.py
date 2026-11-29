@@ -21,9 +21,9 @@ def test_nilai_satu_butir_dengan_screenshot(tmp_path):
         soal="Jalankan program fork dan sertakan screenshot keluarannya.",
         kriteria=[Kriteria(id="penjelasan", deskripsi="menjelaskan bahwa fork membuat proses anak", bobot=0.5),
                   Kriteria(id="screenshot", deskripsi="screenshot menampilkan PID parent dan child", bobot=0.5)])
-    h = AgyPenilai(model="gemini-3.8-flash-low", effort="low", timeout=180).nilai(
+    h = AgyPenilai(model="gemini-4-hydrogen-low", effort="low", timeout=180).nilai(
         PermintaanNilai(butir=butir, teks="fork() membuat proses anak yang menyalin proses induk.",
-                        gambar=[shot], model="gemini-3.8-flash-low"))
+                        gambar=[shot], model="gemini-4-hydrogen-low"))
     print(h)
     assert {k.id for k in h.kriteria} == {"penjelasan", "screenshot"}
     assert 0 <= h.confidence <= 1 and h.tokens > 0
