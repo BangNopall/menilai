@@ -10,3 +10,4 @@ data-jawaban/
 daftar-modul/
 .agents
 .claude
+.ruff_cache/
