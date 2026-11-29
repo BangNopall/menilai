@@ -22,7 +22,7 @@ def env(tmp_path):
     kerja = tmp_path / "data" / "kerja"
     kerja.mkdir(parents=True)
     app = create_app(st, rubrics, kerja, lambda m: FakePenilai({}),
-                     daftar_model=lambda: ["gemini-3.8-flash-medium", "gemini-3.8-flash-low"],
+                     daftar_model=lambda: ["gemini-4-hydrogen-medium", "gemini-4-hydrogen-low"],
                      rubrics_dir=ROOT / "rubrics")
     return {"c": TestClient(app, base_url="http://localhost:8123"), "data": tmp_path / "data", "app": app}
 
@@ -33,18 +33,18 @@ def _berkas(env):
 
 
 def _post(env, **kw):
-    isi = {"model": "gemini-3.8-flash-low", "jobs": 2, "timeout": 600, "tenang": True}
+    isi = {"model": "gemini-4-hydrogen-low", "jobs": 2, "timeout": 600, "tenang": True}
     isi.update(kw)
     return env["c"].post("/pengaturan", json=isi, headers=H)
 
 
 def test_get_menampilkan_nilai_tersimpan_dan_informasi(env):
-    settings.simpan(env["data"], settings.Pengaturan(model="gemini-3.8-flash-low", jobs=3, timeout=450, tenang=True))
+    settings.simpan(env["data"], settings.Pengaturan(model="gemini-4-hydrogen-low", jobs=3, timeout=450, tenang=True))
     t = env["c"].get("/pengaturan").text
     assert 'name="jobs"' in t and re.search(r'name="jobs"[^>]*value="3"', t)
     assert re.search(r'name="timeout"[^>]*value="450"', t)
     assert re.search(r'name="tenang"[^>]*checked', t)
-    assert re.search(r'<option value="gemini-3.8-flash-low" selected', t)
+    assert re.search(r'<option value="gemini-4-hydrogen-low" selected', t)
     assert "Model lain" in t and "Kembalikan bawaan" in t
     assert str((env["data"]).resolve()) in t and "8123" in t and str(ROOT / "rubrics") in t
     assert "batch berikutnya" in t
@@ -67,9 +67,9 @@ def test_get_tanpa_rubrics_dir_dan_model_tersimpan_di_luar_daftar(tmp_path):
 def test_post_valid_menyimpan(env):
     r = _post(env)
     assert r.status_code == 200 and r.json()["ok"] is True
-    assert r.json()["nilai"] == {"model": "gemini-3.8-flash-low", "jobs": 2, "timeout": 600.0, "tenang": True}
+    assert r.json()["nilai"] == {"model": "gemini-4-hydrogen-low", "jobs": 2, "timeout": 600.0, "tenang": True}
     p = settings.muat(env["data"])
-    assert (p.model, p.jobs, p.timeout, p.tenang) == ("gemini-3.8-flash-low", 2, 600, True)
+    assert (p.model, p.jobs, p.timeout, p.tenang) == ("gemini-4-hydrogen-low", 2, 600, True)
 
 
 @pytest.mark.parametrize("kw,field", [
@@ -111,11 +111,11 @@ def test_model_lain_dari_json_dipangkas(env):
 
 
 def test_form_batch_memakai_pengaturan_tersimpan(env):
-    _post(env, model="gemini-3.8-flash-low", jobs=3, timeout=450, tenang=True)
+    _post(env, model="gemini-4-hydrogen-low", jobs=3, timeout=450, tenang=True)
     t = env["c"].get("/").text
     assert 'name="jobs" type="number" min="1" max="16" value="3"' in t
     assert 'value="450' in t
-    assert re.search(r'<option value="gemini-3.8-flash-low" selected', t)
+    assert re.search(r'<option value="gemini-4-hydrogen-low" selected', t)
     assert re.search(r'name="tenang" checked', t)
 
 
@@ -125,7 +125,7 @@ def test_kembalikan_bawaan(env):
     r = _post(env, model=b.model, jobs=b.jobs, timeout=b.timeout, tenang=b.tenang)
     assert r.status_code == 200 and settings.muat(env["data"]) == b
     t = env["c"].get("/pengaturan").text
-    assert "data-bawaan" in t and 'data-bawaan-model="gemini-3.8-flash-medium"' in t
+    assert "data-bawaan" in t and 'data-bawaan-model="gemini-4-hydrogen-medium"' in t
 
 
 def test_menu_pengaturan_aktif_dan_palet(env):
@@ -144,7 +144,7 @@ def test_pattern_model_valid_di_regexp_v_chrome():
         assert pola, nama
         for p in pola:
             assert "\\-" not in p, (nama, p)
-            assert re.fullmatch(p, "gemini-3.8-flash:x/y_z")
+            assert re.fullmatch(p, "gemini-4-hydrogen:x/y_z")
             assert not re.fullmatch(p, "-awal")
 
 

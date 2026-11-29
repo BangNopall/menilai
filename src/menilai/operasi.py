@@ -18,7 +18,7 @@ from menilai.rubrik import Butir, Rubrik
 from menilai.service import grade_folder
 from menilai.store import Store
 
-MODEL_BAWAAN = "gemini-3.8-flash-medium"
+MODEL_BAWAAN = "gemini-4-hydrogen-medium"
 
 
 class OperasiGalat(Exception):

@@ -33,12 +33,12 @@ from menilai.penilai import (
 from menilai.rubrik import Rubrik
 from menilai.sectioner import JawabanButir, jawaban_dari_peta
 
-# Nama model agy seperti gemini-3.8-flash-high / gpt-oss-120b-medium sudah memuat level
+# Nama model agy seperti gemini-4-hydrogen-high / gpt-oss-120b-medium sudah memuat level
 # effort; agy menolak kombinasi dengan --effort lain ("conflicts with --effort=...").
 _RE_LEVEL_DI_NAMA = re.compile(r"-(high|medium|low)$")
 _RE_KONFIG = re.compile(r"invalid model selection|conflicts with --|unknown model|invalid --", re.I)
 
-# Batas waktu satu panggilan agy. Model "thinking" (mis. gemini-3.8-flash-high) bisa berpikir
+# Batas waktu satu panggilan agy. Model "thinking" (mis. gemini-4-hydrogen-high) bisa berpikir
 # sampai ~3 menit untuk butir bergambar; bila dipotong, agy membalas "berhasil" tanpa jawaban.
 TIMEOUT_BAWAAN = 600.0
 _TIMEOUT_MAKS = 900.0
@@ -118,7 +118,7 @@ def _tokens(envelope: dict) -> int:
 
 
 class AgyPenilai:
-    def __init__(self, model: str = "gemini-3.8-flash-medium", effort: str | None = None,
+    def __init__(self, model: str = "gemini-4-hydrogen-medium", effort: str | None = None,
                  timeout: float = TIMEOUT_BAWAAN, retries: int = 3,
                  run: Callable = subprocess.run, sleep: Callable = time.sleep,
                  jejak: Jejak = JEJAK_KOSONG, detak_s: float = 15.0):
@@ -280,7 +280,7 @@ class AgyPenilai:
                         raise AgyWaktuHabis(
                             f"agy melewati batas waktu ({int(self.timeout)} detik"
                             + (f", lalu {int(batas)} detik" if batas != self.timeout else "")
-                            + "). Pakai model yang lebih cepat (gemini-3.8-flash-medium atau -low), "
+                            + "). Pakai model yang lebih cepat (gemini-4-hydrogen-medium atau -low), "
                               "kurangi --jobs, atau naikkan --timeout."
                         ) from e
                     tunggu = _BACKOFF_AWAL

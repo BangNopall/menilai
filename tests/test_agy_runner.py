@@ -56,7 +56,7 @@ class FakeRun:
         return SimpleNamespace(returncode=0, stdout=o, stderr="")
 
 
-def _req(butir, teks="jawaban", gambar=(), model="gemini-3.8-flash-low"):
+def _req(butir, teks="jawaban", gambar=(), model="gemini-4-hydrogen-low"):
     return PermintaanNilai(butir=butir, teks=teks, gambar=list(gambar), model=model)
 
 
@@ -78,9 +78,9 @@ def test_perintah_agy_benar(butir, tmp_path):
     assert str(d) not in " ".join(argv)
     assert argv[argv.index("--output-format") + 1] == "json"
     assert "--json-schema" in argv
-    assert argv[argv.index("--model") + 1] == "gemini-3.8-flash-low"
+    assert argv[argv.index("--model") + 1] == "gemini-4-hydrogen-low"
     assert argv[argv.index("--mode") + 1] == "plan"
-    assert "--effort" not in argv  # level sudah ada di nama model gemini-3.8-flash-low
+    assert "--effort" not in argv  # level sudah ada di nama model gemini-4-hydrogen-low
     assert "--dangerously-skip-permissions" not in argv
     assert kw["cwd"] != str(d)
     assert run.snap[0] == ["img1.png", "skema.json"]
@@ -252,11 +252,11 @@ def test_cek_agy_normal():
             return SimpleNamespace(returncode=0, stdout="1.4.7\n", stderr="")
         return SimpleNamespace(returncode=0, stderr="", stdout=(
             "Fetching available models...\n"
-            "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"
+            "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
             "claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n"))
     r = cek_agy(run=run)
     assert r == {"terpasang": True, "versi": "1.4.7",
-                 "model": ["gemini-3.8-flash-low", "claude-sonnet-4-6"], "login_ok": True}
+                 "model": ["gemini-4-hydrogen-low", "claude-sonnet-4-6"], "login_ok": True}
 
 
 def test_cek_agy_tidak_terpasang_tidak_raise():
@@ -397,10 +397,10 @@ def _argv_effort(argv):
     return argv[argv.index("--effort") + 1] if "--effort" in argv else None
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash-high", "gemini-3.8-flash-medium",
-                                   "gemini-3.8-flash-low", "gpt-oss-120b-medium"])
+@pytest.mark.parametrize("model", ["gemini-4-hydrogen-high", "gemini-4-hydrogen-medium",
+                                   "gemini-4-hydrogen-low", "gpt-oss-120b-medium"])
 def test_model_yang_memuat_level_tidak_dikirimi_effort(butir, model):
-    """agy menolak `--model gemini-3.8-flash-high --effort medium` (level sudah ada di nama model)."""
+    """agy menolak `--model gemini-4-hydrogen-high --effort medium` (level sudah ada di nama model)."""
     run = FakeRun(_env(_hasil()))
     _p(run).nilai(_req(butir, model=model))
     assert _argv_effort(run.calls[0][0]) is None
@@ -432,8 +432,8 @@ class _RunStderr:
         return SimpleNamespace(returncode=self.rc, stdout=self.stdout, stderr=self.stderr)
 
 
-PESAN_KONFLIK = ('error: invalid model selection (--model "gemini-3.8-flash-high" --effort '
-                 '"medium"): --model gemini-3.8-flash-high conflicts with --effort=medium')
+PESAN_KONFLIK = ('error: invalid model selection (--model "gemini-4-hydrogen-high" --effort '
+                 '"medium"): --model gemini-4-hydrogen-high conflicts with --effort=medium')
 
 
 def test_kesalahan_konfigurasi_model_tidak_diulang(butir):
@@ -464,9 +464,9 @@ def test_kesalahan_konfigurasi_lewat_envelope_status_error_juga_tidak_diulang(bu
 def test_cek_konfigurasi_sukses_tanpa_gambar_dan_skema():
     run = FakeRun(json.dumps({"status": "SUCCESS", "response": "ok",
                               "usage": {"total_tokens": 10}}))
-    _p(run, model="gemini-3.8-flash-high").cek_konfigurasi()
+    _p(run, model="gemini-4-hydrogen-high").cek_konfigurasi()
     argv = run.calls[0][0]
-    assert "--model" in argv and argv[argv.index("--model") + 1] == "gemini-3.8-flash-high"
+    assert "--model" in argv and argv[argv.index("--model") + 1] == "gemini-4-hydrogen-high"
     assert _argv_effort(argv) is None and "--json-schema" not in argv
     assert len(run.calls) == 1
 
@@ -475,7 +475,7 @@ def test_cek_konfigurasi_gagal_langsung_dengan_pesan_lengkap():
     from menilai.penilai import AgyKonfigurasiError
     run = _RunStderr(PESAN_KONFLIK)
     with pytest.raises(AgyKonfigurasiError, match="conflicts with"):
-        AgyPenilai(model="gemini-3.8-flash-high", effort="medium", run=run,
+        AgyPenilai(model="gemini-4-hydrogen-high", effort="medium", run=run,
                    sleep=lambda s: None).cek_konfigurasi()
     assert len(run.calls) == 1
 
@@ -510,10 +510,10 @@ def test_panggilan_sukses_mencatat_mulai_dan_selesai_dengan_token_dan_durasi(but
     _pj(FakeRun(_env(_hasil(), tokens=777)), j).nilai(req)
     mulai, selesai = j.jenis("agy_mulai"), j.jenis("agy_selesai")
     assert len(mulai) == 1 and len(selesai) == 1
-    assert mulai[0]["model"] == "gemini-3.8-flash-low" and mulai[0]["percobaan"] == 1
+    assert mulai[0]["model"] == "gemini-4-hydrogen-low" and mulai[0]["percobaan"] == 1
     assert "effort" in mulai[0] and "konteks" in mulai[0] and "argv_tanpa_prompt" in mulai[0]
     assert selesai[0]["tokens"] == 777 and selesai[0]["durasi_ms"] >= 0
-    assert selesai[0]["model"] == "gemini-3.8-flash-low" and selesai[0]["percobaan"] == 1
+    assert selesai[0]["model"] == "gemini-4-hydrogen-low" and selesai[0]["percobaan"] == 1
 
 
 def test_argv_di_log_tidak_memuat_teks_prompt(butir):
@@ -621,9 +621,9 @@ def test_cek_konfigurasi_mencatat_agy_cek():
     j = _Rekam()
     run = FakeRun(json.dumps({"status": "SUCCESS", "response": "ok",
                               "usage": {"total_tokens": 10}}))
-    _pj(run, j, model="gemini-3.8-flash-high").cek_konfigurasi()
+    _pj(run, j, model="gemini-4-hydrogen-high").cek_konfigurasi()
     c = j.jenis("agy_cek")
-    assert len(c) == 1 and c[0]["hasil"] == "ok" and c[0]["model"] == "gemini-3.8-flash-high"
+    assert len(c) == 1 and c[0]["hasil"] == "ok" and c[0]["model"] == "gemini-4-hydrogen-high"
     assert c[0]["durasi_ms"] >= 0
     j2 = _Rekam()
     with pytest.raises(AgyError):
@@ -644,7 +644,7 @@ def test_panggilan_lambat_memancarkan_detak_agy_menunggu_berkala(butir):
     assert len(w) >= 3
     d = [e["detik_berjalan"] for e in w]
     assert d == sorted(d) and d[0] < d[-1]
-    assert all(e["model"] == "gemini-3.8-flash-low" and "konteks" in e for e in w)
+    assert all(e["model"] == "gemini-4-hydrogen-low" and "konteks" in e for e in w)
 
 
 def test_panggilan_cepat_tidak_memancarkan_detak(butir):

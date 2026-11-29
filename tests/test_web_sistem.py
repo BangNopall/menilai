@@ -15,7 +15,7 @@ H = {"X-Menilai": "1"}
 
 def _info(**kw):
     dasar = {"pymupdf": "1.24.0", "agy_terpasang": True, "agy_versi": "agy 1.4.2",
-             "login_ok": True, "model": ["gemini-3.8-flash-medium"], "soffice": True}
+             "login_ok": True, "model": ["gemini-4-hydrogen-medium"], "soffice": True}
     return {**dasar, **kw}
 
 
@@ -51,7 +51,7 @@ def test_sistem_agy_login_ok_menampilkan_model_dan_libreoffice(tmp_path, monkeyp
     c, _, _ = _buat(tmp_path)
     _patch(monkeypatch, _info(soffice=False))
     t = c.get("/sistem").text
-    assert "gemini-3.8-flash-medium" in t
+    assert "gemini-4-hydrogen-medium" in t
     assert "LibreOffice" in t and ".docx" in t
     assert "belum login" not in t
 

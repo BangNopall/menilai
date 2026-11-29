@@ -365,10 +365,10 @@ def test_cli_grade_pemeriksaan_agy_lolos_lanjut(tmp_path, r2dir, monkeypatch):
     inp = tmp_path / "in"
     inp.mkdir()
     _pdf_cli(inp / "255150301111001_a.pdf", 2)
-    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--model", "gemini-3.8-flash-high",
+    r = runner.invoke(cli.app, ["grade", str(inp), "--modul", "2", "--model", "gemini-4-hydrogen-high",
                                 "--rubrics", str(r2dir), "--data-dir", str(tmp_path / "d")])
     assert r.exit_code == 0, r.output
-    assert dipanggil == ["gemini-3.8-flash-high"]
+    assert dipanggil == ["gemini-4-hydrogen-high"]
 
 
 # --- Task 5: live log, ringkasan, menilai log ---------------------------------
