@@ -105,6 +105,12 @@ FLAG_TAK_AMAN_MASSAL = frozenset({"mirip-tinggi", "placeholder", "konflik-heuris
                                   "tanpa-screenshot", "agy-gagal", "segmentasi-agy"})
 # Dihitung saat dibaca dari MAE nilai buta (kalibrasi.butir_kalibrasi_buruk), tidak pernah ditulis ke kolom flag.
 FLAG_KALIBRASI_BURUK = "kalibrasi-buruk"
+FLAG_NIM_GANDA = "nim-ganda"  # ditambahkan simpan_laporan, bukan merger
+# Nilai status per pemilik (CONTEXT.md). Kamus label web (web/umum.LABEL_STATUS) harus memuat semuanya.
+STATUS_LAPORAN = ("dinilai", "sebagian", "gagal-ingest", "gagal-nilai", "modul-berbeda")
+STATUS_BUTIR = ("otomatis", "perlu_dicek", "menunggu")
+STATUS_BATCH = ("berjalan", "selesai", "dibatalkan", "gagal", "terputus")
+STATUS_JOB = STATUS_BATCH
 CATATAN_NILAI_BUTA = "nilai-buta"  # override_log: override yang berasal dari nilai buta lengkap
 
 
@@ -299,9 +305,9 @@ class Store:
                 if len(rows) > 1:
                     for r in rows:
                         fl = json.loads(r["flag"])
-                        if "nim-ganda" not in fl:
+                        if FLAG_NIM_GANDA not in fl:
                             c.execute("UPDATE laporan SET flag=? WHERE id=?",
-                                      (json.dumps(fl + ["nim-ganda"]), r["id"]))
+                                      (json.dumps(fl + [FLAG_NIM_GANDA]), r["id"]))
             return lid
 
     def simpan_butir(self, laporan_id: int, butir_id: str, rasio: float | None,

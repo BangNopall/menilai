@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% set aktif = "pengaturan" %}
 {% block title %}Pengaturan{% endblock %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {% block isi %}
 <h1>Pengaturan</h1>
-<p class="redup">Nilai bawaan untuk batch baru dan perintah di Konsol. Perubahan berlaku untuk batch berikutnya, tanpa memulai ulang server; batch yang sedang berjalan tidak berubah. Isian di form Batch tetap bisa diubah per batch.</p>
+{{ pengantar("pengaturan", ["model", "proses-paralel", "batas-waktu"]) }}
+<p class="redup">Perubahan berlaku untuk batch berikutnya, tanpa memulai ulang server. Isian di form Batch tetap bisa diubah per batch.</p>
 <noscript><p class="peringatan galat">Halaman ini butuh JavaScript untuk menyimpan pengaturan.</p></noscript>
 <form class="kartu form form-pengaturan" data-form-pengaturan action="/pengaturan" method="post"
       data-bawaan-model="{{ bawaan.model }}" data-bawaan-jobs="{{ bawaan.jobs }}"

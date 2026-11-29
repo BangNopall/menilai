@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from menilai import konsol, operasi
-from menilai.jejak import Jejak
 from menilai.jobs import JobDibatalkan
 from menilai.penilai import FakePenilai, HasilAgy
 from menilai.rubrik import muat_semua
@@ -191,7 +190,7 @@ def test_log_perintah_membaca_log_sendiri(env):
 
 def test_batal_job(env):
     import threading
-    mulai, lepas = threading.Event(), threading.Event()
+    mulai = threading.Event()
 
     def fungsi(jejak, batal):
         mulai.set()

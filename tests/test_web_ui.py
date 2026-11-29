@@ -227,7 +227,7 @@ def test_riwayat_batch_memakai_lencana_data_status(tmp_path):
     bid = st.buat_batch(2, "m")
     st.set_batch_status(bid, "selesai")
     t = c.get("/").text
-    assert re.search(r'<span class="lencana" data-status="selesai"', t)
+    assert re.search(r'<span class="lencana ber-glif" data-status="selesai"[^>]*>.*?Status batch: selesai', t)
     assert re.search(r'<td class="nowrap"><a href="/batch/\d+">Batch', t)
 
 
@@ -696,4 +696,6 @@ def test_panduan_ada_di_menu_dan_memuat_bagian_per_halaman(client):
     assert terkini == ["Panduan"]
     for kunci in ANCHOR_PANDUAN:
         assert re.search(rf'<h2 [^>]*id="{kunci}"', r.text), kunci
-    assert 'id="kalibrasi"' not in r.text  # ditulis bersama kalibrasi buta (tiket 09)
+    assert 'id="kalibrasi"' in r.text
+    assert "\u2014" not in r.text  # antislop-copywriting: tanpa em dash
+    assert client.post("/panduan").status_code == 405  # statis, tanpa efek samping

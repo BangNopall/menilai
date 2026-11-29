@@ -8,6 +8,6 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Status:** ready-for-agent
 
-- [ ] Pengantar + panel tertutup bawaan, menaut ke anchor Detail laporan di `/panduan`.
-- [ ] Penanda "i" di status dan skor menunjuk ke id istilah di panel.
-- [ ] Tes `TestClient`: pengantar, panel tertutup, "i" valid.
+- [x] Pengantar + panel tertutup bawaan, menaut ke anchor Detail laporan di `/panduan`.
+- [x] Penanda "i" di status dan skor menunjuk ke id istilah di panel.
+- [x] Tes `TestClient`: pengantar, panel tertutup, "i" valid.

@@ -69,7 +69,8 @@ def test_tabel_menampilkan_baris_per_mahasiswa(ctx):
 
 def test_tabel_menampilkan_status_laporan_dan_alasan(ctx):
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
-    for s in ("gagal-ingest", "modul-berbeda", "sebagian", "PDF terenkripsi", "agy kuota habis"):
+    for s in ("Status laporan: gagal dibaca", "Status laporan: modul berbeda", "Status laporan: sebagian",
+              "PDF terenkripsi", "agy kuota habis"):
         assert s in t
 
 
@@ -125,7 +126,7 @@ def test_detail_menampilkan_kriteria_bukti_dan_flag(ctx):
 
 def test_detail_laporan_bermasalah_menampilkan_alasan(ctx):
     t = ctx["client"].get(f"/laporan/{ctx['lc']}").text
-    assert "gagal-ingest" in t and "PDF terenkripsi" in t
+    assert "Status laporan: gagal dibaca" in t and "PDF terenkripsi" in t
 
 
 def test_override_menyimpan_tanpa_menghapus_skor_otomatis(ctx):
@@ -361,7 +362,7 @@ def test_post_host_dan_origin_sama_asing_ditolak(ctx):
 def test_total_tidak_parsial(ctx):
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
     # Eka (sebagian, semua butir menunggu/absen) dan Ani/Budi (butir lain absen) -> belum lengkap
-    assert t.count("belum lengkap") == 5
+    assert t.count(">belum lengkap<") == 5
     assert ">0.0<" not in t
     st, bid = ctx["st"], ctx["bid"]
     lap = st.simpan_laporan(bid, "777", "Lengkap Penuh", "l.pdf", "dinilai")
@@ -711,12 +712,12 @@ def test_baris_tabel_membawa_data_cari_nim_dan_nama(ctx):
 def test_lencana_status_punya_teks_dan_ikon_aria_hidden(ctx):
     t = ctx["client"].get(f"/batch/{ctx['bid']}").text
     tbody = t[t.index("<tbody>"):t.index("</tbody>")]
-    lencana = re.findall(r'<span class="lencana ber-glif" data-status="(\w+)">'
+    lencana = re.findall(r'<span class="lencana ber-glif" data-status="(\w+)"(?: title="[^"]*")?>'
                          r'<span class="glif" aria-hidden="true">([^<]+)</span>([^<]+)</span>', tbody)
     assert len(lencana) == tbody.count('class="lencana'), "semua lencana tabel memakai glif + teks"
     teks = {(s, x.strip()) for s, _, x in lencana}
-    assert ("gagal", "gagal-ingest") in teks and ("gagal", "modul-berbeda") in teks
-    assert ("perlu_dicek", "sebagian") in teks and ("perlu_dicek", "1 perlu dicek") in teks
+    assert ("gagal", "Status laporan: gagal dibaca") in teks and ("gagal", "Status laporan: modul berbeda") in teks
+    assert ("perlu_dicek", "Status laporan: sebagian") in teks and ("perlu_dicek", "1 perlu dicek") in teks
     assert ("flag", "mirip-tinggi") in teks
     leg = re.search(r'<ul class="legenda"[^>]*>(.*?)</ul>', t, re.S)
     assert leg, "legenda tidak ada"
@@ -864,8 +865,8 @@ def test_detail_lencana_memakai_data_status_dengan_glif_aria_hidden(ctx):
     t = ctx["client"].get(f"/laporan/{ctx['la']}").text
     assert "lc-" not in t
     b2 = _bagian(t, ctx["b2"])
-    assert re.search(r'<span class="lencana ber-glif" data-status="perlu_dicek"><span class="glif" '
-                     r'aria-hidden="true">!</span>perlu_dicek</span>', b2)
+    assert re.search(r'<span class="lencana ber-glif" data-status="perlu_dicek" title="[^"]+"><span class="glif" '
+                     r'aria-hidden="true">!</span>Status butir: perlu dicek</span>', b2)
     assert re.search(r'data-status="flag"[^>]*><span class="glif" aria-hidden="true">', b2)
     assert re.search(r'<p class="skor-akhir">.*?Skor akhir.*?6\.00', b2, re.S)
 
@@ -893,7 +894,7 @@ def test_form_override_meng_escape_input_dan_menolak_skor_di_luar_rentang(ctx, s
 # ---- Task 14 (web terpusat): ruang kerja tinjau dengan penampil PDF ----
 def _ctx_pdf(ctx, rubrics, halaman=(3, None), bukti=("bukti-satu",), buat_pdf=True):
     """Batch berfolder dengan satu laporan PDF nyata; butir b1/b2 memakai `halaman`."""
-    from tests.sintetis import pdf_modul2
+    from sintetis import pdf_modul2
     st, ids = ctx["st"], [b.id for b in rubrics[2].semua_butir()]
     folder = ctx["tmp"] / "laporan"
     folder.mkdir(exist_ok=True)
@@ -993,7 +994,7 @@ def _siap_massal(ctx):
 
 
 def test_massal_pratinjau_tidak_mengubah_dan_menghitung(ctx):
-    ids = _siap_massal(ctx)
+    _siap_massal(ctx)
     c, u = ctx["client"], f"/batch/{ctx['bid']}/setujui-massal"
     r = c.post(u, data={"ambang": "0.6", "pratinjau": "1"}, headers=H)
     assert r.status_code == 200 and r.json() == {"jumlah": 2}
@@ -1022,7 +1023,7 @@ def test_massal_wajib_header_dan_validasi(ctx):
     for ambang in ("", "abc", "-0.1", "1.5", "nan", "inf"):
         r = c.post(u, data={"ambang": ambang}, headers=H)
         assert r.status_code == 400, ambang
-    assert c.post(f"/batch/999999/setujui-massal", data={"ambang": "0.5"}, headers=H).status_code == 404
+    assert c.post("/batch/999999/setujui-massal", data={"ambang": "0.5"}, headers=H).status_code == 404
     assert c.post(f"/batch/{10**30}/setujui-massal", data={"ambang": "0.5"}, headers=H).status_code == 404
     assert c.post(u, json={"ambang": "x"}, headers=H).status_code == 400
     assert c.post(u, content=b"{bukan json", headers={**H, "Content-Type": "application/json"}).status_code == 400

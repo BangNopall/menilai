@@ -170,11 +170,14 @@ def selisih_kriteria(store: Store, batch_id: int, rubrik: Rubrik) -> list[dict]:
 
 
 def indikator_kasar(store: Store, batch_id: int) -> dict[str, dict]:
-    """Per butir: rerata |skor_baru - skor_otomatis_lama| override di batch, tanpa override dari nilai buta.
+    """Per butir: rerata |skor_baru - skor_otomatis_lama| override di batch, tanpa override dari nilai buta
+    dan tanpa entri yang tidak mengubah skor (mis. hanya menyetujui), supaya satu koreksi tidak terhitung dua kali.
     Bias (hanya butir yang sempat dikoreksi), jadi hanya petunjuk, bukan MAE."""
     galat: dict[str, list[float]] = {}
     for e in store.override_log_batch(batch_id):
         if e["skor_baru"] is None or e["skor_otomatis_lama"] is None or e["catatan"] == CATATAN_NILAI_BUTA:
+            continue
+        if e["skor_baru"] == e["skor_lama"]:
             continue
         galat.setdefault(e["butir_id"], []).append(abs(e["skor_baru"] - e["skor_otomatis_lama"]))
     return {b: {"rerata": sum(v) / len(v), "n": len(v)} for b, v in galat.items()}

@@ -5,10 +5,12 @@
     Kontrak penampil: #penampil-pdf[data-src][data-halaman-awal], section.butir[data-halaman][data-skor],
     li[data-kutipan]. PDF yang tidak tersedia diberi pesan di server; panel nilai tetap utuh. -#}
 {% block ruang_kerja %}
-{% from "_lencana.html" import lencana %}
+{% from "_lencana.html" import lencana, lencana_status %}
 {%- set status_laporan = {"dinilai": "otomatis", "gagal-ingest": "gagal", "modul-berbeda": "gagal", "gagal-nilai": "gagal", "sebagian": "perlu_dicek"} %}
 {% from "_flag.html" import daftar_flag, tautan_banding with context %}
 {% from "_nilai.html" import kriteria_bukti, jawaban_mahasiswa %}
+{% from "_bantuan.html" import pengantar, info with context %}
+{% set istilah_detail = ["status-laporan", "status-butir", "skor-otomatis", "skor-akhir", "override", "disetujui", "total-kosong"] %}
 <div class="tinjau{% if not pdf_ada %} tanpa-pdf{% endif %}" data-tinjau>
 {%- if pdf_ada %}
 {% include "_panel_pdf.html" %}
@@ -34,8 +36,9 @@
     </details>
   </div>
 </div>
+<div class="bantuan-tinjau">{{ pengantar("detail", istilah_detail) }}</div>
 <p class="meta-laporan">
-  {{ lencana(status_laporan.get(lap.status, 'menunggu'), lap.status) }}
+  {{ lencana_status('laporan', lap.status, status_laporan.get(lap.status, 'menunggu')) }} {{ info("status-laporan") }}
   <span class="redup kecil">{{ lap.file }}</span>
 </p>
 {% if lap.flag %}{{ daftar_flag(lap.flag) }}{% endif %}
@@ -58,16 +61,16 @@
     <div class="kanan-pane">
       {% if r %}
       <div class="kepala-skor">
-        <p class="skor-akhir"><span class="sa-label">Skor akhir</span>
+        <p class="skor-akhir"><span class="sa-label">Skor akhir {{ info("skor-akhir") }}</span>
           <span class="sa-angka">{{ '%.2f'|format(r.skor_akhir) if r.skor_akhir is not none else '-' }}</span>
           <span class="sa-dari">dari {{ '%g' % bt.bobot }}</span></p>
-        <p class="status-butir">{{ lencana(kelas, kelas if kelas == 'override' else r.status) }}{% if kelas == 'override' %}{{ lencana(r.status, r.status) }}{% endif %}{% if r.disetujui %}{{ lencana('disetujui', 'disetujui') }}{% endif %}</p>
+        <p class="status-butir">{% if kelas == 'override' %}{{ lencana('override', 'override') }}{% endif %}{{ lencana_status('butir', r.status) }}{% if r.disetujui %}{{ lencana('disetujui', 'disetujui') }}{% endif %} {{ info("status-butir") }} {{ info("disetujui") }}</p>
       </div>
       {% if r.flag %}{{ daftar_flag(r.flag) }}{{ tautan_banding(lap.id, bt.id, r) }}{% endif %}
       <dl class="skor">
         <div><dt>Skor agy (rasio)</dt><dd>{{ '%.2f'|format(r.rasio_agy) if r.rasio_agy is not none else '-' }}</dd></div>
-        <div><dt>Skor otomatis</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
-        <div><dt>Override</dt><dd>{{ '%.2f'|format(r.skor_override) if r.skor_override is not none else '-' }}</dd></div>
+        <div><dt>Skor otomatis {{ info("skor-otomatis") }}</dt><dd>{{ '%.2f'|format(r.skor_otomatis) if r.skor_otomatis is not none else '-' }}</dd></div>
+        <div><dt>Override {{ info("override") }}</dt><dd>{{ '%.2f'|format(r.skor_override) if r.skor_override is not none else '-' }}</dd></div>
         <div><dt>Confidence</dt><dd>{{ '%.2f'|format(r.confidence) if r.confidence is not none else '-' }}</dd></div>
       </dl>
       {{ kriteria_bukti(x.krit, r.bukti, pdf_ada) }}
@@ -102,7 +105,7 @@
   {% if ringkas.lengkap %}
   <p class="bt-total">Total: {{ '%.2f'|format(ringkas.total) }}</p>
   {% else %}
-  <p class="bt-total belum">Total: belum lengkap{% if ringkas.total_sementara is not none %} <span class="bt-sementara">sementara {{ '%.2f'|format(ringkas.total_sementara) }}</span>{% endif %}</p>
+  <p class="bt-total belum">Total: belum lengkap {{ info("total-kosong") }}{% if ringkas.total_sementara is not none %} <span class="bt-sementara">sementara {{ '%.2f'|format(ringkas.total_sementara) }}</span>{% endif %}</p>
   {% endif %}
   {% if next_perlu %}
   <p class="bt-perlu"><span class="bt-jumlah">{{ jumlah_perlu }} butir perlu dicek</span>

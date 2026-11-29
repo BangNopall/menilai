@@ -108,6 +108,33 @@ def ringkas_status(store: Store, rubrics: dict[int, Rubrik]) -> list[dict]:
     return hasil
 
 
+def langkah_berikutnya(ringkasan: list[dict]) -> dict:
+    """Satu kalimat + tautan untuk Beranda dari keluaran ``ringkas_status``: batch terbaru yang masih punya
+    butir perlu dicek, atau arahan memulai bila belum ada batch. Kosong (``{}``) bila semua batch sudah beres."""
+    if not ringkasan:
+        return {"teks": "Mulai dengan memilih folder laporan.", "tautan": "#unggah", "label": "Pilih folder laporan"}
+    perlu = [b for b in ringkasan if b["n_perlu"]]
+    if not perlu:
+        return {}
+    b = max(perlu, key=lambda x: x["id"])
+    return {"teks": f"Batch {b['id']} punya {b['n_perlu']} butir perlu dicek.",
+            "tautan": f"/tinjau/{b['id']}", "label": "Buka Tinjau"}
+
+
+def langkah_tabel(laporan: list[dict]) -> dict:
+    """Kalimat langkah berikutnya Tabel batch dari ringkasan "lengkap" tiap laporan (``id``, ``lengkap``, ``belum`` =
+    id butir pertama yang belum selesai atau None). Tautan menuju laporan belum lengkap pertama; ``{}`` bila batch kosong."""
+    if not laporan:
+        return {}
+    belum = [x for x in laporan if not x["lengkap"]]
+    if not belum:
+        return {"teks": "Semua laporan lengkap; siap diekspor.", "tautan": "#ekspor", "label": "Ke tombol ekspor"}
+    x = belum[0]
+    return {"teks": f"{len(belum)} laporan belum lengkap, jadi total kosong.",
+            "tautan": f"/laporan/{x['id']}" + (f"#b-{x['belum']}" if x["belum"] else ""),
+            "label": "Buka butirnya" if x["belum"] else "Buka laporannya"}
+
+
 def antrean_tinjau(store: Store, rubrik: Rubrik, batch_id: int) -> list[dict]:
     """Antrean tinjau batch (Store.antrean_review) diperkaya bobot, judul, dan bagian butir dari rubrik."""
     info = {b.id: (b.bobot, b.judul, bag.judul) for bag in rubrik.bagian for b in bag.butir}
@@ -223,6 +250,13 @@ def laporan_sampel(store: Store, batch_id: int, laporan_id: int) -> tuple[dict, 
 
 def _skor_hitungan(butir: Butir, terpenuhi) -> float:
     return round(butir.bobot * sum(k.bobot for k in butir.kriteria if k.id in terpenuhi), 4)
+
+
+def baris_mae(rubrik: Rubrik, lap) -> list[dict]:
+    """Baris tabel MAE per butir (id, mae, bobot, n, bermasalah) dari hasil ``kalibrasi``."""
+    bobot = {b.id: b.bobot for b in rubrik.semua_butir()}
+    return [{"id": b, "mae": m, "bobot": bobot.get(b), "n": lap.n_per_butir[b],
+             "bermasalah": b in lap.butir_bermasalah} for b, m in lap.mae_per_butir.items()]
 
 
 def progres_sampel(store: Store, rubrik: Rubrik, sampel: list[dict]) -> list[dict]:

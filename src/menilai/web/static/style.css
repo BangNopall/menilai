@@ -961,3 +961,31 @@ button.hapus-baris { min-height: 2rem; padding: .1rem .55rem; font-size: var(--t
 
 /* Halaman Panduan: teks panjang dibatasi lebar baris agar mudah dibaca. */
 .panduan { max-width: 72ch; }
+
+/* ---- bantuan halaman: pengantar, panel "Cara memakai halaman ini", penanda "i" ---- */
+.pengantar { max-width: 62ch; margin: 0 0 .75rem; color: var(--tinta-redup); }
+.bantuan { margin: 0 0 1.25rem; max-width: 62ch; background: var(--lembar); border: 1px solid var(--garis); border-radius: var(--r-lembar); }
+.bantuan summary { cursor: pointer; padding: .6rem .9rem; font-weight: 600; min-height: 2.75rem; display: flex; align-items: center; }
+.bantuan[open] summary { border-bottom: 1px solid var(--garis); }
+.bantuan > :not(summary) { margin-inline: .9rem; }
+.bantuan ol { padding-left: 1.2rem; margin-block: .75rem; }
+.bantuan dl { margin: 0 0 .75rem; }
+.bantuan dt { font-weight: 700; margin-top: .6rem; overflow-wrap: anywhere; }
+.bantuan dd { margin: .1rem 0 0; overflow-wrap: anywhere; }
+.bantuan dt:focus, .bantuan dt:target { outline: 2px solid var(--pensil); outline-offset: 3px; }
+.bantuan p:last-child { margin-bottom: .75rem; }
+.info {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.25rem; height: 1.25rem; margin-left: .25rem; vertical-align: middle;
+  font: italic 700 var(--t-1)/1 var(--huruf); text-decoration: none; cursor: pointer;
+  color: var(--pensil); background: var(--lembar); border: 1px solid var(--pensil); border-radius: 50%;
+}
+.info::after { content: ""; position: absolute; inset: -.75rem; } /* 1.25rem + 2 x .75rem = 44px */
+.info:hover { color: var(--lembar); background: var(--pensil); }
+
+/* Tinjau: panel bantuan melayang di bawah barisnya saat terbuka, tidak mendorong ruang kerja. */
+.bantuan-tinjau { position: relative; min-height: 2.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; margin-bottom: .75rem; }
+.bantuan-tinjau .pengantar { margin: 0; flex: 1 1 18rem; }
+.bantuan-tinjau .bantuan { margin: 0; flex: none; }
+.bantuan-tinjau .bantuan[open] { position: absolute; top: calc(100% + .25rem); left: 0; right: 0; max-width: none; z-index: 6; max-height: 70vh; overflow: auto; border-top: 3px solid var(--tinta); }
+.tinjau-selesai + .tombol { justify-self: start; }

@@ -1,16 +1,17 @@
 {% extends "base.html" %}
 {% set aktif = "sistem" %}
 {% block title %}Sistem{% endblock %}
+{% from "_bantuan.html" import pengantar, info as arti with context %}
 {% block isi %}
 <h1>Sistem</h1>
-<p class="redup">Yang dibutuhkan MENILAI agar bisa menilai di komputer ini.</p>
+{{ pengantar("sistem", ["agy", "libreoffice"]) }}
 <div class="bar-aksi">
   <button type="button" data-segarkan hidden>Periksa ulang daftar model</button>
   <span class="kecil redup" data-segarkan-status role="status"></span>
 </div>
 <dl class="status-sistem">
   <div class="baris-status">
-    <dt>agy</dt>
+    <dt>agy {{ arti("agy") }}</dt>
     <dd>
     {% if not info.agy_terpasang %}
       <p class="st st-gagal"><span aria-hidden="true">✕</span> agy belum terpasang</p>
@@ -40,7 +41,7 @@
         {% else %}<p class="st st-gagal"><span aria-hidden="true">✕</span> tidak terbaca</p>{% endif %}</dd>
   </div>
   <div class="baris-status">
-    <dt>LibreOffice</dt>
+    <dt>LibreOffice {{ arti("libreoffice") }}</dt>
     <dd>{% if info.soffice %}<p class="st st-ok"><span aria-hidden="true">✓</span> <code>soffice</code> tersedia</p>
         {% else %}<p class="st st-netral"><span aria-hidden="true">○</span> <code>soffice</code> tidak ditemukan</p>
         <p class="kecil redup">Dibutuhkan untuk membaca laporan .docx. Laporan .pdf tetap bisa dinilai.</p>{% endif %}</dd>
@@ -72,6 +73,6 @@
   </table>
 </details>
 {% else %}
-<p class="redup">Tidak ada rubrik yang dimuat.</p>
+<p class="redup">Tidak ada rubrik yang dimuat. Taruh berkas <code>modulNN.yaml</code> di folder <code>rubrics/</code>, lalu muat ulang halaman ini.</p>
 {% endfor %}
 {% endblock %}

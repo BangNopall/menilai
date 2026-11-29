@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% set aktif = "konsol" %}
+{% from "_lencana.html" import lencana_status %}
+{% from "_bantuan.html" import pengantar, info with context %}
 {% block title %}Konsol{% endblock %}
 {% block kepala %}
 <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
@@ -38,7 +40,7 @@
 {% block ruang_kerja %}
 <div class="halaman halaman-konsol" data-konsol-halaman>
 <h1>Konsol</h1>
-<p class="redup">Jalankan perintah MENILAI dan ikuti lognya di sini. Hanya perintah di daftar ini yang bisa dijalankan; tidak ada shell. Di halaman lain, tekan <kbd>`</kbd> untuk membuka laci konsol.</p>
+{{ pengantar("konsol", ["perintah-konsol", "proses", "status-job"]) }}
 <noscript><p class="peringatan galat">Konsol butuh JavaScript. Tanpa JavaScript, jalankan perintah yang sama lewat terminal: <code>menilai --help</code>.</p></noscript>
 
 <section class="kartu form-konsol" aria-labelledby="judul-jalankan">
@@ -74,7 +76,7 @@
       <li data-job-id="{{ j.id }}">
         <button type="button" class="baris-job" data-buka-job="{{ j.id }}">
           <span class="job-nama">#{{ j.id }} {{ j.jenis }}</span>
-          <span class="lencana" data-status="{{ j.status }}">{{ j.status }}</span>
+          {{ lencana_status('job', j.status) }}
           <span class="job-argumen">{% for k, v in j.argumen.items() %}{{ k }}={{ v }}{% if not loop.last %} {% endif %}{% endfor %}</span>
           <span class="job-waktu">{{ j.dibuat|waktu_lokal }}</span>
         </button>

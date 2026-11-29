@@ -6,9 +6,9 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Blocked by:** 03 (Label status)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Pengantar + panel tertutup bawaan, menaut ke anchor Tabel/Ekspor di `/panduan`.
-- [ ] Kalimat langkah berikutnya dihitung di lapisan `operasi` dari ringkasan ekspor "lengkap" yang sudah ada; tidak ada kueri baru di rute.
-- [ ] Tes: laporan belum lengkap menampilkan jumlah dan alasan total kosong; semua lengkap menampilkan "siap diekspor".
-- [ ] Tes: "i" valid.
+- [x] Pengantar + panel tertutup bawaan, menaut ke anchor Tabel/Ekspor di `/panduan`.
+- [x] Kalimat langkah berikutnya dihitung di lapisan `operasi` dari ringkasan ekspor "lengkap" yang sudah ada; tidak ada kueri baru di rute.
+- [x] Tes: laporan belum lengkap menampilkan jumlah dan alasan total kosong; semua lengkap menampilkan "siap diekspor".
+- [x] Tes: "i" valid.

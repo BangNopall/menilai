@@ -25,7 +25,7 @@ menilai rubric check [MODUL]                # validasi rubrics/modulNN.yaml
 menilai serve --port 8000                   # Web UI
 ```
 
-Tidak ada linter atau formatter yang dikonfigurasi.
+`ruff` (aturan `F` saja) berjalan di hook `scripts/pre-commit`; aktifkan sekali dengan `git config core.hooksPath scripts`. Tidak ada formatter.
 
 ## Arsitektur
 
@@ -50,6 +50,8 @@ Pipeline penilaian (`service.grade_folder`): `ingest` (PDF lewat PyMuPDF, DOCX d
 
 ## Dokumen rujukan
 
+- `CONTEXT.md`: istilah baku dan daftar *Avoid*; baca sebelum menulis teks UI, pesan, atau dokumentasi.
+- `CODING_STANDARDS.md`: aturan yang ditegakkan saat code-review.
 - `README.md`: alur kerja CLI, format `gold.csv`, struktur YAML rubrik, jenis event log.
 - `docs/web-ui.md`: tabel paritas, model keamanan, batas Web UI. Panduan per halaman ada di `/panduan` (`web/templates/panduan.html`).
-- `docs/superpowers/specs/` dan `docs/superpowers/plans/`: desain dan rencana implementasi (spec 5.x yang dirujuk di docstring).
+- `docs/superpowers/specs/` dan `docs/superpowers/plans/<tanggal>-<fitur>/NN-*.md`: desain dan tiket (spec 5.x yang dirujuk di docstring). Kotak centang tiket adalah kriteria selesai; urutan ditentukan baris `Blocked by`.

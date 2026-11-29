@@ -8,10 +8,10 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Status:** ready-for-agent
 
-- [ ] `GET /panduan` merespons 200, tanpa efek samping, template statis.
-- [ ] Menu utama memuat tautan ke `/panduan` (aktif saat di halaman itu).
-- [ ] Ada anchor stabil per halaman (Beranda/Batch, Tinjau, Detail laporan, Tabel/Ekspor, Rubrik, Sistem, Pengaturan, Konsol, Bandingkan) yang bisa ditaut dari panel bantuan.
-- [ ] Bagian Kalibrasi belum ditulis (lihat tiket 09).
-- [ ] `docs/web-ui.md` tidak lagi memuat "Panduan per halaman"; menaut ke `/panduan`.
-- [ ] Tidak ada entri paritas baru; tes paritas dan "tidak ada aset eksternal" tetap lolos.
-- [ ] Teks mengikuti antislop-copywriting (kalimat pendek, tanpa em dash, tanpa kata promosi).
+- [x] `GET /panduan` merespons 200, tanpa efek samping, template statis.
+- [x] Menu utama memuat tautan ke `/panduan` (aktif saat di halaman itu).
+- [x] Ada anchor stabil per halaman (Beranda/Batch, Tinjau, Detail laporan, Tabel/Ekspor, Rubrik, Sistem, Pengaturan, Konsol, Bandingkan) yang bisa ditaut dari panel bantuan.
+- [x] Bagian Kalibrasi belum ditulis (lihat tiket 09).
+- [x] `docs/web-ui.md` tidak lagi memuat "Panduan per halaman"; menaut ke `/panduan`.
+- [x] Tidak ada entri paritas baru; tes paritas dan "tidak ada aset eksternal" tetap lolos.
+- [x] Teks mengikuti antislop-copywriting (kalimat pendek, tanpa em dash, tanpa kata promosi).

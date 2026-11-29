@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% set aktif = "kalibrasi" %}
 {% block title %}Penilaian buta {{ laporan.nim or laporan.file }}{% endblock %}
+{% from "_bantuan.html" import pengantar with context %}
 {#- Layar penilaian buta satu laporan sampel. Konteks hanya dari operasi.layar_buta (rubrik, nilai buta,
     halaman jawaban): skor, flag, feedback, confidence, dan kemiripan engine sengaja tidak pernah dikirim.
     Panel PDF sama dengan detail.html/tinjau.html (_panel_pdf.html, static/penampil.js). -#}
@@ -22,7 +23,7 @@
   </div>
 </div>
 <p class="meta-laporan"><b>{{ laporan.nim or 'NIM tidak terbaca' }}</b> {{ laporan.nama or laporan.file }}</p>
-<p class="kecil redup">Nilai engine disembunyikan di layar ini supaya penilaian Anda tidak terpengaruh. Centang kriteria yang terpenuhi; skor dihitung dari bobotnya kecuali Anda mengisi angka sendiri.</p>
+{{ pengantar("nilai-buta", ["nilai-buta"]) }}
 {% for b in butir %}
 <section class="butir" id="b-{{ b.id }}" tabindex="-1" data-butir{% if b.halaman %} data-halaman="{{ b.halaman }}"{% endif %} data-skor="{{ '%g' % b.skor if b.skor is not none else '' }}" data-bobot="{{ '%g' % b.bobot }}" aria-labelledby="j-{{ b.id }}">
   <h2 id="j-{{ b.id }}"><span class="sel id">{{ b.id }}</span> {{ b.judul }}

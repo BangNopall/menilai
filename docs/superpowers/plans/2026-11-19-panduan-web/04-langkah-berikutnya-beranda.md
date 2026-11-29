@@ -8,7 +8,7 @@ Sumber: `docs/superpowers/specs/2026-11-19-panduan-web-design.md`. Istilah mengi
 
 **Status:** ready-for-agent
 
-- [ ] Kalimat + tautan dihitung di lapisan `operasi` dari data yang sudah ada (antrean tinjau, ringkasan perhatian), bukan kueri baru di rute.
-- [ ] Tanpa batch: arahan memulai.
-- [ ] Dengan butir perlu dicek: jumlah dan tautan ke Tinjau.
-- [ ] Tes `TestClient` untuk kedua keadaan di atas.
+- [x] Kalimat + tautan dihitung di lapisan `operasi` dari data yang sudah ada (antrean tinjau, ringkasan perhatian), bukan kueri baru di rute.
+- [x] Tanpa batch: arahan memulai.
+- [x] Dengan butir perlu dicek: jumlah dan tautan ke Tinjau.
+- [x] Tes `TestClient` untuk kedua keadaan di atas.

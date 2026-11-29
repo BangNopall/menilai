@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from menilai import operasi, settings
-from menilai.export import export_rows, ringkas_laporan, tulis_csv, tulis_xlsx
+from menilai.export import (STATUS_TANPA_NILAI, butir_belum_selesai, export_rows, ringkas_laporan, tulis_csv,
+                            tulis_xlsx)
 from menilai.jejak import baca_log, format_baris, ringkas_event
 from menilai.store import FLAG_KALIBRASI_BURUK
 from menilai.web.keamanan import _nama_aman, wajib_header
@@ -32,10 +33,12 @@ def _halaman_batch(request: Request, status_code: int = 200, galat: str | None =
     for j in s.store.daftar_job(500):  # terbaru dulu: simpan yang pertama per batch
         if j.get("batch_id") is not None:
             job_terakhir.setdefault(j["batch_id"], j)
-    ringkas = list(reversed(operasi.ringkas_status(s.store, s.rubrics)))
+    ringkas = operasi.ringkas_status(s.store, s.rubrics)
+    langkah = operasi.langkah_berikutnya(ringkas)
+    ringkas.reverse()
     for b in ringkas:
         b["job"] = job_terakhir.get(b["id"])
-    return s.render(request, "batch.html", status_code, batches=ringkas,
+    return s.render(request, "batch.html", status_code, batches=ringkas, langkah=langkah,
                     rubrics=s.rubrics, model_default=bawaan.model or MODEL_DEFAULT, model_lain=MODEL_LAIN,
                     daftar_model=s.model_tersedia(), galat=galat, pilihan=pilihan or {}, bawaan=bawaan)
 
@@ -67,7 +70,6 @@ def buat_batch(request: Request, modul: int = Form(...), model: str = Form(MODEL
 
 def _proses_batch(s, modul, model, model_lain, jobs, paksa_modul, files, folder_lokal="",
                   timeout="", tenang=False):
-    store = s.store
     if modul not in s.rubrics:
         raise HTTPException(400, f"modul {modul} tidak dikenal")
     model = (model_lain if model == MODEL_LAIN else model).strip() or MODEL_DEFAULT
@@ -198,6 +200,8 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
         baris.append({"lap": lap, "sel": sel,
                       "total": rk["total"] if rk["lengkap"] else rk["total_sementara"],
                       "lengkap": rk["lengkap"],
+                      "belum": next((bt.id for bt in rubrik.semua_butir()
+                                     if lap["status"] not in STATUS_TANPA_NILAI and butir_belum_selesai(butir.get(bt.id))), None),
                       "perlu": antre.get(lap["id"], 0), "mirip": mirip,
                       "masalah": masalah_lap})
     # angka strip ringkasan selalu untuk seluruh batch, sebelum filter
@@ -224,7 +228,9 @@ def tabel(request: Request, batch_id: int, perlu_dicek: int = 0, masalah: int = 
     aksi = {"berjalan": berjalan, "menunggu": n_tunggu,
             "lanjut": not berjalan and batch["status"] in ("dibatalkan", "terputus", "gagal")
             and bool(batch.get("folder"))}
-    return s.render(request, "tabel.html", log=log, batch=batch, rubrik=rubrik, baris=baris, aksi=aksi,
+    langkah = operasi.langkah_tabel([{"id": b["lap"]["id"], "lengkap": b["lengkap"], "belum": b["belum"]}
+                                     for b in baris_semua])
+    return s.render(request, "tabel.html", log=log, langkah=langkah, batch=batch, rubrik=rubrik, baris=baris, aksi=aksi,
                     filt={"perlu_dicek": perlu_dicek, "masalah": masalah, "urut": urut},
                     ringkas=ringkas, progres=p if p.get("state") == "berjalan" else None,
                     perintah=perintah_lanjut(batch, s.data_dir))

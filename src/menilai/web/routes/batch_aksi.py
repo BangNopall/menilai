@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from menilai import operasi, settings
-from menilai.folder import EKSTENSI, FolderTidakValid
+from menilai.folder import FolderTidakValid
 from menilai.folder import periksa_folder_lokal as _periksa_folder
 from menilai.jobs import JobBentrok, JobDibatalkan
 from menilai.operasi import OperasiGalat, RencanaGrade

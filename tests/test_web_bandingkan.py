@@ -10,7 +10,7 @@ from menilai.penilai import FakePenilai
 from menilai.rubrik import muat_semua
 from menilai.store import Store
 from menilai.web import create_app
-from tests.sintetis import pdf_modul2
+from sintetis import pdf_modul2
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "src" / "menilai" / "web"
@@ -225,3 +225,9 @@ def test_palet_js_aksesibel_dan_aman():
     assert m and ".xterm" in m.group(1)
     css = (WEB / "static" / "style.css").read_text(encoding="utf-8")
     assert re.search(r"prefers-reduced-motion: no-preference\)\s*\{[^}]*\.palet", css), "animasi palet hanya tanpa reduced-motion"
+
+
+def test_bandingkan_berpasangan_memuat_bantuan_dan_i_valid(env):
+    t = env["c"].get(f"/bandingkan/{env['la']}/{env['b1']}").text
+    assert 'id="bantuan-bandingkan"' in t
+    assert re.search(r'<a class="info" href="#istilah-kemiripan"', t) and 'id="istilah-kemiripan"' in t

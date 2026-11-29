@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx"]
+dev = ["pytest", "httpx", "ruff"]
 
 [project.scripts]
 menilai = "menilai.cli:app"
@@ -33,6 +33,9 @@ where = ["src"]
 testpaths = ["tests"]
 markers = ["agy: tes yang memakai agy sungguhan (jalankan dengan -m agy)"]
 addopts = "-m 'not agy'"
+
+[tool.ruff.lint]
+select = ["F"]  # hanya impor/variabel mati; tanpa aturan gaya
 
 [tool.setuptools.package-data]
 menilai = ["web/templates/*.html", "web/static/**/*"]

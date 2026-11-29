@@ -12,5 +12,7 @@
     <button type="button" data-konsol-tutup aria-keyshortcuts="Escape">Tutup</button>
   </span>
 </div>
+{% from "_bantuan.html" import pengantar with context %}
+{{ pengantar("laci", ["perintah-konsol", "proses"]) }}
 <p class="konsol-pesan" data-konsol-pesan role="alert" hidden></p>
 <div class="konsol-layar" data-konsol-layar></div>
